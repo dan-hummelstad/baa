@@ -45,8 +45,18 @@ jobs:
           if [ -z "$NEW" ]; then echo "Chromium $OLD is the newest tagged build of its milestone"; milestone; exit 0; fi
           B=bot/chromium-$NEW
           # One bump at a time: an engine build takes a day or two, and a second would only race it.
-          if git ls-remote --heads origin 'bot/chromium-*' | grep -q .; then
-            echo "::warning::Chromium $NEW waits: a bot/chromium-* branch exists. Its chromium.yml release run lands it, or delete it to bump again"
+          # A bot branch older than main never lands (main moved past it by hand), so it is deleted, not waited for.
+          waits=
+          for v in $(git ls-remote --heads origin 'bot/chromium-*' | sed 's|.*refs/heads/bot/chromium-||'); do
+            if [ "$v" != "$OLD" ] && printf '%s\n' "$v" "$OLD" | sort -VC; then
+              echo "::warning::Deleting bot/chromium-$v: main is already on the newer Chromium $OLD"
+              git push -q origin --delete "bot/chromium-$v"
+            else
+              waits=$v
+            fi
+          done
+          if [ -n "$waits" ]; then
+            echo "::warning::Chromium $NEW waits: bot/chromium-$waits exists. Its chromium.yml release run lands it, or delete it to bump again"
             milestone
             exit 0
           fi
