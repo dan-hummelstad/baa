@@ -196,6 +196,9 @@ struct BaaTab : content::WebContentsObserver,
     if (!handle->IsInPrimaryMainFrame()) {
       return;
     }
+    if (handle->HasCommitted()) {
+      baa::SwipeCommitted(web_contents());
+    }
     if (handle->HasCommitted() && !handle->IsSameDocument()) {
       icon_url.clear();
     }

@@ -170,7 +170,7 @@ pub enum PageEvent {
     /// A two-finger history swipe over the page, for the shell to draw.
     /// `forward`: towards the next entry. `amount` 0..1 is how far across; it
     /// keeps changing while the swipe settles after the fingers lift. The
-    /// engine checked the tab can go that way, and navigates itself after `Done`.
+    /// engine checked the tab can go that way, and navigates itself at `Released`.
     Swipe { phase: SwipePhase, forward: bool, amount: f32 },
     /// Where the link under the pointer goes, "" when it left the link. The
     /// page chooses it: display only, never load it. Not cleared on a tab
@@ -199,8 +199,14 @@ pub enum SwipePhase {
     /// when the engine has no picture of it.
     Began(Option<SwipePicture>),
     Changed,
-    /// Gone through: the tab goes back or forward now.
+    /// The fingers lifted on a swipe that goes through: the tab goes back or forward now,
+    /// while the swipe settles. With the page it leaves, as it was when the swipe began.
+    Released(Option<SwipePicture>),
+    /// Settled after `Released`.
     Done,
+    /// The navigation `Released` started committed, before or after `Done`. Not sent
+    /// for one that does not commit.
+    Landed,
     Cancelled,
 }
 
