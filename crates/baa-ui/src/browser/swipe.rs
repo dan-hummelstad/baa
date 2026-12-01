@@ -1,7 +1,8 @@
 //! Safari's history swipe: two fingers over the page slide it aside to show the
 //! page before it as a sheet beneath (back), or pull the next page in over it
-//! from the right (forward). The engine tracks the gesture and navigates; this
-//! only draws it.
+//! from the right (forward). The engine tracks the gesture and navigates when
+//! the fingers lift; this only draws it. While the swipe settles, the page it
+//! went to takes its picture's place, so the page is live when the swipe ends.
 
 use std::{sync::Arc, time::Duration};
 
@@ -12,17 +13,23 @@ use super::*;
 
 /// How far the page beneath trails behind, as a share of the width (Safari's parallax).
 const TRAIL: f32 = 0.3;
-/// Once through, the picture stays over the page this long after the page it
-/// went to commits, so its first frame is up; at most `HOLD_MAX` in all.
-const HOLD: Duration = Duration::from_millis(150);
+/// The page the swipe went to replaces its picture this long after it commits, so its
+/// first frame is up. A finished swipe whose navigation never commits lets go after `HOLD_MAX`.
+const HOLD: Duration = Duration::from_millis(100);
 const HOLD_MAX: Duration = Duration::from_millis(1500);
 
 pub(crate) struct HistorySwipe {
     tab: TabId,
     forward: bool,
     amount: f32,
-    picture: Option<Arc<RenderImage>>,
-    /// Gone through: the picture covers the page until the page it went to has drawn.
+    /// The page the swipe goes to, as it was left.
+    to: Option<Arc<RenderImage>>,
+    /// The page it leaves, once the fingers lifted.
+    from: Option<Arc<RenderImage>>,
+    released: bool,
+    /// The tab's page is the one the swipe went to, drawn: it is shown, not its picture.
+    landed: bool,
+    /// Settled before the page landed: the picture covers the page until it does.
     done: bool,
     /// Which swipe a timer belongs to.
     started: Instant,
@@ -34,9 +41,10 @@ impl<H: WebHost> Browser<H> {
             SwipePhase::Began(picture) => {
                 self.end_swipe(None);
                 if Some(tab) == self.active_tab() {
-                    let picture = picture.as_ref().and_then(render_image);
+                    let to = picture.as_ref().and_then(render_image);
                     let started = Instant::now();
-                    self.history_swipe = Some(HistorySwipe { tab, forward, amount, picture, done: false, started });
+                    self.history_swipe =
+                        Some(HistorySwipe { tab, forward, amount, to, from: None, released: false, landed: false, done: false, started });
                 }
             }
             SwipePhase::Changed => {
@@ -44,11 +52,23 @@ impl<H: WebHost> Browser<H> {
                     s.amount = amount;
                 }
             }
+            SwipePhase::Released(picture) => {
+                if let Some(s) = self.history_swipe.as_mut().filter(|s| s.tab == tab) {
+                    s.released = true;
+                    s.amount = amount;
+                    s.from = picture.as_ref().and_then(render_image);
+                }
+            }
+            SwipePhase::Landed => self.swipe_landed(tab, cx),
             SwipePhase::Done => {
                 let Some(s) = self.history_swipe.as_mut().filter(|s| s.tab == tab) else { return };
-                s.done = true;
-                s.amount = 1.0;
-                Self::clear_swipe_after(s.started, HOLD_MAX, cx);
+                if s.landed {
+                    self.end_swipe(None);
+                } else {
+                    s.done = true;
+                    s.amount = 1.0;
+                    Self::clear_swipe_after(s.started, HOLD_MAX, cx);
+                }
             }
             SwipePhase::Cancelled => {
                 if self.history_swipe.as_ref().is_some_and(|s| s.tab == tab) {
@@ -59,11 +79,22 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// The tab's page changed: a finished swipe's picture goes once it has drawn.
-    pub(super) fn swipe_landed(&mut self, tab: TabId, cx: &mut Context<Self>) {
-        if let Some(s) = self.history_swipe.as_ref().filter(|s| s.tab == tab && s.done) {
-            Self::clear_swipe_after(s.started, HOLD, cx);
-        }
+    /// Once the page the swipe went to has drawn, it takes the place of its picture.
+    fn swipe_landed(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        let Some(started) = self.history_swipe.as_ref().filter(|s| s.tab == tab && s.released).map(|s| s.started) else { return };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HOLD).await;
+            this.update(cx, |this, cx| {
+                let Some(s) = this.history_swipe.as_mut().filter(|s| s.started == started) else { return };
+                s.landed = true;
+                if s.done {
+                    this.end_swipe(None);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn clear_swipe_after(started: Instant, wait: Duration, cx: &mut Context<Self>) {
@@ -78,13 +109,13 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
-    /// Ends the swipe (only `started`'s, if given). Its picture leaves the atlas on the next frame.
+    /// Ends the swipe (only `started`'s, if given). Its pictures leave the atlas on the next frame.
     fn end_swipe(&mut self, started: Option<Instant>) {
         if started.is_some_and(|t| self.history_swipe.as_ref().is_none_or(|s| s.started != t)) {
             return;
         }
-        if let Some(picture) = self.history_swipe.take().and_then(|s| s.picture) {
-            self.stale_pictures.push(picture);
+        if let Some(s) = self.history_swipe.take() {
+            self.stale_pictures.extend(s.to.into_iter().chain(s.from));
         }
     }
 
@@ -93,60 +124,36 @@ impl<H: WebHost> Browser<H> {
         for picture in self.stale_pictures.drain(..) {
             window.drop_image(picture).ok();
         }
-        let swipe = self.history_swipe.as_ref().filter(|s| Some(s.tab) == self.active_tab());
-        let (forward, a, done) = swipe.map_or((false, 0.0, false), |s| (s.forward, s.amount, s.done));
-        let sheet = || -> AnyElement {
-            match swipe.and_then(|s| s.picture.clone()) {
+        let frame = div().relative().flex_1().min_h_0().min_w_0().overflow_hidden();
+        let layer = || div().absolute().top_0().bottom_0().w_full();
+        let Some(s) = self.history_swipe.as_ref().filter(|s| Some(s.tab) == self.active_tab()) else {
+            return frame.child(layer().child(content));
+        };
+        let sheet = |picture: &Option<Arc<RenderImage>>| -> AnyElement {
+            match picture.clone() {
                 Some(picture) => img(picture).size_full().object_fit(ObjectFit::Fill).into_any_element(),
                 None => div().size_full().bg(gpui::white()).into_any_element(),
             }
         };
+        if s.done {
+            return frame.child(layer().child(content)).child(div().absolute().inset_0().occlude().child(sheet(&s.to)));
+        }
+        let (leaving, arriving) = if s.landed { (sheet(&s.from), content) } else { (content, sheet(&s.to)) };
+        let a = s.amount;
         let edge = || vec![shadow(gpui::black().opacity(0.25), 0., 16.)];
         let dim = |alpha: f32| div().absolute().inset_0().bg(gpui::black().opacity(0.2 * alpha));
-        // Back: the page slides right off the previous one, which trails in from the left.
-        let back = swipe.is_some() && !forward && !done;
-        let under = back.then(|| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w_full()
-                .left(relative(-(1.0 - a) * TRAIL))
-                .child(sheet())
-                .child(dim(1.0 - a))
-        });
-        let page = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w_full()
-            .left(relative(if back { a } else { 0.0 }))
-            .when(back, |d| d.shadow(edge()))
-            .child(content);
-        // Forward: the next page comes in over this one from the right.
-        let over = swipe.filter(|_| forward && !done).map(|_| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w_full()
-                .left(relative(1.0 - a))
-                .shadow(edge())
-                .child(sheet())
-        });
-        // Through: the page it went to, as it was, until that page draws itself.
-        let cover = done.then(|| div().absolute().inset_0().occlude().child(sheet()));
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .children(under)
-            .child(page)
-            .children((swipe.is_some() && forward && !done).then(|| dim(a)))
-            .children(over)
-            .children(cover)
+        if s.forward {
+            // The next page comes in over this one from the right.
+            frame
+                .child(layer().child(leaving))
+                .child(dim(a))
+                .child(layer().left(relative(1.0 - a)).shadow(edge()).child(arriving))
+        } else {
+            // The page slides right off the previous one, which trails in from the left.
+            frame
+                .child(layer().left(relative(-(1.0 - a) * TRAIL)).child(arriving).child(dim(1.0 - a)))
+                .child(layer().left(relative(a)).shadow(edge()).child(leaving))
+        }
     }
 }
 
@@ -187,25 +194,45 @@ mod tests {
     }
 
     fn state(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Option<(f32, bool, bool)> {
-        b.read_with(cx, |b, _| b.history_swipe.as_ref().map(|s| (s.amount, s.done, s.picture.is_some())))
+        b.read_with(cx, |b, _| b.history_swipe.as_ref().map(|s| (s.amount, s.landed, s.done)))
+    }
+
+    fn picture() -> Option<SwipePicture> {
+        Some(SwipePicture { width: 2, height: 1, bgra: Arc::new(vec![255; 8]) })
+    }
+
+    fn land(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) {
+        swipe(b, SwipePhase::Landed, 1.0, cx);
+        cx.executor().advance_clock(super::HOLD);
+        cx.run_until_parked();
     }
 
     #[gpui::test]
-    fn the_sheet_follows_the_swipe_and_covers_the_page_until_it_has_drawn(cx: &mut TestAppContext) {
+    fn the_page_is_live_as_soon_as_the_swipe_settles(cx: &mut TestAppContext) {
         let (b, cx) = browser(cx);
-        let picture = SwipePicture { width: 2, height: 1, bgra: Arc::new(vec![255; 8]) };
-        swipe(&b, SwipePhase::Began(Some(picture)), 0.0, cx);
+        swipe(&b, SwipePhase::Began(picture()), 0.0, cx);
         swipe(&b, SwipePhase::Changed, 0.4, cx);
-        assert_eq!(state(&b, cx), Some((0.4, false, true)));
+        assert_eq!(state(&b, cx), Some((0.4, false, false)));
+        swipe(&b, SwipePhase::Released(picture()), 0.5, cx);
+        land(&b, cx);
+        swipe(&b, SwipePhase::Changed, 0.8, cx);
+        assert_eq!(state(&b, cx), Some((0.8, true, false)), "the page it went to slides in place of its picture");
         swipe(&b, SwipePhase::Done, 1.0, cx);
-        assert_eq!(state(&b, cx), Some((1.0, true, true)), "held over the page after the swipe");
-        emit(&b, PageEvent::UrlChanged("https://before.example/".into()), cx);
-        cx.executor().advance_clock(super::HOLD);
-        cx.run_until_parked();
-        assert_eq!(state(&b, cx), None, "gone once the page it went to drew");
+        assert_eq!(state(&b, cx), None, "settled: nothing over the page");
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
-        assert!(b.read_with(cx, |b, _| b.stale_pictures.is_empty()), "the picture left the atlas");
+        assert!(b.read_with(cx, |b, _| b.stale_pictures.is_empty()), "both pictures left the atlas");
+    }
+
+    #[gpui::test]
+    fn a_page_slower_than_the_swipe_is_covered_by_its_picture_until_it_draws(cx: &mut TestAppContext) {
+        let (b, cx) = browser(cx);
+        swipe(&b, SwipePhase::Began(picture()), 0.0, cx);
+        swipe(&b, SwipePhase::Released(picture()), 0.6, cx);
+        swipe(&b, SwipePhase::Done, 1.0, cx);
+        assert_eq!(state(&b, cx), Some((1.0, false, true)));
+        land(&b, cx);
+        assert_eq!(state(&b, cx), None);
     }
 
     #[gpui::test]
@@ -222,6 +249,7 @@ mod tests {
     fn a_finished_swipe_that_never_lands_still_lets_go(cx: &mut TestAppContext) {
         let (b, cx) = browser(cx);
         swipe(&b, SwipePhase::Began(None), 0.0, cx);
+        swipe(&b, SwipePhase::Released(None), 0.6, cx);
         swipe(&b, SwipePhase::Done, 1.0, cx);
         cx.executor().advance_clock(super::HOLD_MAX);
         cx.run_until_parked();

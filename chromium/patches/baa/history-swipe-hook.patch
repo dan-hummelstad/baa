@@ -38,9 +38,9 @@
                      }];
 +}
 +
-+// baa: like the Magic Mouse path, with //baa drawing the swipe. The navigation
-+// waits for the settle animation, so the page //baa slides never shows the
-+// destination mid-slide.
++// baa: like the Magic Mouse path, with //baa drawing the swipe. The tab
++// navigates when the fingers lift, so the page is there, live, when the settle
++// animation ends; //baa slides a picture of the page it left meanwhile.
 +- (void)baaTrackSwipe:(BOOL)forward event:(NSEvent*)event {
 +  NSView* view = [self.delegate viewThatWantsHistoryOverlay];
 +  void* key = (__bridge void*)view;
@@ -52,10 +52,17 @@
 +                                max:1
 +                       usingHandler:^(CGFloat gestureAmount, NSEventPhase phase,
 +                                      BOOL isComplete, BOOL* stop) {
-+                         if (phase == NSEventPhaseEnded) {
-+                           committed = YES;
-+                         }
 +                         double amount = std::abs(gestureAmount);
++                         // AppKit repeats Ended for each step of the settle.
++                         if (phase == NSEventPhaseEnded && !committed) {
++                           committed = YES;
++                           hook(key, 4, forward, amount);
++                           [self.delegate
++                               navigateInDirection:forward
++                                                       ? history_swiper::kForwards
++                                                       : history_swiper::kBackwards
++                                          onWindow:view.window];
++                         }
 +                         if (!isComplete) {
 +                           hook(
 +                               key, phase == NSEventPhaseBegan ? 0 : 1,
@@ -64,13 +71,6 @@
 +                         }
 +                         hook(key, committed ? 2 : 3, forward,
 +                                             committed ? 1.0 : 0.0);
-+                         if (committed) {
-+                           [self.delegate
-+                               navigateInDirection:forward
-+                                                       ? history_swiper::kForwards
-+                                                       : history_swiper::kBackwards
-+                                          onWindow:view.window];
-+                         }
 +                       }];
  }
  
@@ -96,7 +96,7 @@
      ]
 --- /dev/null
 +++ b/chrome/browser/renderer_host/baa_history_swipe_hook.h
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +// baa: lets the embedding app (//baa) draw history swipes itself.
 +// //chrome cannot depend on //baa, so //baa sets this pointer. Null keeps
 +// Chrome's arrow overlay.
@@ -104,8 +104,9 @@
 +#define CHROME_BROWSER_RENDERER_HOST_BAA_HISTORY_SWIPE_HOOK_H_
 +
 +// A two-finger history swipe over the page whose RenderWidgetHostView NSView
-+// is `view`. `phase` is one of //baa's BAA_SWIPE_* (0 began, 1 changed, 2 done
-+// and the navigation follows, 3 cancelled); `amount` runs 0..1, how far across.
++// is `view`. `phase` is one of //baa's BAA_SWIPE_* (0 began, 1 changed, 4 the
++// fingers lifted and the navigation follows, 2 done settling, 3 cancelled);
++// `amount` runs 0..1, how far across.
 +// The swipe never goes where the tab cannot (Chrome checks first).
 +using BaaHistorySwipeFn = void (*)(void* view,
 +                                   int phase,

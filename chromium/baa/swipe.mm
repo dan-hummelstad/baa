@@ -63,36 +63,61 @@ void Keep(base::WeakPtr<content::WebContents> contents,
   }
 }
 
+// The picture of `entry`, as the app reads it: BGRA premultiplied. Empty if there is none.
+std::vector<uint8_t> PictureOf(content::WebContents* contents,
+                               content::NavigationEntry* entry,
+                               int* width,
+                               int* height) {
+  std::vector<uint8_t> pixels;
+  if (!entry) {
+    return pixels;
+  }
+  for (const Picture& p : Pictures()) {
+    if (p.contents != Key(contents) || p.entry != entry->GetUniqueID()) {
+      continue;
+    }
+    SkImageInfo info = SkImageInfo::Make(p.bitmap.width(), p.bitmap.height(),
+                                         kBGRA_8888_SkColorType, kPremul_SkAlphaType);
+    pixels.resize(info.computeMinByteSize());
+    if (p.bitmap.readPixels(info, pixels.data(), info.minRowBytes(), 0, 0)) {
+      *width = info.width();
+      *height = info.height();
+    } else {
+      pixels.clear();
+    }
+    break;
+  }
+  return pixels;
+}
+
+// The tab of the swipe under way. Once the fingers lift the tab navigates, and
+// a page from the back/forward cache brings its own view, so the view the swipe
+// began over no longer finds the tab.
+uint64_t g_swiping = 0;
+// The fingers lifted and the navigation has not committed yet.
+bool g_released = false;
+
 void OnSwipe(void* view, int phase, bool forward, double amount) {
-  BaaTab* tab = TabForWidgetView(view);
+  BaaTab* tab = phase == BAA_SWIPE_BEGAN ? TabForWidgetView(view) : TabFromId(g_swiping);
   content::WebContents* contents = ContentsOf(tab);
   if (!contents || !TabAnnounced(tab)) {
     return;
   }
   std::vector<uint8_t> pixels;
   int width = 0, height = 0;
+  auto& controller = contents->GetController();
   if (phase == BAA_SWIPE_BEGAN) {
-    // The page as the swipe leaves it, for a swipe back to it. The copy made when the
-    // navigation starts often fails: a back/forward cache restore swaps the page out first.
+    g_swiping = IdOf(tab);
+    g_released = false;
+    // The page as the swipe leaves it, for RELEASED and for a swipe back to it.
+    // The copy made when the navigation starts often fails: a back/forward
+    // cache restore swaps the page out first.
     KeepPicture(contents);
-    if (auto* entry = contents->GetController().GetEntryAtOffset(forward ? 1 : -1)) {
-      for (const Picture& p : Pictures()) {
-        if (p.contents != Key(contents) || p.entry != entry->GetUniqueID()) {
-          continue;
-        }
-        // Whatever Skia gave us, the app reads BGRA premultiplied.
-        SkImageInfo info = SkImageInfo::Make(p.bitmap.width(), p.bitmap.height(),
-                                             kBGRA_8888_SkColorType, kPremul_SkAlphaType);
-        pixels.resize(info.computeMinByteSize());
-        if (p.bitmap.readPixels(info, pixels.data(), info.minRowBytes(), 0, 0)) {
-          width = info.width();
-          height = info.height();
-        } else {
-          pixels.clear();
-        }
-        break;
-      }
-    }
+    pixels = PictureOf(contents, controller.GetEntryAtOffset(forward ? 1 : -1), &width, &height);
+  } else if (phase == BAA_SWIPE_RELEASED) {
+    g_released = true;
+    // Called before the navigation: the last committed entry is the page leaving.
+    pixels = PictureOf(contents, controller.GetLastCommittedEntry(), &width, &height);
   }
   Callbacks().swipe(CallbackContext(), IdOf(tab), phase, forward, static_cast<float>(amount),
                     pixels.empty() ? nullptr : pixels.data(), width, height);
@@ -111,6 +136,15 @@ void KeepPicture(content::WebContents* contents) {
   // The page as it was left; a hidden tab's last frame is fine too.
   view->CopyFromSurface(gfx::Rect(), view->GetViewBounds().size(), base::Seconds(1),
                         base::BindOnce(&Keep, contents->GetWeakPtr(), entry->GetUniqueID()));
+}
+
+void SwipeCommitted(content::WebContents* contents) {
+  BaaTab* tab = TabFor(contents);
+  if (!g_released || !tab || IdOf(tab) != g_swiping || !TabAnnounced(tab)) {
+    return;
+  }
+  g_released = false;
+  Callbacks().swipe(CallbackContext(), g_swiping, BAA_SWIPE_LANDED, false, 1.0f, nullptr, 0, 0);
 }
 
 void ForgetPictures(content::WebContents* contents) {

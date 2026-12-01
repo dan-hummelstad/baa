@@ -43,6 +43,7 @@ void InstallOpenPopupHook();    // extensions.mm: patches/baa/open-popup-hook.pa
 // forward to it; and dropping a closing page's pictures.
 void KeepPicture(content::WebContents* contents);
 void ForgetPictures(content::WebContents* contents);
+void SwipeCommitted(content::WebContents* contents);  // swipe.mm: the tab's main frame committed
 BaaTab* TabForWidgetView(void* ns_view);  // tab.mm: null if not a baa page
 
 // ---- tab.mm and profile.mm: handles and lookups the other files share. A BaaTab is any page

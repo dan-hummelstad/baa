@@ -33,7 +33,7 @@ extern "C" {
 #define BAA_EXPORT __attribute__((visibility("default")))
 
 // Bumped on every ABI change; the Rust loader refuses a mismatch.
-#define BAA_ABI_VERSION 17
+#define BAA_ABI_VERSION 18
 BAA_EXPORT int baa_abi_version(void);
 
 typedef struct BaaProfile BaaProfile;
@@ -335,12 +335,18 @@ typedef struct {
 
   // A two-finger history swipe over the tab's page, which baa draws (Chrome's
   // arrow overlay is off). Chrome starts one only where the tab can go.
-  // `forward`: towards the next entry. `amount` 0..1 is how far across; AppKit
-  // keeps sending CHANGED while it settles after the fingers lift, then DONE
-  // (amount 1; the tab goes back or forward right after) or CANCELLED (0).
-  // BEGAN carries the picture of the page the swipe goes to as it was left:
-  // BGRA, premultiplied, top row first, `width * 4` bytes a row, borrowed for
-  // the call. NULL when there is none (not visited in this run, or evicted).
+  // `forward`: towards the next entry. `amount` 0..1 is how far across. When
+  // the fingers lift on a swipe that goes through, RELEASED comes and the tab
+  // goes back or forward at once; AppKit keeps sending CHANGED while the swipe
+  // settles, then DONE (amount 1). LANDED (`forward` and `amount` mean
+  // nothing) when that navigation commits, before or after DONE; never for a
+  // navigation that does not commit. A swipe that does not go through settles
+  // back and ends with CANCELLED (0).
+  // BEGAN carries the picture of the page the swipe goes to as it was left,
+  // RELEASED the picture of the page it leaves (taken at BEGAN): BGRA,
+  // premultiplied, top row first, `width * 4` bytes a row, borrowed for the
+  // call. NULL when there is none (not visited in this run, evicted, or not
+  // copied yet).
   void (*swipe)(void* ctx, BaaTabId tab, int phase, bool forward, float amount,
                 const uint8_t* bgra, int width, int height);
 
@@ -404,6 +410,8 @@ enum {
   BAA_SWIPE_CHANGED = 1,
   BAA_SWIPE_DONE = 2,
   BAA_SWIPE_CANCELLED = 3,
+  BAA_SWIPE_RELEASED = 4,
+  BAA_SWIPE_LANDED = 5,
 };
 
 // ---- App -------------------------------------------------------------------

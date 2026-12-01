@@ -709,15 +709,17 @@ pub(super) fn callbacks() -> Callbacks {
 
 /// The swipe callback as an event. The picture is copied now: Chrome frees it when the call returns.
 pub(super) fn swipe_event(phase: c_int, forward: bool, amount: f32, bgra: *const u8, width: c_int, height: c_int) -> PageEvent {
+    let picture = || {
+        (!bgra.is_null() && width > 0 && height > 0).then(|| {
+            let len = width as usize * height as usize * 4;
+            let pixels = unsafe { std::slice::from_raw_parts(bgra, len) }.to_vec();
+            crate::SwipePicture { width: width as u32, height: height as u32, bgra: std::sync::Arc::new(pixels) }
+        })
+    };
     let phase = match phase {
-        ffi::SWIPE_BEGAN => {
-            let picture = (!bgra.is_null() && width > 0 && height > 0).then(|| {
-                let len = width as usize * height as usize * 4;
-                let pixels = unsafe { std::slice::from_raw_parts(bgra, len) }.to_vec();
-                crate::SwipePicture { width: width as u32, height: height as u32, bgra: std::sync::Arc::new(pixels) }
-            });
-            SwipePhase::Began(picture)
-        }
+        ffi::SWIPE_BEGAN => SwipePhase::Began(picture()),
+        ffi::SWIPE_RELEASED => SwipePhase::Released(picture()),
+        ffi::SWIPE_LANDED => SwipePhase::Landed,
         ffi::SWIPE_DONE => SwipePhase::Done,
         ffi::SWIPE_CANCELLED => SwipePhase::Cancelled,
         _ => SwipePhase::Changed, // ffi::SWIPE_CHANGED

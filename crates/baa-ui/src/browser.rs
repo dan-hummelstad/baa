@@ -801,9 +801,6 @@ impl<H: WebHost> Browser<H> {
             return;
         };
         self.console_event(id, event, cx);
-        if matches!(event, PageEvent::UrlChanged(_)) {
-            self.swipe_landed(id, cx);
-        }
         if matches!(event, PageEvent::UrlChanged(_) | PageEvent::LoadingChanged(true)) {
             self.clear_hover_url(id, cx);
             self.tab_left_page(id, cx);
