@@ -161,32 +161,11 @@ impl<H: WebHost> Browser<H> {
                     Box::new(move |this, window, cx| this.close_tab_id(id, window, cx)),
                 ));
             }
-            MenuKind::Download { ref path, ref url } => {
-                let (open, reveal, link, forget) = (path.clone(), path.clone(), url.clone(), path.clone());
-                items.push(MenuEntry::item("Open", Box::new(move |_, _, cx| cx.open_with_system(std::path::Path::new(&open)))));
-                items.push(MenuEntry::item(
-                    "Show in Finder",
-                    Box::new(move |_, _, cx| cx.reveal_path(std::path::Path::new(&reveal))),
-                ));
-                items.push(MenuEntry::item(
-                    "Copy Download Link",
-                    Box::new(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(link.clone()))),
-                ));
-                items.push(MenuEntry::item("Remove from List", Box::new(move |this, _, cx| this.forget_download(&forget, cx))));
-            }
-            MenuKind::LibraryFilter => {
-                for (kind, label) in crate::library::KINDS {
-                    items.push(MenuEntry::item(
-                        label,
-                        Box::new(move |this, _, cx| {
-                            if let Some(library) = &mut this.library {
-                                library.filter = kind;
-                            }
-                            cx.notify();
-                        }),
-                    ));
-                }
-            }
+            MenuKind::Download { ref path, ref url } => return self.download_menu(path, url),
+            MenuKind::RunningDownload { id, ref url, waiting } => return self.running_download_menu(id, url, waiting),
+            MenuKind::DownloadGroup(ref group) => return self.download_group_menu(group),
+            MenuKind::ArchivedTab(id) => return self.archived_tab_menu(id),
+            MenuKind::LibraryFilter => return self.library_filter_menu(),
             MenuKind::Folder(id) => {
                 let Some(folder) = self.session.folder(id) else { return items };
                 let live = folder.live.is_some();

@@ -69,6 +69,9 @@ impl<H: WebHost> Browser<H> {
         .on_action(cx.listener(|this, _: &HardReload, _, cx| this.with_page(cx, |p| p.reload(true))))
         .on_action(cx.listener(|this, _: &CopyUrl, _, cx| this.copy_url(cx)))
         .on_action(cx.listener(|this, _: &Find, window, cx| {
+            if this.focus_fold_search(window, cx) {
+                return;
+            }
             if this.active_page().is_some() {
                 this.bar = None;
                 this.find = Some(TextField::default());

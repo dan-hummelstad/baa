@@ -109,6 +109,12 @@ pub(crate) enum MenuKind {
     Tab(TabId),
     /// A finished download in the Library.
     Download { path: String, url: String },
+    /// A download in the Fold that is still running; `waiting` for the user's Keep or Discard.
+    RunningDownload { id: u64, url: String, waiting: bool },
+    /// A group of finished downloads in the Fold, by its header ("Today").
+    DownloadGroup(String),
+    /// A tab in the Fold's Archived Tabs.
+    ArchivedTab(TabId),
     /// The Library's Downloads filter.
     LibraryFilter,
     Folder(FolderId),

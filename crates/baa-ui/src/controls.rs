@@ -233,8 +233,6 @@ impl<H: WebHost> Browser<H> {
 
     /// A "…" icon button opening the menu a right-click on the row `row` opens; the row stays
     /// lit while it is open.
-    // ponytail: first used by the Fold's views, which land after this.
-    #[allow(dead_code)]
     pub(crate) fn more_button(&self, key: Key, row: Key, kind: MenuKind, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let el = self.pressable(key, Look::Icon("ellipsis"), true, theme, cx).when(self.menu_for == Some(row), |d| d.bg(theme.hover));
         self.tip(el, "More", None).on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -252,7 +250,12 @@ impl<H: WebHost> Browser<H> {
     /// section that fades before it goes (draw it while this is above 0). A change starts the
     /// spring once this render is done.
     pub(crate) fn follow(&self, key: Key, on: bool, cx: &mut Context<Self>) -> f32 {
-        let target = on as u8 as f32;
+        self.glide(key, on as u8 as f32, cx)
+    }
+
+    /// [`Browser::follow`] for any number: a progress bar that slides between the values it is
+    /// given. A key seen for the first time starts at 0.
+    pub(crate) fn glide(&self, key: Key, target: f32, cx: &mut Context<Self>) -> f32 {
         if self.motion.target(key, Feel::Glide).unwrap_or(0.) != target {
             let this = cx.entity().downgrade();
             cx.defer(move |cx| {

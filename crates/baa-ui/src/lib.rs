@@ -8,6 +8,8 @@ mod command_bar;
 mod controls;
 #[cfg(test)]
 mod tests_controls;
+#[cfg(test)]
+mod tests_library;
 mod fuzzy;
 mod icons;
 mod input;
