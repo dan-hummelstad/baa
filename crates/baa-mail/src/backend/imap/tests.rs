@@ -490,3 +490,52 @@ fn a_gmail_thread_line_is_read_strictly() {
         assert_eq!(gmail_thread(line), None, "{:?}", String::from_utf8_lossy(line));
     }
 }
+
+/// Fetches the body of uid 7, which the server answers with `response` as bytes.
+fn body_served_as(response: Vec<u8>) -> Result<Vec<u8>> {
+    let (mut session, done) = signed_in(CAPS, move |s| {
+        select(s, 3, 9, 90);
+        let (tag, _) = s.expect("UID FETCH 7");
+        s.end.write_all(&response).unwrap();
+        s.send(&format!("{tag} OK done\r\n"));
+        s.answer("NOOP", &[]);
+    });
+    let body = session.fetch_body("INBOX", "7");
+    session.run(CommandBody::Noop).expect("the session is still in step");
+    done.join().unwrap();
+    body
+}
+
+fn literal_response(items_before: &str, body: &[u8], items_after: &str) -> Vec<u8> {
+    [format!("* 1 FETCH ({items_before}BODY[] {{{}}}\r\n", body.len()).as_bytes(), body, format!("{items_after})\r\n").as_bytes()].concat()
+}
+
+#[test]
+fn a_body_the_codec_cannot_read_is_read_from_its_literal() {
+    // An IMAP literal may not hold a NUL, but a message with a binary part does, and
+    // servers send it as it is: the codec drops the whole FETCH.
+    let nul = b"Subject: scan\r\nContent-Type: application/octet-stream\r\n\r\n\x00\x01\x02 BODY[] {3}\r\n\x00".to_vec();
+    assert_eq!(body_served_as(literal_response("UID 7 ", &nul, "")).unwrap(), nul);
+    assert_eq!(body_served_as(literal_response("UID 7 FLAGS (\\Seen) ", &nul, " MODSEQ (12)")).unwrap(), nul);
+    // An item the codec does not know after the body.
+    let text = b"Subject: hi\r\n\r\nHello\r\n".to_vec();
+    assert_eq!(body_served_as(literal_response("UID 7 ", &text, " X-GM-LABELS (\\Inbox)")).unwrap(), text);
+    // A literal before the body is skipped whole, so a BODY[] inside it is not taken.
+    let fake = b"x BODY[] {1}\r\ny";
+    let before = [format!("* 1 FETCH (UID 7 X-OTHER {{{}}}\r\n", fake.len()).as_bytes(), fake, b" "].concat();
+    let response = [before, literal_response("", &nul, "")[b"* 1 FETCH (".len()..].to_vec()].concat();
+    assert_eq!(body_served_as(response).unwrap(), nul);
+    for not_a_body in [&b"* OK (BODY[] {1}\r\nx)"[..], b"* 1 FETCH (XBODY[] {1}\r\nx)", b"* 1 FETCH (BODY[] {9}\r\nshort)"] {
+        assert_eq!(body_literal(not_a_body), None, "{:?}", String::from_utf8_lossy(not_a_body));
+    }
+}
+
+#[test]
+fn an_empty_or_nil_body_is_an_empty_message_and_no_body_at_all_is_an_error() {
+    assert_eq!(body_served_as(b"* 1 FETCH (UID 7 BODY[] {0}\r\n)\r\n".to_vec()).unwrap(), b"");
+    assert_eq!(body_served_as(b"* 1 FETCH (UID 7 BODY[] NIL)\r\n".to_vec()).unwrap(), b"");
+    let gone = body_served_as(Vec::new()).unwrap_err();
+    assert_eq!(gone.to_string(), "The message is no longer on the server");
+    let unreadable = body_served_as(b"* 1 FETCH (UID 7 X-UNKNOWN 1)\r\n".to_vec()).unwrap_err();
+    assert_eq!(unreadable.to_string(), "The mail server sent this message in a form baa cannot read");
+}

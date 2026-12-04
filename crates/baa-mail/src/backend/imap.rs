@@ -259,7 +259,9 @@ impl Session {
                 }
                 // The codec dropped a response it could not read (a server's own extension):
                 // the next one starts after it.
-                Err(Interrupt::Error(imap_next::client::Error::MalformedMessage { discarded_bytes })) if self.skipped.is_some() => {
+                Err(Interrupt::Error(
+                    imap_next::client::Error::MalformedMessage { discarded_bytes } | imap_next::client::Error::ExpectedCrlfGotLf { discarded_bytes },
+                )) if self.skipped.is_some() => {
                     self.skipped.as_mut().expect("checked").push(discarded_bytes.declassify().to_vec());
                 }
                 Err(Interrupt::Error(e)) => log::debug!("imap: skipped a response: {e:?}"),
@@ -532,17 +534,29 @@ impl Session {
             .collect())
     }
 
+    /// The codec refuses a FETCH whose literal holds a NUL (a binary part sent as it is) or
+    /// that names an item it does not know; such an answer is read here from its bytes.
     pub(crate) fn fetch_body(&mut self, folder: &str, uid: &str) -> Result<Vec<u8>> {
         self.select(folder)?;
+        let set = number(uid)?.to_string();
         let peek = MessageDataItemName::BodyExt { section: None, partial: None, peek: true };
-        for items in self.fetch(&number(uid)?.to_string(), vec![MessageDataItemName::Uid, peek], Vec::new())? {
+        self.skipped = Some(Vec::new());
+        let answers = self.fetch(&set, vec![MessageDataItemName::Uid, peek], Vec::new());
+        let skipped = self.skipped.take().unwrap_or_default();
+        for items in answers? {
             for item in items {
                 if let MessageDataItem::BodyExt { section: None, data, .. } = item {
                     return Ok(data.into_option().unwrap_or_default().into_owned());
                 }
             }
         }
-        Err(Error::Other("The message is no longer on the server".into()))
+        if skipped.is_empty() {
+            return Err(Error::Other("The message is no longer on the server".into()));
+        }
+        skipped
+            .iter()
+            .find_map(|response| body_literal(response))
+            .ok_or_else(|| Error::Other("The mail server sent this message in a form baa cannot read".into()))
     }
 
     pub(crate) fn apply(&mut self, folder: &str, uid: &str, op: &Op) -> Result<()> {
@@ -652,6 +666,37 @@ fn gmail_thread(line: &[u8]) -> Option<(String, String)> {
         digits.parse::<u64>().ok().map(|n| n.to_string())
     };
     Some((number("UID ")?, number("X-GM-THRID ")?))
+}
+
+/// The message of `* n FETCH (… BODY[] {size}\r\n<bytes> …)`, found past any literal before
+/// it, so bytes inside another item's literal are never taken for it.
+fn body_literal(response: &[u8]) -> Option<Vec<u8>> {
+    let open = response.iter().position(|&b| b == b'(')?;
+    let start: Vec<&str> = std::str::from_utf8(&response[..open]).ok()?.split(' ').collect();
+    let fetch = matches!(start.as_slice(), ["*", n, f, ""] if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && f.eq_ignore_ascii_case("FETCH"));
+    if !fetch {
+        return None;
+    }
+    let mut at = open + 1;
+    while at < response.len() {
+        let rest = &response[at..];
+        if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case(b"BODY[] ") && matches!(response[at - 1], b'(' | b' ') {
+            let (n, announced) = literal_at(&rest[7..])?;
+            return rest.get(7 + announced..7 + announced + n).map(<[u8]>::to_vec);
+        }
+        at += literal_at(rest).map_or(1, |(n, announced)| announced + n);
+    }
+    None
+}
+
+/// The size of the literal `{n}\r\n` (or `~{n}\r\n`, `{n+}\r\n`) that `bytes` starts with,
+/// and the length of that announcement.
+fn literal_at(bytes: &[u8]) -> Option<(usize, usize)> {
+    let tilde = usize::from(bytes.first() == Some(&b'~'));
+    let inner = bytes[tilde..].strip_prefix(b"{")?;
+    let close = inner.iter().position(|&b| b == b'}')?;
+    let n = std::str::from_utf8(&inner[..close]).ok()?.trim_end_matches('+').parse().ok()?;
+    inner[close + 1..].starts_with(b"\r\n").then_some((n, tilde + close + 4))
 }
 
 fn status_text(status: &Status) -> String {
