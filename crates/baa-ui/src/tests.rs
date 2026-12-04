@@ -1038,6 +1038,30 @@ fn typing_reaches_the_library_search(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_library_search_pastes_from_its_right_click_menu_and_clears_with_its_x(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    cx.dispatch_action(ShowDownloads);
+    b.update_in(cx, |_, window, cx| window.blur(cx));
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("report\n2026.pdf\n".into()));
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(2)));
+    let search = cx.debug_bounds("library-search").expect("the search is drawn").center();
+    cx.simulate_mouse_down(search, gpui::MouseButton::Right, gpui::Modifiers::none());
+    b.update_in(cx, |b, window, _| {
+        assert_eq!(b.library.as_ref().unwrap().search.text, "report 2026.pdf", "the right-click gave the search the keyboard");
+        assert!(b.library_focus.is_focused(window));
+        assert!(!b.menu_open, "the field's menu is not the sidebar's");
+    });
+    let labels: Vec<String> = b.read_with(cx, |b, _| b.host.menus.borrow().last().unwrap().iter().filter_map(|i| match i {
+        baa_web::MenuItem::Action { label, .. } => Some(label.clone()),
+        _ => None,
+    }).collect());
+    assert_eq!(labels, ["Cut", "Copy", "Paste", "Select All"]);
+    let x = cx.debug_bounds("field-clear").expect("a search with text has an ×").center();
+    cx.simulate_click(x, gpui::Modifiers::none());
+    b.read_with(cx, |b, _| assert_eq!(b.library.as_ref().unwrap().search.text, ""));
+}
+
+#[gpui::test]
 fn an_opening_folder_pushes_today_down_with_it(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     for url in ["a.example", "b.example", "c.example"] {

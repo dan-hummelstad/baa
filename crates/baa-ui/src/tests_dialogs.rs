@@ -53,6 +53,24 @@ fn auth_takes_a_username_and_a_masked_password(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_on_an_auth_field_sends_the_keys_there_and_answers_nothing(cx: &mut TestAppContext) {
+    let (b, p, cx) = page(cx);
+    p.update(cx, |_, cx| cx.emit(PageEvent::Dialog(dialog(7, DialogKind::Auth))));
+    cx.run_until_parked();
+    let password = cx.debug_bounds("dialog-password").expect("the password box is drawn").center();
+    cx.simulate_click(password, Modifiers::none());
+    cx.simulate_input("p");
+    let username = cx.debug_bounds("dialog-field").expect("the username box is drawn").center();
+    cx.simulate_click(username, Modifiers::none());
+    cx.simulate_input("u");
+    b.read_with(cx, |b, _| {
+        let d = b.active_dialog().unwrap();
+        assert_eq!((d.field.text.as_str(), d.password.text.as_str()), ("u", "p"));
+    });
+    assert!(answered(&p, cx).is_empty());
+}
+
+#[gpui::test]
 fn the_checkbox_answers_with_its_state(cx: &mut TestAppContext) {
     let (b, p, cx) = page(cx);
     let mut d = dialog(6, DialogKind::ExternalProtocol);

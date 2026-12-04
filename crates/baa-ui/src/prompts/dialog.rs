@@ -242,7 +242,15 @@ pub(super) fn render_dialog<V: Prompter>(
     let d = &ask.dialog;
     let (title, message, ok, cancel) = wording(d, url);
     let field_box = |f: &TextField, focused: bool, placeholder: &'static str| {
+        let password = f.masked;
         div()
+            .debug_selector(move || if password { "dialog-password" } else { "dialog-field" }.into())
+            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                if let Some(d) = this.shown_asks_mut().and_then(|a| a.dialog.as_mut()) {
+                    d.on_password = password;
+                    cx.notify();
+                }
+            }))
             .h(px(32.))
             .flex_shrink_0()
             .px(px(10.))

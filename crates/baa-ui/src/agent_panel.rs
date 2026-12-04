@@ -948,6 +948,11 @@ impl<H: WebHost> Browser<H> {
                         .border_color(if ascii() { theme.accent } else { Hsla { a: 0.77, ..gpui::white() } })
                         .bg(milk(0.68))
                         .text_size(px(12.5))
+                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                            if let Some(f) = this.agent.panel.focus.clone() {
+                                window.focus(&f, cx);
+                            }
+                        }))
                         .child(div().debug_selector(|| "chat-field".into()).flex_1().min_w_0().child(p.field.render_wrapped(
                             p.focused(window, cx),
                             "Ask baa…",

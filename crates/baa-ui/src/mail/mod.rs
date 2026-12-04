@@ -468,9 +468,12 @@ impl<H: WebHost> Browser<H> {
             .id(("mail-field", field as u64))
             .flex_1()
             .min_w_0()
+            .flex()
+            .items_center()
             .cursor_text()
-            .on_click(cx.listener(move |this, _, window, cx| this.focus_mail_field(field, window, cx)))
+            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| this.focus_mail_field(field, window, cx)))
             .child(text.render(focused, placeholder, ink, dim, fade(mix(ink, gpui::blue(), 0.5), 0.3)))
+            .children(text.clear_button(dim).filter(|_| field == Field::Search))
             .into_any_element()
     }
 

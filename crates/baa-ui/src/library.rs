@@ -505,16 +505,18 @@ impl<H: WebHost> Browser<H> {
         let downloads = library.section == Section::Downloads;
         let search = fold_search(theme)
             .id("library-search")
+            .debug_selector(|| "library-search".into())
             .track_focus(&self.library_focus)
             .on_key_down(cx.listener(Self::on_library_key))
-            .on_click(cx.listener(|this, _, window, cx| window.focus(&this.library_focus, cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| window.focus(&this.library_focus, cx)))
             .child(library.search.render(
                 self.library_focus.is_focused(window),
                 if downloads { "Search downloads" } else { "Search archived tabs" },
                 theme.ink,
                 ink_soft(theme),
                 Hsla { a: 0.3, ..theme.accent },
-            ));
+            ))
+            .children(library.search.clear_button(ink_soft(theme)));
         let filter = downloads.then(|| {
             let key = ("library-filter", 0);
             let h = self.motion.get(key, Feel::Hover);

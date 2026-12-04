@@ -812,14 +812,15 @@ impl<H: WebHost> SettingsView<H> {
             .border_color(if self.active == Field::Search { self.theme.accent } else { surface::border().into() })
             .bg(surface::key())
             .text_size(px(15.))
-            .on_click(cx.listener(|this, _, _, cx| this.focus_field(Field::Search, cx)))
+            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.focus_field(Field::Search, cx)))
             .child(icon("search", 16., surface::icon().into()))
             .child(
                 self.fields
                     .get(&Field::Search)
                     .unwrap_or(&empty)
                     .render(self.active == Field::Search, "Search settings", surface::ink().into(), surface::muted().into(), Hsla { a: 0.25, ..self.theme.accent }),
-            );
+            )
+            .children(self.fields.get(&Field::Search).and_then(|f| f.clear_button(surface::muted().into())));
         let mut out: Vec<Item> = vec![(None, field.into_any_element())];
         let hits = self.results();
         if hits.is_empty() {
