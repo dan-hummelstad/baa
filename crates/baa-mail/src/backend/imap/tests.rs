@@ -531,6 +531,14 @@ fn a_body_the_codec_cannot_read_is_read_from_its_literal() {
 }
 
 #[test]
+fn a_literal_size_past_usize_reads_as_no_body() {
+    let max = usize::MAX;
+    for absurd in [format!("* 1 FETCH (BODY[] {{{max}}}\r\nx)"), format!("* 1 FETCH (X-OTHER {{{max}}}\r\nx BODY[] {{1}}\r\ny)")] {
+        assert_eq!(body_literal(absurd.as_bytes()), None, "{absurd:?}");
+    }
+}
+
+#[test]
 fn an_empty_or_nil_body_is_an_empty_message_and_no_body_at_all_is_an_error() {
     assert_eq!(body_served_as(b"* 1 FETCH (UID 7 BODY[] {0}\r\n)\r\n".to_vec()).unwrap(), b"");
     assert_eq!(body_served_as(b"* 1 FETCH (UID 7 BODY[] NIL)\r\n".to_vec()).unwrap(), b"");

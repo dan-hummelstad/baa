@@ -682,9 +682,10 @@ fn body_literal(response: &[u8]) -> Option<Vec<u8>> {
         let rest = &response[at..];
         if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case(b"BODY[] ") && matches!(response[at - 1], b'(' | b' ') {
             let (n, announced) = literal_at(&rest[7..])?;
-            return rest.get(7 + announced..7 + announced + n).map(<[u8]>::to_vec);
+            return rest.get(7 + announced..(7 + announced).checked_add(n)?).map(<[u8]>::to_vec);
         }
-        at += literal_at(rest).map_or(1, |(n, announced)| announced + n);
+        // A size past the end, however large, ends the search: what follows is inside it.
+        at = at.saturating_add(literal_at(rest).map_or(1, |(n, announced)| announced.saturating_add(n)));
     }
     None
 }
