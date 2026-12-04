@@ -397,6 +397,7 @@ impl<H: WebHost> Browser<H> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.set_global(input::Menus::of(&host));
         let favicons = store
             .as_ref()
             .and_then(|s| s.load_favicons().ok())
