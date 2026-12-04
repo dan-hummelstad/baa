@@ -1,6 +1,6 @@
 //! The reading pane and the command row (WP-I), on MockHost and an in-memory Mail.
 
-use baa_mail::{testing::message, Action, DraftId, Filter, Flags, FolderId, Mail, MessageId, ThreadId, View};
+use baa_mail::{testing::message, AccountId, Action, BodyState, DraftId, Filter, Flags, FolderId, Mail, MessageId, SyncState, ThreadId, View};
 use baa_web::{DocumentKind, PageEvent, WebHost};
 use gpui::{Entity, VisualTestContext};
 
@@ -130,20 +130,94 @@ fn a_link_in_a_message_is_adopted_and_never_loaded(cx: &mut gpui::TestAppContext
     });
 }
 
+/// An account whose server is always on its way: its sync state is only what a test seeds.
+fn with_slow_server(cx: &mut gpui::TestAppContext) -> (B, &mut VisualTestContext, std::sync::Arc<Mail>, Vec<FolderId>) {
+    let never: baa_mail::Connect = Box::new(|_, _| loop {
+        std::thread::park();
+    });
+    account_in(window_on(cx, store_with_mail(true), never))
+}
+
+fn without_body(mail: &Mail, inbox: FolderId) -> (MessageId, Vec<u8>) {
+    let raw = message("ola@example.com", "dan@example.com", "Plans", crate::mail::now_secs(), HTML, "<p>Late</p>");
+    (mail.seed_message(inbox, "1", &raw, Flags::default(), false), raw)
+}
+
+const STATES: [&str; 5] = ["mail-loading", "mail-offline", "mail-load-failed", "mail-no-text", "mail-retry"];
+
+/// Which of the reader's states are on screen.
+fn states(cx: &mut VisualTestContext) -> Vec<&'static str> {
+    STATES.into_iter().filter(|s| drawn(cx, s)).collect()
+}
+
 #[gpui::test]
 fn a_body_not_here_yet_shows_loading_and_fills_in_when_it_arrives(cx: &mut gpui::TestAppContext) {
-    let (b, cx, mail, folders) = with_account(cx);
-    let raw = message("ola@example.com", "dan@example.com", "Plans", crate::mail::now_secs(), HTML, "<p>Late</p>");
-    let id = mail.seed_message(folders[0], "1", &raw, Flags::default(), false);
+    let (b, cx, mail, folders) = with_slow_server(cx);
+    let (id, raw) = without_body(&mail, folders[0]);
     let thread = thread_of(&mail, &b, cx);
     select(&b, cx, thread);
-    assert!(drawn(cx, "mail-loading") && page(&b, cx).is_none());
+    assert_eq!(states(cx), ["mail-loading"]);
+    assert!(page(&b, cx).is_none());
 
     mail.seed_body(id, &raw);
     cx.run_until_parked();
-    assert!(!drawn(cx, "mail-loading"));
+    assert!(states(cx).is_empty());
     let set = page(&b, cx).expect("made when the body came").read_with(cx, |p, _| p.set_documents.borrow().clone());
     assert!(set[0].contains("Late"));
+}
+
+#[gpui::test]
+fn offline_says_so_and_the_body_fills_in_once_the_account_is_back(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_slow_server(cx);
+    let (id, raw) = without_body(&mail, folders[0]);
+    mail.seed_status(AccountId(1), SyncState::Offline);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    assert_eq!(states(cx), ["mail-offline"]);
+    assert!(drawn(cx, "mail-sender-address"), "the header still shows");
+
+    mail.seed_status(AccountId(1), SyncState::Syncing);
+    assert_eq!(states(cx), ["mail-loading"], "a change of state is drawn without a new mail event");
+    mail.seed_body(id, &raw);
+    assert!(states(cx).is_empty());
+    assert!(page(&b, cx).is_some());
+}
+
+#[gpui::test]
+fn a_failed_body_says_why_and_try_again_asks_once_more(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_slow_server(cx);
+    let (id, raw) = without_body(&mail, folders[0]);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    mail.seed_body_failed(id, "The message is no longer on the server");
+    assert_eq!(states(cx), ["mail-load-failed", "mail-retry"]);
+    assert_eq!(mail.body(id), BodyState::Failed("The message is no longer on the server".into()), "asking again does not retry");
+
+    let retry = cx.debug_bounds("mail-retry").unwrap().center();
+    cx.simulate_click(retry, gpui::Modifiers::none());
+    assert_eq!(states(cx), ["mail-loading"]);
+    mail.seed_body(id, &raw);
+    assert!(states(cx).is_empty());
+    assert!(page(&b, cx).is_some());
+}
+
+#[gpui::test]
+fn a_message_of_attachments_only_says_it_has_no_text_and_lists_them(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let pdf = "Content-Type: multipart/mixed; boundary=m\r\n";
+    let body = "--m\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"scan.pdf\"\r\n\r\n%PDF\r\n--m--\r\n";
+    let raw = message("scanner@example.com", "dan@example.com", "Scan", crate::mail::now_secs(), pdf, body);
+    mail.seed_message(folders[0], "1", &raw, Flags::default(), true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    assert_eq!(states(cx), ["mail-no-text"]);
+    assert!(page(&b, cx).is_none() && documents(&b, cx).is_empty(), "no document for nothing");
+    assert!(drawn(cx, "mail-sender-address") && drawn(cx, "mail-quick-reply"));
+    let saves = b.read_with(cx, |b, _| match &b.mail.as_ref().unwrap().reader.as_ref().unwrap().body {
+        BodyState::Here(body) => body.attachments.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(saves, ["scan.pdf"]);
 }
 
 #[gpui::test]

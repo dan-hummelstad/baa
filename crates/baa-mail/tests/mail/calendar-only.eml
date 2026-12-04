@@ -1,0 +1,15 @@
+From: Scanner <scanner@example.com>
+To: dan@example.com
+Subject: Invitation: Standup
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+Message-ID: <calendar-only@example.com>
+MIME-Version: 1.0
+Content-Type: text/calendar; charset=utf-8; method=REQUEST
+
+BEGIN:VCALENDAR
+METHOD:REQUEST
+BEGIN:VEVENT
+SUMMARY:Standup
+DTSTART:20261123T090000Z
+END:VEVENT
+END:VCALENDAR

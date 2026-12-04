@@ -327,7 +327,11 @@ impl<H: WebHost> Browser<H> {
                 if *state == SyncState::Synced {
                     mail.synced_at = Some(Instant::now());
                 }
-                if !ours(mail, account) || !self.mail_drawn() {
+                if !ours(mail, account) {
+                    return;
+                }
+                self.refresh_reader(window, cx);
+                if !self.mail_drawn() {
                     return;
                 }
             }

@@ -4,6 +4,7 @@
 //! (IDLE on INBOX, the rest every 10 minutes) and fetches bodies asked for.
 
 use std::{
+    collections::HashMap,
     sync::{
         atomic::AtomicBool,
         mpsc::{Receiver, RecvTimeoutError, Sender},
@@ -18,7 +19,7 @@ use crate::{
     categories,
     secrets::Secrets,
     store::{StoredFolder, Store},
-    Account, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
+    Account, AccountId, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
 };
 
 /// Folders other than INBOX are asked for changes this often.
@@ -54,7 +55,23 @@ pub(crate) struct Shared {
     pub model: Option<categories::Model>,
     pub categorizer: OnceLock<Mutex<Sender<()>>>,
     pub categories: AtomicBool,
+    /// The bodies [`crate::Mail::body`] asked for that are not in mail.db.
+    pub bodies: Mutex<HashMap<MessageId, Asked>>,
+    /// Each running account's last [`SyncState`].
+    pub states: Mutex<HashMap<AccountId, SyncState>>,
 }
+
+pub(crate) enum Asked {
+    /// For the account's thread to fetch, now or once it is online; the number is how many
+    /// connections were lost while fetching it.
+    Wanted(u8),
+    /// Why the server or mail.db did not give it, for the user.
+    Failed(String),
+}
+
+/// A body whose fetch lost the connection this many times fails, so a message that breaks
+/// the connection is not fetched at every reconnect.
+const LOST_TRIES: u8 = 3;
 
 
 /// Dropping it stops the thread at its next step, without waiting: a thread may be inside a
@@ -100,6 +117,7 @@ impl Thread {
     }
 
     fn status(&self, state: SyncState) {
+        self.shared.states.lock().unwrap().insert(self.account.id, state);
         self.notify(Event::Status { account: self.account.id, state });
     }
 }
@@ -139,8 +157,9 @@ fn run(t: &Thread) {
     }
 }
 
-/// Waits out `wait` (`None`: until asked) while offline. A check ends it early; the queue
-/// and the outbox wait in mail.db, and a body asked for is asked for again by the next read.
+/// Waits out `wait` (`None`: until asked) while offline. A check ends it early, and so does a
+/// body asked for, unless the sign-in was refused; the queue, the outbox and the bodies asked
+/// for wait in mail.db and `Shared::bodies`.
 fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stopped> {
     let until = wait.map(|wait| Instant::now() + wait);
     loop {
@@ -154,6 +173,7 @@ fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stoppe
         match job {
             Ok(Job::Stop) | Err(()) => return Err(Stopped),
             Ok(Job::Check | Job::Folder(_)) => return Ok(()),
+            Ok(Job::Body(_)) if wait.is_some() => return Ok(()),
             Ok(_) => {}
         }
     }
@@ -161,6 +181,12 @@ fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stoppe
 
 fn online(t: &Thread, backend: &mut dyn Backend) -> Result<Stopped> {
     replay(t, backend)?;
+    // Before the folders, which may take a while: someone is looking at these.
+    let wanted: Vec<MessageId> =
+        t.shared.bodies.lock().unwrap().iter().filter(|(_, asked)| matches!(asked, Asked::Wanted(_))).map(|(id, _)| *id).collect();
+    for id in wanted {
+        fetch_body(t, backend, id)?;
+    }
     // Folders first: a message waiting from before is filed in a Sent folder mail.db knows.
     sync_all(t, backend)?;
     send_outbox(t, backend)?;
@@ -270,7 +296,7 @@ fn sync_folder(t: &Thread, backend: &mut dyn Backend, folder: &StoredFolder) -> 
     // read for codes (`Store::code_candidates`).
     if !changes.new.is_empty() && !matches!(folder.role, Role::Sent | Role::Drafts | Role::Trash) {
         for id in t.store.code_mail_without_body(folder.id, CODE_BODIES)? {
-            store_body(t, backend, id)?;
+            let _ = store_body(t, backend, id)?;
         }
     }
     if changed {
@@ -279,28 +305,54 @@ fn sync_folder(t: &Thread, backend: &mut dyn Backend, folder: &StoredFolder) -> 
     Ok(())
 }
 
+/// A body asked for, if it is this account's and still wanted: stored, or failed with why,
+/// and the views hear of either.
 fn fetch_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<()> {
-    if store_body(t, backend, id)? {
-        t.notify(Event::Changed { account: t.account.id });
+    if !matches!(t.shared.bodies.lock().unwrap().get(&id), Some(Asked::Wanted(_))) {
+        return Ok(());
     }
+    if t.store.locate(id)?.is_some_and(|at| at.account != t.account.id) {
+        return Ok(());
+    }
+    let stored = match store_body(t, backend, id) {
+        Err(Error::Offline) => {
+            let mut bodies = t.shared.bodies.lock().unwrap();
+            if let Some(Asked::Wanted(lost)) = bodies.get_mut(&id) {
+                *lost += 1;
+                if *lost >= LOST_TRIES {
+                    bodies.insert(id, Asked::Failed("The connection to the mail server broke each time this message was downloaded".into()));
+                }
+            }
+            return Err(Error::Offline);
+        }
+        stored => stored?,
+    };
+    let mut bodies = t.shared.bodies.lock().unwrap();
+    match stored {
+        Ok(()) => bodies.remove(&id),
+        Err(why) => bodies.insert(id, Asked::Failed(why)),
+    };
+    drop(bodies);
+    t.notify(Event::Changed { account: t.account.id });
     Ok(())
 }
 
-/// Whether the body is in mail.db now. A body the server will not give is left out; only a
+/// `Ok(Err(why))`: the server would not give the body, or mail.db would not keep it. Only a
 /// lost connection is an error.
-fn store_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<bool> {
-    let Some(at) = t.store.locate(id)? else { return Ok(false) };
-    match backend.fetch_body(&at.path, &at.uid) {
-        Ok(raw) => {
-            t.store.put_body(id, &raw)?;
-            Ok(true)
-        }
-        Err(Error::Offline) => Err(Error::Offline),
+fn store_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<std::result::Result<(), String>> {
+    let Some(at) = t.store.locate(id)? else { return Ok(Err(crate::GONE.into())) };
+    let raw = match backend.fetch_body(&at.path, &at.uid) {
+        Ok(raw) => raw,
+        Err(Error::Offline) => return Err(Error::Offline),
         Err(error) => {
             log::debug!("mail: a body was not fetched: {error}");
-            Ok(false)
+            return Ok(Err(error.to_string()));
         }
-    }
+    };
+    Ok(t.store.put_body(id, &raw).map_err(|error| {
+        log::debug!("mail: a body was not kept: {error}");
+        error.to_string()
+    }))
 }
 
 #[cfg(test)]

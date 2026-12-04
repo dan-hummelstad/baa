@@ -1,0 +1,19 @@
+From: Scanner <scanner@example.com>
+To: dan@example.com
+Subject: Photo
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+Message-ID: <empty-text-part@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="m"
+
+--m
+Content-Type: text/plain; charset=utf-8
+
+ 	
+--m
+Content-Type: image/png; name="photo.png"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="photo.png"
+
+iVBORw0KGgo=
+--m--

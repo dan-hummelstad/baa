@@ -113,6 +113,7 @@ pub(crate) fn body(raw: &[u8]) -> Body {
     let mut inlined = Vec::new();
     let (html, has_remote_images) = match html_part {
         Some(html) => (inline_cids(&html, &message, &mut inlined), has_remote_images(&html)),
+        None if text.trim().is_empty() => (String::new(), false),
         None => (format!("<pre style=\"white-space:pre-wrap\">{}</pre>", escape(&text)), false),
     };
     let attachments = message
@@ -613,6 +614,30 @@ mod body_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_message_without_text_has_no_html_and_keeps_its_attachments() {
+        let cases: [(&str, &[&str]); 7] = [
+            ("attachments-only.eml", &["scan.pdf", "page2.png"]),
+            ("single-part-pdf.eml", &["invoice.pdf"]),
+            ("single-part-pdf-inline.eml", &["invoice.pdf"]),
+            ("empty-text-part.eml", &["photo.png"]),
+            ("calendar-only.eml", &["attachment"]),
+            ("no-body.eml", &[]),
+            ("", &[]),
+        ];
+        for (name, attachments) in cases {
+            let raw = if name.is_empty() { Vec::new() } else { file(name) };
+            let body = body(&raw);
+            assert_eq!(body.html, "", "{name}: nothing to show, so no page");
+            let names: Vec<_> = body.attachments.iter().map(|a| a.name.as_str()).collect();
+            assert_eq!(names, attachments, "{name}");
+            for a in &body.attachments {
+                assert!(attachment(&raw, a.part).is_some_and(|(_, bytes)| !bytes.is_empty()), "{name}: {} saves", a.name);
+            }
+        }
+        assert!(body(&file("plain-text.eml")).html.starts_with("<pre"), "text still gets its page");
     }
 
     #[test]

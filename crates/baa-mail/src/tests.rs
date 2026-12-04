@@ -52,7 +52,7 @@ fn open_writes_nothing_until_something_is_kept_and_reads_are_empty_before() {
     assert_eq!(view, View { space, folder: None, account: None, filter: Filter::All, search: "invoice".into() });
     assert!(mail.accounts(space).is_empty() && mail.folders(space).is_empty() && mail.other_spaces(space).is_empty());
     assert!(mail.rows(&view, 0..50).is_empty() && mail.count(&view) == 0);
-    assert!(mail.conversation(ThreadId(1)).is_empty() && mail.body(MessageId(1)).is_none());
+    assert!(mail.conversation(ThreadId(1)).is_empty() && matches!(mail.body(MessageId(1)), BodyState::Failed(_)));
     assert!(mail.codes(space, SystemTime::now()).is_empty() && mail.draft(DraftId(1)).is_none());
     assert!(mail.save_attachment(MessageId(1), 0, &dir).is_err() && mail.reply(MessageId(1), false).is_none());
     assert!(!dir.exists());
@@ -176,12 +176,30 @@ fn a_reply_answers_the_message_and_its_bytes_thread() {
 }
 
 #[test]
+fn a_message_with_no_text_or_no_bytes_at_all_is_here_and_its_attachments_save() {
+    let mail = with_account(space(1));
+    let raw = mime::corpus().into_iter().find(|(n, _)| *n == "attachments-only.eml").unwrap().1;
+    let id = deliver(&mail, "1", &raw);
+    let BodyState::Here(body) = mail.body(id) else { panic!("{:?}", mail.body(id)) };
+    assert_eq!((body.html.as_str(), body.attachments.len()), ("", 2));
+    let dir = temp_dir("attachments-only");
+    std::fs::create_dir_all(&dir).unwrap();
+    assert_eq!(mail.save_attachment(id, body.attachments[0].part, &dir).unwrap(), dir.join("scan.pdf"));
+    assert!(mail.reply(id, false).is_some() && mail.forward(id).is_some());
+
+    let empty = deliver(&mail, "2", b"");
+    assert_eq!(mail.store().unwrap().raw(empty).unwrap().as_deref(), Some(&b""[..]), "an empty message is kept as one");
+    assert!(matches!(mail.body(empty), BodyState::Here(b) if b.html.is_empty() && b.attachments.is_empty()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_saved_attachment_is_its_last_name_component_never_overwrites_and_is_quarantined() {
     let mail = with_account(space(1));
     let raw = b"From: a@example.com\r\nMessage-ID: <att@x>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
         --b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"../../.ssh/authorized_keys\"\r\n\r\nkey\r\n--b--\r\n";
     let id = deliver(&mail, "1", raw);
-    let body = mail.body(id).unwrap();
+    let body = mail.body(id).here().unwrap();
     assert_eq!(body.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["../../.ssh/authorized_keys"]);
 
     let dir = temp_dir("attachment");

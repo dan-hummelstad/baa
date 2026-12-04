@@ -109,6 +109,8 @@ fn shared(model: Model, events: Arc<Mutex<Vec<Event>>>) -> Arc<Shared> {
         model: Some(model),
         categorizer: OnceLock::new(),
         categories: AtomicBool::new(true),
+        bodies: Mutex::default(),
+        states: Mutex::default(),
     })
 }
 

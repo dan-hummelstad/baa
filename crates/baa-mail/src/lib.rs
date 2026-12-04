@@ -18,7 +18,7 @@ pub mod testing;
 mod thread;
 
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     ops::Range,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, Mutex, OnceLock},
@@ -204,11 +204,34 @@ pub struct Message {
 pub struct Body {
     /// What the message's page is given: the HTML part with its `cid:` images inlined, or
     /// the text part escaped. Untrusted: it reaches Chromium only as a document
-    /// (PLAN-mail.md §6).
+    /// (PLAN-mail.md §6). Empty when the message has no text to show (only attachments, or
+    /// nothing at all).
     pub html: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
     pub has_remote_images: bool,
+}
+
+/// Where a message's content is, from [`Mail::body`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyState {
+    Here(Body),
+    /// Asked for from the server; [`Event::Changed`] follows when it is here or has failed.
+    Loading,
+    /// Asked for, and the account is offline: it is fetched when the connection is back,
+    /// and [`Event::Status`] says when that is.
+    Offline,
+    /// Not fetched, with why, in words for the user. [`Mail::retry_body`] asks again.
+    Failed(String),
+}
+
+impl BodyState {
+    pub fn here(self) -> Option<Body> {
+        match self {
+            BodyState::Here(body) => Some(body),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -404,6 +427,8 @@ impl Mail {
                 model: None,
                 categorizer: OnceLock::new(),
                 categories: AtomicBool::new(true),
+                bodies: Mutex::default(),
+                states: Mutex::default(),
             }),
             threads: Mutex::default(),
             checked: Mutex::default(),
@@ -550,15 +575,41 @@ impl Mail {
         self.read(|s| s.conversation(id))
     }
 
-    /// `None`: not here yet. It is asked for, and [`Event::Changed`] follows.
-    pub fn body(&self, id: MessageId) -> Option<Body> {
-        let body = self.read(|s| s.raw(id)).map(|raw| mime::body(&raw));
-        if body.is_none() {
-            if let Some(at) = self.read(|s| s.locate(id)) {
-                self.job(at.account, sync::Job::Body(id));
-            }
+    /// A body not here yet is asked for once; asking again while it is on its way, or after
+    /// it failed, asks nothing of the server.
+    pub fn body(&self, id: MessageId) -> BodyState {
+        if let Some(raw) = self.read(|s| s.raw(id)) {
+            return BodyState::Here(mime::body(&raw));
         }
-        body
+        let Some(at) = self.read(|s| s.locate(id)) else { return BodyState::Failed(GONE.into()) };
+        let ask = match self.shared.bodies.lock().unwrap().entry(id) {
+            Entry::Occupied(asked) => match asked.get() {
+                sync::Asked::Failed(why) => return BodyState::Failed(why.clone()),
+                sync::Asked::Wanted(_) => false,
+            },
+            Entry::Vacant(entry) => {
+                entry.insert(sync::Asked::Wanted(0));
+                true
+            }
+        };
+        if ask {
+            self.job(at.account, sync::Job::Body(id));
+        }
+        match self.shared.states.lock().unwrap().get(&at.account) {
+            Some(SyncState::Offline) => BodyState::Offline,
+            Some(SyncState::SignInAgain) => BodyState::Failed(Error::SignInAgain.to_string()),
+            _ => BodyState::Loading,
+        }
+    }
+
+    /// Asks the server again for a body that failed.
+    pub fn retry_body(&self, id: MessageId) {
+        let mut bodies = self.shared.bodies.lock().unwrap();
+        if matches!(bodies.get(&id), Some(sync::Asked::Failed(_))) {
+            bodies.remove(&id);
+        }
+        drop(bodies);
+        self.body(id);
     }
 
     pub fn search(&self, space: MailSpace, text: &str) -> View {
@@ -655,7 +706,7 @@ impl Mail {
 
     fn original(&self, id: MessageId) -> Option<(AccountId, compose::Original)> {
         let (account, e) = self.read(|s| s.envelope(id))?;
-        let body = self.body(id);
+        let body = self.body(id).here();
         let original = compose::Original {
             from: e.from,
             reply_to: e.reply_to,
@@ -765,6 +816,7 @@ fn due<K: Eq + std::hash::Hash>(checked: &Mutex<HashMap<K, Instant>>, key: K) ->
 }
 
 const FORWARDS: &str = "forwards";
+const GONE: &str = "This message is no longer in this mailbox";
 
 /// Removes the forward folders that no saved draft attaches a file from. A draft that cannot
 /// be read keeps them all.

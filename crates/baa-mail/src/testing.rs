@@ -1,14 +1,14 @@
 //! For other crates' tests (feature `test-support`): puts accounts, folders and mail into a
 //! [`Mail`] as an account's sync would, and raises the events sync raises.
 //!
-//! Give such a `Mail` a connector that fails (`Err(Error::Offline)`): a sync against a server
-//! that does not hold the seeded mail removes it.
+//! Give such a `Mail` a connector that fails (`Err(Error::Offline)`), or one that never
+//! returns: a sync against a server that does not hold the seeded mail removes it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     provider::Provider, Account, AccountId, Changes, Event, Flags, FolderId, Mail, MailSpace, MessageId, RemoteFolder,
-    RemoteMessage, Role, SignIn,
+    RemoteMessage, Role, SignIn, SyncState,
 };
 
 /// An account at Fastmail of `space` (`None`: every Space), offering codes.
@@ -72,6 +72,19 @@ impl Mail {
         store.put_body(id, raw).unwrap();
         let folder = store.locate(id).unwrap().expect("a seeded message").folder;
         self.changed(folder);
+    }
+
+    /// The server did not give message `id`'s content, for `why`. Raises [`Event::Changed`].
+    pub fn seed_body_failed(&self, id: MessageId, why: &str) {
+        self.shared.bodies.lock().unwrap().insert(id, crate::sync::Asked::Failed(why.into()));
+        let folder = self.store().unwrap().locate(id).unwrap().expect("a seeded message").folder;
+        self.changed(folder);
+    }
+
+    /// The account's thread reports `state`. Raises [`Event::Status`].
+    pub fn seed_status(&self, account: AccountId, state: SyncState) {
+        self.shared.states.lock().unwrap().insert(account, state);
+        (self.shared.notify)(Event::Status { account, state });
     }
 
     /// Raises `event` as an account's thread would.

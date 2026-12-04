@@ -11,11 +11,15 @@ pub(crate) type B = Entity<Browser<MockHost>>;
 
 /// A window on `store`, after the app has started the process's `Mail` with mail.db in memory.
 pub(crate) fn window(cx: &mut TestAppContext, store: Store) -> (B, &mut VisualTestContext) {
+    window_on(cx, store, Box::new(|_, _| Err(baa_mail::Error::Other("no server in these tests".into()))))
+}
+
+/// `window` whose accounts connect with `connect`.
+pub(crate) fn window_on(cx: &mut TestAppContext, store: Store, connect: baa_mail::Connect) -> (B, &mut VisualTestContext) {
     // An account's thread reports its sync state from its own thread, which gpui's test
     // scheduler sees as an outside wakeup.
     cx.executor().allow_parking();
     cx.update(crate::init);
-    let connect: baa_mail::Connect = Box::new(|_, _| Err(baa_mail::Error::Other("no server in these tests".into())));
     cx.update(|cx| crate::start_mail(cx, |notify| Mail::open_with(None, Box::new(MemorySecrets::default()), notify, connect)))
         .unwrap();
     cx.add_window_view(|window, cx| Browser::new(MockHost::new(cx), store, window, cx))
@@ -34,7 +38,11 @@ pub(crate) fn mail_space(b: &B, cx: &mut VisualTestContext) -> baa_mail::MailSpa
 /// A window with mail in front and one account of the active Space (`dan@example.com`, id 1),
 /// whose folders are Inbox, Drafts, Sent, Archive and Trash in that order.
 pub(crate) fn with_account(cx: &mut TestAppContext) -> (B, &mut VisualTestContext, std::sync::Arc<Mail>, Vec<baa_mail::FolderId>) {
-    let (b, cx) = with_mail(cx);
+    account_in(with_mail(cx))
+}
+
+/// The account of `with_account` in a window made already.
+pub(crate) fn account_in((b, cx): (B, &mut VisualTestContext)) -> (B, &mut VisualTestContext, std::sync::Arc<Mail>, Vec<baa_mail::FolderId>) {
     let mail = mail(&b, cx);
     let space = mail_space(&b, cx);
     let folders = mail.seed_account(&baa_mail::testing::account(1, Some(space), "dan@example.com"));

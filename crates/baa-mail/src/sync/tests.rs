@@ -12,7 +12,7 @@ use crate::{
     parse_addresses,
     provider::Provider,
     store::tests::{account, header, space},
-    Account, AccountId, Action, Backend, Changes, Connect, Draft, Error, Event, Fake, Filter, Flags, MailSpace, MemorySecrets, MessageId,
+    Account, AccountId, Action, Backend, BodyState, Changes, Connect, Draft, Error, Event, Fake, Filter, Flags, MailSpace, MemorySecrets, MessageId,
     NewAccount, NewSignIn, Op, RemoteFolder, Result, Role, Secret, Secrets, SyncState, View,
 };
 
@@ -29,6 +29,9 @@ struct Net {
     send_error: Mutex<Option<Error>>,
     inbox_asked: AtomicUsize,
     archive_asked: AtomicUsize,
+    /// The next body fetches fail with these.
+    body_errors: Mutex<VecDeque<Error>>,
+    bodies_asked: AtomicUsize,
 }
 
 impl Net {
@@ -45,6 +48,8 @@ impl Net {
             send_error: Mutex::default(),
             inbox_asked: AtomicUsize::new(0),
             archive_asked: AtomicUsize::new(0),
+            body_errors: Mutex::default(),
+            bodies_asked: AtomicUsize::new(0),
         })
     }
 
@@ -117,6 +122,10 @@ impl Backend for Link {
 
     fn fetch_body(&mut self, folder: &str, uid: &str) -> Result<Vec<u8>> {
         self.up()?;
+        self.net.bodies_asked.fetch_add(1, SeqCst);
+        if let Some(error) = self.net.body_errors.lock().unwrap().pop_front() {
+            return Err(error);
+        }
         self.fake.fetch_body(folder, uid)
     }
 
@@ -210,6 +219,10 @@ impl Rig {
 
     fn folder(&self, role: Role) -> crate::FolderId {
         self.mail.folders(self.space).into_iter().find(|f| f.role == role).unwrap().id
+    }
+
+    fn store_has_body(&self, id: MessageId) -> bool {
+        self.mail.store().unwrap().raw(id).unwrap().is_some()
     }
 
     fn message(&self, role: Role, subject: &str) -> MessageId {
@@ -311,9 +324,75 @@ fn a_body_is_fetched_on_demand() {
     rig.start_default();
     rig.synced();
     let id = rig.message(Role::Inbox, "one");
-    assert!(rig.mail.body(id).is_none());
+    assert_eq!(rig.mail.body(id), BodyState::Loading);
+    for _ in 0..20 {
+        assert_eq!(rig.mail.body(id).here(), None, "every frame may ask");
+    }
     until(&rig.rx, changed);
-    assert!(rig.mail.body(id).unwrap().text.contains("Text of one"));
+    assert!(rig.mail.body(id).here().unwrap().text.contains("Text of one"));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.net.bodies_asked.load(SeqCst), 1, "asked of the server once");
+}
+
+#[test]
+fn a_body_the_server_refuses_fails_once_and_is_fetched_again_only_on_retry() {
+    let rig = Rig::standard();
+    rig.net.deliver("one");
+    rig.start_default();
+    rig.synced();
+    let id = rig.message(Role::Inbox, "one");
+    rig.net.body_errors.lock().unwrap().push_back(Error::Other("The mail server refused FETCH: try later".into()));
+    assert_eq!(rig.mail.body(id), BodyState::Loading);
+    until(&rig.rx, changed);
+    assert_eq!(rig.mail.body(id), BodyState::Failed("The mail server refused FETCH: try later".into()));
+
+    rig.net.deliver("two");
+    until(&rig.rx, changed);
+    assert!(matches!(rig.mail.body(id), BodyState::Failed(_)), "later mail does not ask again");
+    assert_eq!(rig.net.bodies_asked.load(SeqCst), 1);
+
+    rig.mail.retry_body(id);
+    until(&rig.rx, changed);
+    assert!(rig.mail.body(id).here().unwrap().text.contains("Text of one"));
+    assert_eq!(rig.net.bodies_asked.load(SeqCst), 2);
+}
+
+#[test]
+fn a_body_asked_for_offline_says_so_and_arrives_when_the_connection_is_back() {
+    let rig = Rig::standard();
+    rig.net.deliver("one");
+    rig.start_default();
+    rig.synced();
+    let id = rig.message(Role::Inbox, "one");
+    rig.net.up.store(false, SeqCst);
+    until(&rig.rx, status(SyncState::Offline));
+    assert_eq!(rig.mail.body(id), BodyState::Offline);
+
+    rig.net.up.store(true, SeqCst);
+    until(&rig.rx, changed);
+    eventually("the body, without asking again", || rig.store_has_body(id));
+    assert!(rig.mail.body(id).here().is_some());
+}
+
+#[test]
+fn a_connection_lost_while_fetching_a_body_fetches_it_after_reconnecting_and_fails_it_after_three() {
+    let rig = Rig::standard();
+    rig.net.deliver("one");
+    rig.net.deliver("two");
+    rig.start_default();
+    rig.synced();
+    let (one, two) = (rig.message(Role::Inbox, "one"), rig.message(Role::Inbox, "two"));
+    rig.net.body_errors.lock().unwrap().push_back(Error::Offline);
+    rig.mail.body(one);
+    until(&rig.rx, status(SyncState::Offline));
+    eventually("the body, without asking again", || rig.store_has_body(one));
+
+    rig.net.body_errors.lock().unwrap().extend([Error::Offline, Error::Offline, Error::Offline]);
+    rig.mail.body(two);
+    eventually("failed after three lost connections", || matches!(rig.mail.body(two), BodyState::Failed(_)));
+    assert_eq!(rig.net.bodies_asked.load(SeqCst), 2 + 3);
+    rig.net.deliver("three");
+    eventually("the account syncs on", || rig.mail.count(&rig.inboxes()) == 3);
 }
 
 fn code_mail(subject: &str, date: &str) -> Vec<u8> {

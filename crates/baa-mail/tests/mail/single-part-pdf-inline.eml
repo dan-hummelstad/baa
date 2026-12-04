@@ -1,0 +1,10 @@
+From: Scanner <scanner@example.com>
+To: dan@example.com
+Subject: Invoice
+Date: Sun, 22 Nov 2026 10:00:00 +0000
+Message-ID: <single-part-pdf-inline@example.com>
+MIME-Version: 1.0
+Content-Type: application/pdf; name="invoice.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKYmFhIHRlc3QgcGRmCiUlRU9GCg==

@@ -3,7 +3,7 @@
 //! message document (PLAN-mail.md §6), made afresh for each message and again when the user
 //! allows its remote images: a document's policy is fixed when it is made.
 
-use baa_mail::{Action, Address, Attachment, Body, Draft, Message, MessageId, Tab, ThreadId};
+use baa_mail::{Action, Address, Attachment, BodyState, Draft, Message, MessageId, Tab, ThreadId};
 use baa_model::{now, DownloadRecord, RemoteImages};
 use baa_web::{DocumentKind, PageEvent, PageHandle, WebHost};
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
@@ -23,8 +23,7 @@ pub(crate) struct Reader<H: WebHost> {
     pub(crate) messages: Vec<Message>,
     /// The message the page shows: the newest, or an earlier one picked from the list under it.
     pub(crate) shown: MessageId,
-    /// `None` while its content is not here yet.
-    pub(crate) body: Option<Body>,
+    pub(crate) body: BodyState,
     pub(crate) page: Option<Entity<H::Page>>,
     /// The page was made with remote images allowed.
     pub(crate) remote_images: bool,
@@ -85,7 +84,7 @@ impl<H: WebHost> Browser<H> {
             thread,
             messages: mail.mail.conversation(thread),
             shown: newest,
-            body: None,
+            body: BodyState::Loading,
             page: None,
             remote_images: false,
             target: String::new(),
@@ -116,9 +115,14 @@ impl<H: WebHost> Browser<H> {
         reader.remote_images = remote_images;
         reader.page = None;
         reader._page = None;
-        if let (Some(body), Some(profile)) = (&reader.body, profile) {
+        // A message with no text gets no page: the pane says so, and its attachments stay.
+        let html = match &reader.body {
+            BodyState::Here(body) if !body.html.is_empty() => Some(&body.html),
+            _ => None,
+        };
+        if let (Some(html), Some(profile)) = (html, profile) {
             let page = self.host.create_document(profile, DocumentKind::Message { remote_images }, window, cx);
-            page.read(cx).set_document(&body.html);
+            page.read(cx).set_document(html);
             let sub = cx.subscribe_in(&page, window, |this, _, event, window, cx| this.on_message_page_event(event, window, cx));
             if let Some(reader) = self.mail.as_mut().and_then(|m| m.reader.as_mut()) {
                 reader.page = Some(page);
@@ -129,7 +133,8 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// Mail changed: the conversation may have grown, and a body asked for may be here.
+    /// Mail changed, or an account went on- or offline: the conversation may have grown, and
+    /// a body asked for may be here, have failed, or wait for the connection.
     pub(crate) fn refresh_reader(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mail) = &mut self.mail else { return };
         let Some(reader) = &mut mail.reader else { return };
@@ -140,10 +145,27 @@ impl<H: WebHost> Browser<H> {
             return self.show_mail_documents(cx);
         }
         reader.messages = messages;
-        if reader.body.is_none() && mail.mail.body(reader.shown).is_some() {
-            let (shown, remote) = (reader.shown, reader.remote_images);
-            self.show_message(shown, remote, window, cx);
+        if matches!(reader.body, BodyState::Here(_)) {
+            return;
         }
+        match mail.mail.body(reader.shown) {
+            BodyState::Here(_) => {
+                let (shown, remote) = (reader.shown, reader.remote_images);
+                self.show_message(shown, remote, window, cx);
+            }
+            state => {
+                reader.body = state;
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn retry_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mail) = &self.mail else { return };
+        let Some(reader) = &mail.reader else { return };
+        let (shown, remote) = (reader.shown, reader.remote_images);
+        mail.mail.retry_body(shown);
+        self.show_message(shown, remote, window, cx);
     }
 
     /// From the message's page. A link opens only through the engine's own new tab, adopted
@@ -183,7 +205,8 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn save_attachment(&mut self, part: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mail) = &mut self.mail else { return };
         let Some(reader) = &mut mail.reader else { return };
-        let Some(att) = reader.body.as_ref().and_then(|b| b.attachments.iter().find(|a| a.part == part)).cloned() else { return };
+        let BodyState::Here(body) = &reader.body else { return };
+        let Some(att) = body.attachments.iter().find(|a| a.part == part).cloned() else { return };
         if att.dangerous && reader.save_anyway != Some(part) {
             reader.save_anyway = Some(part);
             return cx.notify();
@@ -329,7 +352,11 @@ impl<H: WebHost> Browser<H> {
                     .truncate()
                     .child(format!("to {}{}", people(&message.to), if message.cc.is_empty() { String::new() } else { format!(" · cc {}", people(&message.cc)) })),
             );
-        let banner = reader.body.as_ref().filter(|b| b.has_remote_images && !reader.remote_images && self.settings.mail.remote_images == RemoteImages::Ask).map(|_| {
+        let body = match &reader.body {
+            BodyState::Here(body) => Some(body),
+            _ => None,
+        };
+        let banner = body.filter(|b| b.has_remote_images && !reader.remote_images && self.settings.mail.remote_images == RemoteImages::Ask).map(|_| {
             let from = message.from.email.clone();
             div()
                 .debug_selector(|| "mail-images-banner".into())
@@ -350,19 +377,35 @@ impl<H: WebHost> Browser<H> {
                 .child(self.mail_button("mail-trust-images", 0, false, cx).child("Always for this sender").on_click(cx.listener(|this, _, window, cx| this.load_images(true, window, cx))))
                 .child(div().text_size(px(11.)).text_color(surface::muted()).truncate().max_w(px(180.)).child(from))
         });
-        let content: AnyElement = match &reader.page {
-            Some(page) => div().flex_1().min_h_0().mx(px(20.)).child(page.update(cx, |p, cx| p.render(window, cx))).into_any_element(),
-            None => div()
+        let note = |selector: &'static str, text: &str| {
+            div()
                 .flex_1()
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
-                .debug_selector(|| "mail-loading".into())
+                .gap(px(10.))
+                .px(px(20.))
+                .debug_selector(move || selector.into())
                 .text_color(surface::muted())
-                .child(if ascii() { "loading message…" } else { "Loading message…" })
-                .into_any_element(),
+                .child(if ascii() { text.to_lowercase() } else { text.to_owned() })
         };
-        let attachments = reader.body.as_ref().map(|b| b.attachments.as_slice()).unwrap_or_default();
+        let content: AnyElement = match (&reader.page, &reader.body) {
+            (Some(page), _) => div().flex_1().min_h_0().mx(px(20.)).child(page.update(cx, |p, cx| p.render(window, cx))).into_any_element(),
+            (None, BodyState::Here(body)) if body.html.is_empty() => note("mail-no-text", "This message has no text.").into_any_element(),
+            (None, BodyState::Offline) => note("mail-offline", "You are offline. This message loads when the connection is back.").into_any_element(),
+            (None, BodyState::Failed(why)) => note("mail-load-failed", "This message could not be loaded.")
+                .child(div().text_size(px(12.)).child(why.clone()))
+                .child(
+                    self.mail_button("mail-retry", 0, false, cx)
+                        .debug_selector(|| "mail-retry".into())
+                        .on_click(cx.listener(|this, _, window, cx| this.retry_message(window, cx)))
+                        .child("Try again"),
+                )
+                .into_any_element(),
+            (None, _) => note("mail-loading", "Loading message…").into_any_element(),
+        };
+        let attachments = body.map(|b| b.attachments.as_slice()).unwrap_or_default();
         let attachments = (!attachments.is_empty()).then(|| {
             div().px(px(20.)).pt(px(10.)).flex().flex_wrap().gap(px(8.)).children(attachments.iter().map(|a| self.render_attachment(a, reader.save_anyway == Some(a.part), cx)))
         });
