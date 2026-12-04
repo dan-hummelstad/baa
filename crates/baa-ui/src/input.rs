@@ -144,9 +144,9 @@ fn order(state: &Rc<Cell<Sel>>, o: Order, window: &mut Window, cx: &mut App) {
 /// The engine's native menu, for a field's right-click: the views that draw fields
 /// (settings, dialogs, pickers) have no host of their own.
 #[derive(Clone)]
-pub(crate) struct Menus(Rc<ShowMenu>);
+pub(crate) struct Menus(pub(crate) Rc<ShowMenu>);
 
-type ShowMenu = dyn Fn(Point<Pixels>, Vec<MenuItem>, &mut Window, &mut App, MenuDone);
+pub(crate) type ShowMenu = dyn Fn(Point<Pixels>, Vec<MenuItem>, &mut Window, &mut App, MenuDone);
 
 impl gpui::Global for Menus {}
 

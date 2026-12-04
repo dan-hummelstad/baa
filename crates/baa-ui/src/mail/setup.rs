@@ -20,17 +20,21 @@ pub(crate) struct Setup {
     /// A sign-in call is under way: the form takes no second one.
     pub(crate) busy: bool,
     pub(crate) error: Option<String>,
+    /// The field the error is about: it has the keyboard and is drawn in warn until edited.
+    pub(crate) fault: Option<MailField>,
     /// Remove was asked for this account and waits for its confirmation.
     pub(crate) confirm_remove: Option<AccountId>,
     /// Google's sign-in, made when Gmail is chosen so that "not set up" shows before a click.
     pub(crate) google: Option<baa_mail::Result<GoogleSignIn>>,
     /// The Space of the tab Google's sign-in is in, and the address Google sends it back to.
     pub(crate) google_tab: Option<(SpaceId, String)>,
+    /// The account whose right-click menu is open: its row stays lit.
+    pub(crate) menu_for: Option<AccountId>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { open: false, provider: Provider::ICloud, every_space: false, busy: false, error: None, confirm_remove: None, google: None, google_tab: None }
+        Self { open: false, provider: Provider::ICloud, every_space: false, busy: false, error: None, fault: None, confirm_remove: None, google: None, google_tab: None, menu_for: None }
     }
 }
 
@@ -95,8 +99,25 @@ impl<H: WebHost> SettingsView<H> {
         if open {
             self.mail_setup.open = true;
             self.mail_refresh_google();
+            self.focus_field(Field::Mail(MailField::Name), cx);
         }
         cx.notify();
+    }
+
+    fn mail_visible(&self, field: MailField) -> bool {
+        let provider = self.mail_setup.provider;
+        match field {
+            MailField::Name | MailField::Address => true,
+            MailField::Password => provider.sign_in() == SignIn::Password,
+            _ => provider == Provider::Other,
+        }
+    }
+
+    /// The next (or, `back`, previous) field the form shows, wrapping round.
+    pub(crate) fn mail_step(&self, from: MailField, back: bool) -> MailField {
+        let shown: Vec<MailField> = MAIL_FIELDS.into_iter().filter(|f| self.mail_visible(*f)).collect();
+        let at = shown.iter().position(|f| *f == from).unwrap_or(0);
+        shown[(at + if back { shown.len() - 1 } else { 1 }) % shown.len()]
     }
 
     /// Back to a closed, empty form, unless a sign-in is under way.
@@ -144,21 +165,25 @@ impl<H: WebHost> SettingsView<H> {
         cx.notify();
     }
 
-    fn mail_fail(&mut self, why: impl Into<String>, cx: &mut Context<Self>) {
+    fn mail_fail(&mut self, field: Option<MailField>, why: impl Into<String>, cx: &mut Context<Self>) {
         self.mail_setup.error = Some(why.into());
+        self.mail_setup.fault = field.filter(|f| self.mail_visible(*f));
+        if let Some(field) = self.mail_setup.fault {
+            self.focus_field(Field::Mail(field), cx);
+        }
         cx.notify();
     }
 
     /// The servers of the chosen provider: its preset, or what the form says for Other.
-    fn mail_servers(&self, address: &str) -> Result<Servers, String> {
+    fn mail_servers(&self, address: &str) -> Result<Servers, (MailField, String)> {
         if let Some(servers) = self.mail_setup.provider.servers(address) {
             return Ok(servers);
         }
         let host = |field| self.text(field).trim().to_owned();
-        let port = |field| self.text(field).trim().parse::<u16>().map_err(|_| "A port is a number".to_owned());
+        let port = |field| self.text(Field::Mail(field)).trim().parse::<u16>().map_err(|_| (field, "A port is a number".to_owned()));
         Ok(Servers {
-            imap: Server { host: host(Field::Mail(MailField::ImapHost)), port: port(Field::Mail(MailField::ImapPort))? },
-            smtp: Server { host: host(Field::Mail(MailField::SmtpHost)), port: port(Field::Mail(MailField::SmtpPort))? },
+            imap: Server { host: host(Field::Mail(MailField::ImapHost)), port: port(MailField::ImapPort)? },
+            smtp: Server { host: host(Field::Mail(MailField::SmtpHost)), port: port(MailField::SmtpPort)? },
             login: address.to_owned(),
         })
     }
@@ -171,11 +196,11 @@ impl<H: WebHost> SettingsView<H> {
         let Some((mail, space)) = self.browser.read(cx).mail_space().map(|(mail, space)| (mail.clone(), space)) else { return };
         let address = self.text(Field::Mail(MailField::Address)).trim().to_owned();
         if !address.contains('@') {
-            return self.mail_fail("Enter the address of the account", cx);
+            return self.mail_fail(Some(MailField::Address), "Enter the address of the account", cx);
         }
         let servers = match self.mail_servers(&address) {
             Ok(servers) => servers,
-            Err(why) => return self.mail_fail(why, cx),
+            Err((field, why)) => return self.mail_fail(Some(field), why, cx),
         };
         let name = match self.text(Field::Mail(MailField::Name)).trim() {
             "" => address.clone(),
@@ -187,7 +212,7 @@ impl<H: WebHost> SettingsView<H> {
         match provider.sign_in() {
             SignIn::Password => {
                 if self.text(Field::Mail(MailField::Password)).is_empty() {
-                    return self.mail_fail("Enter the app password", cx);
+                    return self.mail_fail(Some(MailField::Password), "Enter the app password", cx);
                 }
                 let sign_in = NewSignIn::Password(self.take_mail_password());
                 let new = new(sign_in);
@@ -224,6 +249,7 @@ impl<H: WebHost> SettingsView<H> {
     fn mail_run(&mut self, cx: &mut Context<Self>, work: impl FnOnce() -> baa_mail::Result<AccountId> + Send + 'static) {
         self.mail_setup.busy = true;
         self.mail_setup.error = None;
+        self.mail_setup.fault = None;
         let task = cx.background_spawn(async move { work() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -254,7 +280,14 @@ impl<H: WebHost> SettingsView<H> {
             // Gmail's sign-in is consumed by the attempt: the next one starts afresh.
             Err(error) => {
                 self.mail_refresh_google();
-                self.mail_setup.error = Some(error.to_string());
+                let other = self.mail_setup.provider == Provider::Other;
+                let field = match &error {
+                    baa_mail::Error::SignIn | baa_mail::Error::BasicAuthOff | baa_mail::Error::SignInAgain => Some(MailField::Password),
+                    e if e.to_string().starts_with("Outgoing mail (SMTP)") => Some(if other { MailField::SmtpHost } else { MailField::Password }),
+                    baa_mail::Error::Port(_) | baa_mail::Error::NoTls | baa_mail::Error::Offline => other.then_some(MailField::ImapHost),
+                    _ => None,
+                };
+                self.mail_fail(field, error.to_string(), cx);
             }
         }
         cx.notify();

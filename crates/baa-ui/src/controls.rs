@@ -58,6 +58,16 @@ pub(crate) enum State {
     Error,
 }
 
+/// A turning `loader-circle`, for a button or line that is busy; it holds still under reduce
+/// motion (`with_animation` honours it).
+pub(crate) fn spinner(size: f32, color: Hsla) -> AnyElement {
+    icon("loader-circle", size, color)
+        .with_animation("spinner", Animation::new(Duration::from_millis(900)).repeat(), |i, t| {
+            i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU)))
+        })
+        .into_any_element()
+}
+
 /// `state` with one line of `text` and an optional `action` under it (a [`Browser::pressable`],
 /// `Look::Quiet` or `Look::Text`). Centred in whatever it is given: add `.size_full()` to fill
 /// a pane.
@@ -65,11 +75,7 @@ pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Op
     let glyph = match state {
         State::Empty(name) => icon(name, 22., theme.ink_faint).into_any_element(),
         State::Error => icon("triangle-alert", 22., surface::warn().into()).into_any_element(),
-        State::Loading => icon("loader-circle", 20., theme.ink_muted)
-            .with_animation("view-state-spin", Animation::new(Duration::from_millis(900)).repeat(), |i, t| {
-                i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU)))
-            })
-            .into_any_element(),
+        State::Loading => spinner(20., theme.ink_muted),
     };
     div()
         .debug_selector(move || match state {

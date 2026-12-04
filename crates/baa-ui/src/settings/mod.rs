@@ -444,7 +444,22 @@ impl<H: WebHost> SettingsView<H> {
             return self.select_tab(Tab::ALL[i as usize], cx);
         }
         let active = self.active;
+        if let Field::Mail(from) = active {
+            if self.mail_setup.busy {
+                return;
+            }
+            if ks.key == "tab" && !m.secondary() && !m.control && !m.alt {
+                let next = self.mail_step(from, m.shift);
+                self.focus_field(Field::Mail(next), cx);
+                return cx.stop_propagation();
+            }
+        }
+        let before = matches!(active, Field::Mail(_)).then(|| self.text(active).to_owned());
         let key = self.field_mut(active).handle(ks, cx);
+        if key == Key::Edited && before.is_some_and(|b| b != self.text(active)) {
+            self.mail_setup.fault = None;
+            self.mail_setup.error = None;
+        }
         match key {
             // A masked field typed the key itself: the input method must not type it again.
             Key::Edited => (self.edited(active), cx.stop_propagation()).1,
@@ -471,6 +486,12 @@ impl<H: WebHost> SettingsView<H> {
         if self.active != Field::Search {
             self.focus_field(Field::Search, cx);
             return;
+        }
+        if self.mail_setup.confirm_remove.take().is_some() {
+            return;
+        }
+        if self.mail_setup.open && !self.mail_setup.busy {
+            return self.mail_close_form();
         }
         self.close(window, cx);
     }
@@ -620,6 +641,7 @@ impl<H: WebHost> SettingsView<H> {
                     .when(!selected, |d| d.bg(fade(surface::raised().into(), 0.5 * h)))
                     .text_color(if selected { surface::ink() } else { surface::muted() })
                     .when(ascii() && selected, |d| d.bg(surface::key()).text_color(self.theme.accent))
+                    .when(!selected, |d| d.cursor_pointer())
                     .on_click(cx.listener(move |this, _, _, cx| pick(this, value, cx)))
                     .child(if ascii() {
                         SharedString::from(format!("[{} {label} ]", if selected { "◉" } else { " " }))
@@ -632,6 +654,11 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     pub(crate) fn button(&self, id: &'static str, label: impl Into<SharedString>, strong: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        self.button_with(id, label, strong, true, cx)
+    }
+
+    /// Disabled, a button is faint and swallows its clicks.
+    pub(crate) fn button_with(&self, id: &'static str, label: impl Into<SharedString>, strong: bool, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let key = (id, 0);
         let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
         let el = div()
@@ -653,12 +680,16 @@ impl<H: WebHost> SettingsView<H> {
             })
             .text_color(if strong { gpui::white() } else { surface::ink().into() })
             .child(label.into());
-        self.feel(el, key, cx)
+        if !enabled {
+            return el.opacity(0.45).capture_any_mouse_down(|_, _, cx| cx.stop_propagation());
+        }
+        self.feel(el.cursor_pointer(), key, cx)
     }
 
     /// A one-line text box; clicking it sends the keys there.
     pub(crate) fn field(&self, field: Field, id: &'static str, placeholder: &'static str, w: f32, cx: &mut Context<Self>) -> AnyElement {
         let active = self.active == field;
+        let at_fault = matches!(field, Field::Mail(m) if self.mail_setup.fault == Some(m));
         let empty = self.text(field).is_empty();
         let accent = self.theme.accent;
         let shown: AnyElement = match self.fields.get(&field) {
@@ -679,10 +710,11 @@ impl<H: WebHost> SettingsView<H> {
             .overflow_hidden()
             .rounded(r(7.))
             .border_1()
-            .border_color(if active { accent } else { surface::border().into() })
+            .border_color(if at_fault { surface::warn().into() } else if active { accent } else { surface::border().into() })
             .bg(surface::key())
             .text_size(px(12.5))
-            .on_click(cx.listener(move |this, _, _, cx| this.focus_field(field, cx)))
+            .cursor_text()
+            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.focus_field(field, cx)))
             .child(shown)
             .into_any_element()
     }

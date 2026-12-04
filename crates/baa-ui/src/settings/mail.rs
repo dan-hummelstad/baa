@@ -1,12 +1,19 @@
 //! Settings › Mail: the switch, the accounts and the form that adds one (`mail/setup.rs`).
 
-use baa_mail::{provider::Provider, Account, Error, SignIn};
+use baa_mail::{provider::Provider, Account, AccountId, Error, SignIn};
 use baa_model::{RemoteImages, Settings};
-use baa_web::WebHost;
-use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
+use baa_web::{MenuItem, WebHost};
+use gpui::{div, prelude::*, px, AnyElement, ClipboardItem, Context, MouseButton, SharedString};
 
 use super::{Field, Item, SettingsView};
-use crate::{mail::setup::MailField, theme::surface};
+use crate::{
+    browser::drop_in,
+    controls::spinner,
+    input::Menus,
+    mail::setup::MailField,
+    motion::Feel,
+    theme::{ascii, fade, r, surface},
+};
 
 pub(crate) fn provider_name(provider: Provider) -> &'static str {
     match provider {
@@ -59,7 +66,7 @@ impl<H: WebHost> SettingsView<H> {
         };
         let add = running.then(|| {
             let label = if self.mail_setup.open { "Cancel" } else { "Add an account…" };
-            self.button("mail-add", label, false, cx).on_click(cx.listener(|this, _, _, cx| this.mail_toggle_form(cx))).into_any_element()
+            self.button_with("mail-add", label, false, !self.mail_setup.busy, cx).on_click(cx.listener(|this, _, _, cx| this.mail_toggle_form(cx))).into_any_element()
         });
         let mut out = vec![
             self.row(
@@ -143,18 +150,30 @@ impl<H: WebHost> SettingsView<H> {
             format!("{} · {}", account.address, provider_name(account.provider))
         };
         let buttons = if confirming {
-            div()
+            let pair = div()
                 .flex()
                 .gap(px(6.))
                 .child(self.button("mail-remove-cancel", "Cancel", false, cx).on_click(cx.listener(|this, _, _, cx| this.mail_ask_remove(None, cx))))
-                .child(self.button("mail-remove-yes", "Remove", true, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_remove(id, cx))))
-                .into_any_element()
+                .child(self.button("mail-remove-yes", "Remove", true, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_remove(id, cx))));
+            drop_in(pair, ("mail-remove-confirm", id.0)).into_any_element()
         } else {
             self.button("mail-remove", "Remove", false, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_ask_remove(Some(id), cx))).into_any_element()
         };
+        let key = ("mail-account", id.0);
+        let lit = if self.mail_setup.menu_for == Some(id) { 1. } else { self.motion.get(key, Feel::Hover) };
+        let (address, account_codes) = (account.address.clone(), account.codes);
         let el = div()
-            .id(("mail-account", id.0))
+            .id(key)
             .debug_selector(move || format!("mail-account:{}", id.0))
+            .rounded(r(8.))
+            .when(!ascii(), |d| d.bg(fade(surface::key().into(), lit)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.mail_account_menu(id, &address, account_codes, codes, e.position, window, cx);
+                }),
+            )
             .py(px(5.))
             .pl(px(26.))
             .pr(px(10.))
@@ -174,7 +193,34 @@ impl<H: WebHost> SettingsView<H> {
             )
             .child(self.mail_codes_switch(account, codes, cx))
             .child(div().flex_none().child(buttons));
-        (None, el.into_any_element())
+        (None, self.feel(el, key, cx).into_any_element())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mail_account_menu(&mut self, id: AccountId, address: &str, on: bool, enabled: bool, at: gpui::Point<gpui::Pixels>, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(Menus(show)) = cx.try_global::<Menus>().cloned() else { return };
+        self.mail_setup.menu_for = Some(id);
+        cx.notify();
+        let items = vec![
+            MenuItem::action("Copy Address", 0),
+            MenuItem::Action { label: "Verification Codes".into(), enabled, checked: on, id: 1 },
+            MenuItem::Separator,
+            MenuItem::action("Remove Account…", 2),
+        ];
+        let (this, address) = (cx.entity().downgrade(), address.to_owned());
+        show(at, items, window, cx, Box::new(move |picked, _, cx| {
+            this.update(cx, |this, cx| {
+                this.mail_setup.menu_for = None;
+                match picked {
+                    Some(0) => cx.write_to_clipboard(ClipboardItem::new_string(address)),
+                    Some(1) => this.mail_set_codes(id, !on, cx),
+                    Some(2) => this.mail_ask_remove(Some(id), cx),
+                    _ => {}
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     fn mail_codes_switch(&self, account: &Account, enabled: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -197,6 +243,7 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     fn form_row(&self, selector: &'static str, label: &'static str, control: AnyElement) -> Item {
+        let control = div().when(self.mail_setup.busy, |d| d.opacity(0.5).capture_any_mouse_down(|_, _, cx| cx.stop_propagation())).child(control).into_any_element();
         self.sub_row(selector.into(), SharedString::from(label).into_any_element(), control)
     }
 
@@ -215,7 +262,7 @@ impl<H: WebHost> SettingsView<H> {
             self.form_row(
                 "mail-form:provider",
                 "Provider",
-                self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| this.mail_pick_provider(p, cx), cx),
+                self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| if !this.mail_setup.busy { this.mail_pick_provider(p, cx) }, cx),
             ),
             self.form_row(
                 "mail-form:where",
@@ -224,7 +271,7 @@ impl<H: WebHost> SettingsView<H> {
                     "mail-where",
                     vec![(false, format!("This Space ({space_name})").into()), (true, "Every Space".into())],
                     setup.every_space,
-                    |this, every, cx| this.mail_set_every_space(every, cx),
+                    |this, every, cx| if !this.mail_setup.busy { this.mail_set_every_space(every, cx) },
                     cx,
                 ),
             ),
@@ -240,30 +287,41 @@ impl<H: WebHost> SettingsView<H> {
                     out.push(self.form_row("mail-form:smtp", "SMTP server", self.server_fields((Field::Mail(MailField::SmtpHost), Field::Mail(MailField::SmtpPort)), ("mail-smtp-host", "mail-smtp-port"), "smtp.example.com", cx)));
                     out.push(self.note("baa connects only on the standard ports: 993 or 143 for IMAP, 465 or 587 for SMTP."));
                 }
-                (if busy { "Signing in…" } else { "Add account" }, "mail-add-account", true)
+                (if busy { "Checking sign-in…" } else { "Add account" }, "mail-add-account", true)
             }
             SignIn::Google => match &setup.google {
                 Some(Err(Error::NotSetUp)) => ("Google sign-in is not set up in this build yet", "mail-google", false),
                 Some(Err(_)) => ("Sign in with Google", "mail-google", false),
-                _ => (if busy { "Signing in…" } else { "Sign in with Google" }, "mail-google", true),
+                _ => (if busy { "Waiting for Google…" } else { "Sign in with Google" }, "mail-google", true),
             },
         };
         let (label, id, enabled) = go;
-        let button = self.button(id, label, enabled, cx);
-        let button = if enabled && !busy {
-            button.on_click(cx.listener(|this, _, _, cx| this.mail_add_account(cx)))
-        } else {
-            button.opacity(0.5)
-        };
-        let mut row = div().flex().items_center().gap(px(8.)).child(button);
+        let button = self
+            .button_with(id, "", enabled, enabled && !busy, cx)
+            .when(busy, |b| b.child(div().mr(px(6.)).child(spinner(12., gpui::white()))))
+            .child(SharedString::from(label))
+            .on_click(cx.listener(|this, _, _, cx| this.mail_add_account(cx)));
+        let mut col = div().flex().flex_col().gap(px(6.)).child(div().flex().child(button));
         if let Some(error) = setup.error.clone().or_else(|| match &setup.google {
             Some(Err(e)) if *e != Error::NotSetUp => Some(e.to_string()),
             _ => None,
         }) {
-            row = row.child(div().debug_selector(|| "mail-error".into()).text_size(px(12.)).text_color(surface::warn()).child(SharedString::from(error)));
+            col = col.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(surface::warn())
+                    .child(div().flex_none().mt(px(1.)).child(crate::icons::icon("triangle-alert", 14., surface::warn().into())))
+                    .child(div().debug_selector(|| "mail-error".into()).flex_1().min_w_0().child(SharedString::from(error))),
+            );
         }
-        out.push((None, div().py(px(6.)).pl(px(26.)).child(row).into_any_element()));
-        out
+        out.push((None, div().py(px(6.)).pl(px(26.)).child(col).into_any_element()));
+        out.into_iter()
+            .enumerate()
+            .map(|(i, (id, el))| (id, drop_in(div().flex_none().child(el), ("mail-form-in", i as u64)).into_any_element()))
+            .collect()
     }
 
     fn server_fields(&self, fields: (Field, Field), ids: (&'static str, &'static str), placeholder: &'static str, cx: &mut Context<Self>) -> AnyElement {

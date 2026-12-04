@@ -288,3 +288,104 @@ fn the_google_sign_in_tab_leaves_no_trace(cx: &mut TestAppContext) {
         assert!(b.store().unwrap().recent_history(10).unwrap().iter().all(|h| h.url != callback), "the code is not in history");
     });
 }
+
+fn field_text(h: Settings, s: &mut VisualTestContext, field: MailField) -> String {
+    h.update(s, |v, _, _| v.text(Field::Mail(field)).to_owned()).unwrap()
+}
+
+fn right_click(s: &mut VisualTestContext, selector: &'static str) {
+    let at = s.debug_bounds(selector).unwrap_or_else(|| panic!("nothing is drawn as {selector}")).center();
+    s.simulate_event(gpui::MouseDownEvent { button: gpui::MouseButton::Right, position: at, modifiers: Modifiers::none(), click_count: 1, first_mouse: false });
+    s.simulate_event(gpui::MouseUpEvent { button: gpui::MouseButton::Right, position: at, modifiers: Modifiers::none(), click_count: 1 });
+    s.run_until_parked();
+}
+
+#[gpui::test]
+fn tab_and_shift_tab_walk_the_forms_fields_and_wrap(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), accepting());
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "mail-add");
+    s.simulate_input("Dan");
+    s.simulate_keystrokes("tab");
+    s.simulate_input("dan@icloud.com");
+    s.simulate_keystrokes("tab");
+    s.simulate_input("pw");
+    s.simulate_keystrokes("tab");
+    s.simulate_input("!");
+    assert_eq!(field_text(h, &mut s, MailField::Name), "Dan!", "opening the form puts the keyboard in Name; Tab wraps round");
+    assert_eq!(field_text(h, &mut s, MailField::Address), "dan@icloud.com");
+    assert_eq!(field_text(h, &mut s, MailField::Password), "pw");
+
+    s.simulate_keystrokes("shift-tab");
+    s.simulate_input("2");
+    assert_eq!(field_text(h, &mut s, MailField::Password), "pw2", "⇧Tab goes back, wrapping");
+    s.simulate_keystrokes("shift-tab right");
+    s.simulate_input("x");
+    assert_eq!(field_text(h, &mut s, MailField::Address), "dan@icloud.comx", "→ at the end stays in the field");
+}
+
+#[gpui::test]
+fn a_refused_password_is_marked_and_focused_until_it_is_edited(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), refusing());
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    filled_form(&mut s);
+    click(&mut s, "mail-add-account");
+    assert_eq!(setup(h, &mut s, |f| f.fault), Some(MailField::Password));
+
+    s.simulate_keystrokes("left");
+    assert_eq!(setup(h, &mut s, |f| f.fault), Some(MailField::Password), "moving the caret is not an edit");
+    s.simulate_input("new");
+    assert_eq!(field_text(h, &mut s, MailField::Password), "new", "the keyboard was put in the password");
+    assert_eq!(setup(h, &mut s, |f| (f.fault, f.error.clone())), (None, None));
+}
+
+#[gpui::test]
+fn esc_leaves_the_field_with_its_text_then_closes_the_form(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), accepting());
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "mail-add");
+    s.simulate_input("Dan");
+    s.simulate_keystrokes("escape");
+    assert!(setup(h, &mut s, |f| f.open));
+    assert_eq!(field_text(h, &mut s, MailField::Name), "Dan");
+    s.simulate_keystrokes("escape");
+    assert!(!setup(h, &mut s, |f| f.open), "the second Esc closes the form, not the window");
+    assert!(drawn(&mut s, "mail-add"));
+}
+
+#[gpui::test]
+fn an_account_rows_menu_copies_its_address_and_asks_to_remove(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), offline());
+    let (mail, space) = (mail(&b, vcx), mail_space(&b, vcx));
+    mail.seed_account(&baa_mail::testing::account(1, Some(space), "dan@example.com"));
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    right_click(&mut s, "mail-account:1");
+    let labels: Vec<String> = b.read_with(&s, |b, _| {
+        let menus = b.host.menus.borrow();
+        menus
+            .last()
+            .unwrap()
+            .iter()
+            .filter_map(|i| match i {
+                baa_web::MenuItem::Action { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    });
+    assert_eq!(labels, ["Copy Address", "Verification Codes", "Remove Account…"]);
+
+    b.read_with(&s, |b, _| b.host.menu_pick.set(Some(2)));
+    right_click(&mut s, "mail-account:1");
+    assert_eq!(setup(h, &mut s, |f| f.confirm_remove), Some(baa_mail::AccountId(1)), "Remove Account… asks first");
+    s.simulate_keystrokes("escape");
+    assert_eq!(setup(h, &mut s, |f| f.confirm_remove), None, "Esc cancels the question");
+    assert_eq!(mail.accounts(space).len(), 1);
+
+    b.read_with(&s, |b, _| b.host.menu_pick.set(Some(0)));
+    right_click(&mut s, "mail-account:1");
+    assert_eq!(s.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("dan@example.com"));
+}
