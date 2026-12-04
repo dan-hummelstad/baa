@@ -22,10 +22,12 @@ use crate::{
     library::{ink_mid, ink_soft, raised, Section},
     markdown,
     settings::Tab,
-    controls::Look,
+    controls::{lean, Look},
     theme::{ascii, fade, mix, r, Theme},
 };
 
+/// The field grows with its text to about seven lines, then scrolls.
+const FIELD_MAX_H: f32 = 112.;
 const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
 
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -97,14 +99,34 @@ fn restore(r: ChatRecord) -> Option<Chat> {
 }
 
 impl Panel {
+    /// The panel or its field has the keyboard.
     pub(crate) fn focused(&self, window: &Window, cx: &App) -> bool {
-        self.focus.as_ref().is_some_and(|f| f.contains_focused(window, cx))
+        self.view.as_ref().is_some_and(|f| f.contains_focused(window, cx))
     }
+
+    pub(crate) fn field_focused(&self, window: &Window) -> bool {
+        self.focus.as_ref().is_some_and(|f| f.is_focused(window))
+    }
+
+    /// The switcher's rows in order: the open chat (if it has a message), up to 8 others, New chat.
+    fn picks(&self) -> Vec<Pick> {
+        let current = self.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
+        current.then_some(Pick::Current).into_iter().chain((0..self.chats.len().min(8)).map(Pick::Chat)).chain([Pick::New]).collect()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Pick {
+    Current,
+    Chat(usize),
+    New,
 }
 
 #[derive(Default)]
 pub(crate) struct Panel {
+    /// The field's; `view` holds it, and has the keyboard after Esc gives it back.
     focus: Option<FocusHandle>,
+    view: Option<FocusHandle>,
     pub(crate) field: TextField,
     /// The open chat.
     pub(crate) chat: Chat,
@@ -120,8 +142,11 @@ pub(crate) struct Panel {
     generation: u64,
     scroll: ScrollHandle,
     /// The other chats, newest first: saved ones from earlier launches and this run's.
-    chats: Vec<Chat>,
-    switcher: bool,
+    pub(crate) chats: Vec<Chat>,
+    pub(crate) switcher: bool,
+    /// The switcher row ↑↓ and ↩ act on.
+    pub(crate) pick: usize,
+    field_scroll: ScrollHandle,
     /// Tabs added with "Add context"; the active tab counts unless `hide_active`.
     context: Vec<TabId>,
     hide_active: bool,
@@ -295,7 +320,7 @@ fn with_context(text: &str, tabs: &[u64]) -> String {
 }
 
 /// The switcher's name for a chat: its first message, first line.
-fn title_of(transcript: &[Entry]) -> String {
+pub(crate) fn title_of(transcript: &[Entry]) -> String {
     transcript
         .iter()
         .find_map(|e| match e {
@@ -355,8 +380,16 @@ impl<H: WebHost> Browser<H> {
     /// The Library's Chat section, with the sidebar brought out if it was collapsed.
     pub(crate) fn open_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_library(Section::Chat, window, cx);
-        let focus = self.agent.panel.focus.get_or_insert_with(|| cx.focus_handle()).clone();
-        window.focus(&focus, cx);
+        let ready = self.chat_field_shown();
+        let p = &mut self.agent.panel;
+        let view = p.view.get_or_insert_with(|| cx.focus_handle()).clone();
+        let field = p.focus.get_or_insert_with(|| cx.focus_handle()).clone();
+        window.focus(if ready { &field } else { &view }, cx);
+    }
+
+    /// Claude is on and found, so the panel has its field.
+    fn chat_field_shown(&self) -> bool {
+        self.settings.claude.enabled && !self.agent.panel.not_found
     }
 
     /// Kills the child and reaps it off the main thread.
@@ -583,13 +616,83 @@ impl<H: WebHost> Browser<H> {
     }
 
     fn on_panel_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let key = self.agent.panel.field.handle(&event.keystroke, cx);
+        let p = &mut self.agent.panel;
+        let before = p.field.text.len();
+        let key = p.field.handle(&event.keystroke, cx);
         match key {
-            Key::Submit if !event.is_held => self.send_agent_message(cx),
-            Key::Cancel if self.agent.panel.switcher => self.agent.panel.switcher = false,
-            Key::Cancel => self.close_library(window, cx),
+            Key::Submit | Key::Cancel if event.is_held => {}
+            Key::Submit if p.switcher => self.take_pick(cx),
+            Key::Submit => self.send_agent_message(cx),
+            Key::Cancel => self.panel_escape(window, cx),
+            Key::Up | Key::Down if p.switcher => {
+                let last = p.picks().len() - 1;
+                p.pick = if key == Key::Up { p.pick.saturating_sub(1) } else { (p.pick + 1).min(last) };
+            }
+            // As in a shell: the last prompt comes back to be edited.
+            Key::Up if p.field.text.is_empty() && !p.busy => {
+                if let Some(t) = p.chat.transcript.iter().rev().find_map(|e| if let Entry::User(t) = e { Some(t.clone()) } else { None }) {
+                    p.field = TextField { text: t, ..Default::default() };
+                    p.field_scroll.scroll_to_bottom();
+                }
+            }
+            // ponytail: the grown field follows typing at its end only; an edit higher up in a
+            // long draft can sit out of view until scrolled to.
+            Key::Edited if p.field.text.len() > before => p.field_scroll.scroll_to_bottom(),
             _ => {}
         }
+        key.stop_unless_typed(cx);
+        cx.notify();
+    }
+
+    /// Keys while the panel has the keyboard but its field does not (after Esc).
+    fn on_view_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &self.agent.panel;
+        if p.field_focused(window) || event.is_held || event.keystroke.modifiers.modified() {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "escape" => self.panel_escape(window, cx),
+            "enter" => {
+                if let Some(f) = p.focus.clone() {
+                    window.focus(&f, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    /// Esc undoes one thing at a time: the switcher, then a running answer, then the field's
+    /// hold on the keyboard (its text stays), then the Fold.
+    fn panel_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.agent.panel;
+        if p.switcher {
+            p.switcher = false;
+        } else if p.busy {
+            self.stop_agent(cx);
+        } else if p.field_focused(window) {
+            if let Some(v) = p.view.clone() {
+                window.focus(&v, cx);
+            }
+        } else {
+            self.close_library(window, cx);
+        }
+    }
+
+    fn take_pick(&mut self, cx: &mut Context<Self>) {
+        let p = &mut self.agent.panel;
+        match p.picks().get(p.pick).copied() {
+            Some(Pick::Chat(i)) => self.switch_chat(Some(i), cx),
+            Some(Pick::New) => self.switch_chat(None, cx),
+            Some(Pick::Current) | None => p.switcher = false,
+        }
+    }
+
+    fn toggle_switcher(&mut self, cx: &mut Context<Self>) {
+        let p = &mut self.agent.panel;
+        p.switcher ^= true;
+        p.pick = 0;
         cx.notify();
     }
 
@@ -647,7 +750,7 @@ impl<H: WebHost> Browser<H> {
     /// The Library's Chat section body (pen.dev "baa · Side Panel — Chat").
     pub(crate) fn render_agent_panel(&self, theme: &Theme, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = &self.agent.panel;
-        let focus = p.focus.clone()?;
+        let (focus, view) = (p.focus.clone()?, p.view.clone()?);
         let (mid, soft) = (ink_mid(theme), ink_soft(theme));
         // The mock's milky whites on the gradient; ASCII Chrome's navy boxes.
         let milk = |a: f32| if ascii() { theme.glass_strong } else { Hsla { a, ..gpui::white() } };
@@ -667,6 +770,7 @@ impl<H: WebHost> Browser<H> {
                 .child(label);
             self.wire(el, key, true, cx)
         };
+        let shown = self.follow(("chat-switcher", 0), p.switcher, cx);
         let header = div()
             .flex_none()
             .relative()
@@ -675,31 +779,23 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .items_center()
             .justify_center()
-            .child(
-                self.wire(
-                    raised(
-                    div()
-                        .id(("chat-title", 0_u64))
-                        .max_w(px(170.))
-                        .h(px(29.))
-                        .px(px(11.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .rounded(r(9.)),
-                    theme,
-                    ),
-                    ("chat-title", 0),
-                    true,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.agent.panel.switcher ^= true;
-                    cx.notify();
-                }))
-                .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).child(title_of(&p.chat.transcript)))
-                .child(icon(if p.switcher { "chevron-up" } else { "chevron-down" }, 14., theme.ink_muted)),
-            )
+            .child({
+                let key = ("chat-title", 0);
+                let (h, pr) = self.touch(key, true);
+                let title = raised(div().id(key).debug_selector(|| "chat-title-0".into()), theme)
+                    .max_w(px(170.))
+                    .h(px(29.))
+                    .px(px(11.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(r(9.))
+                    .bg(lean(theme.glass_strong, theme.ink_muted, h.max(shown), pr))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_switcher(cx)))
+                    .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).child(title_of(&p.chat.transcript)))
+                    .child(icon("chevron-down", 14., theme.ink_muted).with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI * shown))));
+                self.wire(title, key, true, cx)
+            })
             .child(
                 div()
                     .absolute()
@@ -713,58 +809,51 @@ impl<H: WebHost> Browser<H> {
             );
 
         let now = baa_model::now();
-        let switcher = p.switcher.then(|| {
-            let row = |id: usize, title: String, meta: String, current: bool, cx: &mut Context<Self>| {
-                let key = ("chat-row", id as u64);
-                let (h, _) = self.touch(key, true);
-                let el = div()
-                    .id(key)
-                    .px(px(14.))
-                    .py(px(7.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .bg(fade(theme.ink, 0.04 * current as u8 as f32 + 0.06 * h))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(1.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.5))
-                                    .font_weight(if current { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
-                                    .child(title),
-                            )
-                            .when(!meta.is_empty(), |d| d.child(div().truncate().text_size(px(10.5)).text_color(soft).child(meta))),
-                    )
-                    .when(current, |d| d.child(icon("check", 14., theme.ink)));
-                self.wire(el, key, true, cx)
-            };
-            let has_current = p.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
-            let new_key = ("chat-new", 0);
-            let (new_h, _) = self.touch(new_key, true);
-            let new_chat = self.wire(
-                div()
-                    .id(new_key)
-                    .px(px(14.))
-                    .py(px(8.))
-                    .flex()
-                    .items_center()
-                    .gap(px(9.))
-                    .bg(fade(theme.ink, 0.06 * new_h))
-                    .on_click(cx.listener(|this, _, _, cx| this.switch_chat(None, cx)))
-                    .child(icon("plus", 15., theme.ink))
-                    .child(div().flex_1().text_size(px(12.5)).font_weight(gpui::FontWeight::SEMIBOLD).child("New chat"))
-                    .child(div().text_size(px(10.5)).text_color(soft).child("⌘N")),
-                new_key,
-                true,
-                cx,
-            );
-            raised(div().id("chat-switcher").absolute().top(px(46.)).left_0().right_0().py(px(7.)).flex().flex_col().rounded(r(14.)), theme)
+        let switcher = (shown > 0.01).then(|| {
+            let picks = p.picks();
+            let rows = picks.iter().enumerate().map(|(n, pick)| {
+                let (key, chat) = match *pick {
+                    Pick::Current => (("chat-row", 0), Some(&p.chat)),
+                    Pick::Chat(i) => (("chat-row", i as u64 + 1), p.chats.get(i)),
+                    Pick::New => (("chat-new", 0), None),
+                };
+                let sel = self.follow(("chat-pick", n as u64), p.switcher && p.pick == n, cx);
+                let row = self.pressable(key, Look::Row(sel), true, theme, cx).px(px(8.)).py(px(6.)).gap(px(10.));
+                let pick = *pick;
+                let row = row.on_click(cx.listener(move |this, _, _, cx| {
+                    this.agent.panel.pick = n;
+                    this.take_pick(cx);
+                }));
+                let Some(c) = chat else {
+                    return row
+                        .child(icon("plus", 15., theme.ink))
+                        .child(div().flex_1().text_size(px(12.5)).font_weight(gpui::FontWeight::SEMIBOLD).child("New chat"))
+                        .child(div().text_size(px(10.5)).text_color(soft).child("⌘N"));
+                };
+                let current = pick == Pick::Current;
+                let meta = meta(now, c.at, &c.host);
+                row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(12.5))
+                                .font_weight(if current { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::MEDIUM })
+                                .child(title_of(&c.transcript)),
+                        )
+                        .when(!meta.is_empty(), |d| d.child(div().truncate().text_size(px(10.5)).text_color(soft).child(meta))),
+                )
+                .when(current, |d| d.child(icon("check", 14., theme.ink)))
+            });
+            let mut rows: Vec<_> = rows.collect();
+            let new_row = rows.pop();
+            raised(div().id("chat-switcher").absolute().top(px(46. - 6. * (1. - shown))).left_0().right_0().py(px(7.)).flex().flex_col().rounded(r(14.)), theme)
+                .opacity(shown)
                 .shadow(vec![shadow(Hsla { a: 0.12, ..theme.ink }, 8., 28.)])
                 .occlude()
                 .child(
@@ -777,16 +866,12 @@ impl<H: WebHost> Browser<H> {
                         .text_color(soft)
                         .child("RECENT CHATS"),
                 )
-                .when(has_current, |d| d.child(row(0, title_of(&p.chat.transcript), meta(now, p.chat.at, &p.chat.host), true, cx)))
-                .children(p.chats.iter().take(8).enumerate().map(|(i, c)| {
-                    row(i + 1, title_of(&c.transcript), meta(now, c.at, &c.host), false, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.switch_chat(Some(i), cx)))
-                }))
-                .when(!has_current && p.chats.is_empty(), |d| {
+                .when(rows.is_empty(), |d| {
                     d.child(div().px(px(14.)).py(px(7.)).text_size(px(12.5)).text_color(theme.ink_muted).child("No other chats yet"))
                 })
+                .child(div().px(px(6.)).flex().flex_col().children(rows))
                 .child(div().my(px(6.)).h(px(1.)).bg(theme.divider))
-                .child(new_chat)
+                .child(div().px(px(6.)).children(new_row))
         });
 
         let step = |name: &'static str, label: String, detail: String| {
@@ -966,18 +1051,20 @@ impl<H: WebHost> Browser<H> {
                         .border_color(if ascii() { theme.accent } else { Hsla { a: 0.77, ..gpui::white() } })
                         .bg(milk(0.68))
                         .text_size(px(12.5))
-                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
-                            if let Some(f) = this.agent.panel.focus.clone() {
-                                window.focus(&f, cx);
-                            }
-                        }))
-                        .child(div().debug_selector(|| "chat-field".into()).flex_1().min_w_0().child(p.field.render_wrapped(
-                            p.focused(window, cx),
-                            "Ask baa…",
-                            theme.ink,
-                            soft,
-                            Hsla { a: 0.25, ..theme.accent },
-                        )))
+                        .child(
+                            div()
+                                .id("chat-field")
+                                .debug_selector(|| "chat-field".into())
+                                .track_focus(&focus)
+                                .on_key_down(cx.listener(Self::on_panel_key))
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(FIELD_MAX_H))
+                                .flex()
+                                .overflow_y_scroll()
+                                .track_scroll(&p.field_scroll)
+                                .child(p.field.render_wrapped(p.field_focused(window), "Ask baa…", theme.ink, soft, Hsla { a: 0.25, ..theme.accent })),
+                        )
                         .child(if p.busy {
                             let stop_key = ("agent-stop", 0_u64);
                             let (h, pr) = self.touch(stop_key, true);
@@ -1009,8 +1096,15 @@ impl<H: WebHost> Browser<H> {
             .h_full()
             .flex()
             .flex_col()
-            .track_focus(&focus)
-            .on_key_down(cx.listener(Self::on_panel_key))
+            .track_focus(&view)
+            .on_key_down(cx.listener(Self::on_view_key))
+            // A press anywhere in the panel leaves the keyboard with the field, as in a chat app.
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                if let Some(f) = this.agent.panel.focus.clone().filter(|_| this.chat_field_shown()) {
+                    window.focus(&f, cx);
+                    window.prevent_default();
+                }
+            }))
             .child(header)
             .child(transcript)
             .child(foot)

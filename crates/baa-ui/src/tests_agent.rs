@@ -1047,3 +1047,87 @@ fn an_opaque_page_that_is_loading_is_still_loading(cx: &mut TestAppContext) {
         assert!(refused && text.contains("loading"), "{tool}: {text}");
     }
 }
+
+// The chat panel's own keys, menus and states.
+
+/// Claude on, the chat open with the field focused.
+fn chat(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTestContext) {
+    let (b, cx) = browser(cx);
+    b.update(cx, |b, cx| b.set_claude_enabled(true, cx));
+    b.update_in(cx, |b, window, cx| b.toggle_agent_panel(window, cx));
+    cx.run_until_parked();
+    (b, cx)
+}
+
+fn said(text: &str) -> crate::agent_panel::Chat {
+    use crate::agent_panel::{Chat, Entry};
+    let mut c = Chat::default();
+    c.transcript = vec![Entry::User(text.into()), Entry::Assistant(format!("re: {text}"))];
+    c
+}
+
+fn titles(b: &Browser<MockHost>) -> Vec<String> {
+    b.agent.panel.chats.iter().map(|c| crate::agent_panel::title_of(&c.transcript)).collect()
+}
+
+#[gpui::test]
+fn esc_stops_the_answer_then_gives_the_keyboard_back_then_closes_the_fold(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    cx.simulate_keystrokes("h i");
+    b.update(cx, |b, _| b.agent.panel.busy = true);
+    cx.simulate_keystrokes("escape");
+    b.update_in(cx, |b, window, _| {
+        assert!(!b.agent.panel.busy, "the first Esc stops the answer");
+        assert!(b.agent.panel.field_focused(window) && b.library.is_some());
+    });
+    cx.simulate_keystrokes("escape");
+    b.update_in(cx, |b, window, cx| {
+        let p = &b.agent.panel;
+        assert!(!p.field_focused(window) && p.focused(window, cx), "the panel keeps the keyboard");
+        assert_eq!(p.field.text, "hi", "and the field its text");
+        assert!(b.library.is_some());
+    });
+    cx.simulate_keystrokes("enter");
+    b.update_in(cx, |b, window, _| assert!(b.agent.panel.field_focused(window), "↩ goes back to the field"));
+    cx.simulate_keystrokes("escape escape");
+    b.read_with(cx, |b, _| assert!(b.library.is_none(), "then the Fold closes"));
+}
+
+#[gpui::test]
+fn up_in_an_empty_field_brings_back_the_last_prompt(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, _| {
+        b.agent.panel.chat = said("first");
+        b.agent.panel.chat.transcript.push(crate::agent_panel::Entry::User("second".into()));
+    });
+    cx.simulate_keystrokes("up");
+    b.read_with(cx, |b, _| assert_eq!(b.agent.panel.field.text, "second"));
+    cx.simulate_input("!");
+    b.read_with(cx, |b, _| assert_eq!(b.agent.panel.field.text, "second!", "the caret is at its end"));
+}
+
+#[gpui::test]
+fn the_switcher_takes_arrows_and_return(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, cx| {
+        b.agent.panel.chat = said("now");
+        b.agent.panel.chats = vec![said("older"), said("oldest")];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("chat-title-0").expect("the title is drawn").center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    b.read_with(cx, |b, _| assert!(b.agent.panel.switcher));
+    cx.simulate_keystrokes("down down up down");
+    b.read_with(cx, |b, _| assert_eq!(b.agent.panel.pick, 2, "on \"oldest\""));
+    cx.simulate_keystrokes("enter");
+    b.read_with(cx, |b, _| {
+        assert!(!b.agent.panel.switcher);
+        assert_eq!(crate::agent_panel::title_of(&b.agent.panel.chat.transcript), "oldest");
+        assert_eq!(titles(b), ["now", "older"]);
+    });
+    // Esc closes the switcher before anything else.
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.simulate_keystrokes("escape");
+    b.update_in(cx, |b, window, _| assert!(!b.agent.panel.switcher && b.agent.panel.field_focused(window)));
+}
