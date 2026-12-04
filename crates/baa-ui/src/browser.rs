@@ -147,6 +147,10 @@ pub(crate) enum MenuKind {
     MailFolder(baa_mail::FolderId),
     /// A tab of the mail view's tab strip.
     MailTab(baa_mail::Tab),
+    /// A recipient chip of a draft: its field and place.
+    MailChip(baa_mail::DraftId, crate::mail::Field, usize),
+    /// A file attached to a draft.
+    MailAttachment(baa_mail::DraftId, usize),
 }
 
 pub struct Browser<H: WebHost> {

@@ -3,6 +3,8 @@
 //! in through the platform's input method (`ime`).
 
 mod ime;
+/// The key an owner sees after the input method typed: its text changed before the key came.
+pub(crate) use ime::EDITED as TYPED;
 
 use std::{
     cell::{Cell, RefCell},
@@ -403,6 +405,7 @@ impl TextField {
             "p" | "n" if emacs => self.vertical(k == "p", &Modifiers { control: false, ..*m }),
             // ⇧Tab goes back, which no owner has: it must not go forward as Tab does.
             "tab" if !m.control && !m.platform && !m.alt && !m.shift => Key::Complete,
+            "tab" => Key::Ignored,
             // → at the end takes the suggestion, like an omnibox.
             "right" if !m.control && !m.platform && !m.alt && !m.shift && sel.is_empty() && caret == len => {
                 Key::Complete
@@ -859,6 +862,8 @@ mod tests {
             assert_eq!(key(&mut f, "cmd-w", cx), Key::Ignored);
             assert_eq!(key(&mut f, "tab", cx), Key::Complete);
             assert_eq!(key(&mut f, "shift-tab", cx), Key::Ignored, "⇧Tab never goes forward");
+            let backtab = Keystroke { key_char: Some("\t".into()), ..Keystroke::parse("shift-tab").unwrap() };
+            assert_eq!(f.handle(&backtab, cx), Key::Ignored, "⇧Tab with its tab character neither types nor goes forward");
         });
     }
 

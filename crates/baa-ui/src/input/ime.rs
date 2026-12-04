@@ -132,7 +132,7 @@ impl TextField {
 /// The key the owner's handler gets after the input method changed the text, which
 /// `TextField::handle` answers with `Key::Edited`. A `-` in a key name never comes from
 /// a keyboard: `Keystroke::parse` reads it as a modifier separator.
-pub(super) const EDITED: &str = "ime-edited";
+pub(crate) const EDITED: &str = "ime-edited";
 
 fn edited() -> KeyDownEvent {
     let keystroke = Keystroke { key: EDITED.into(), ..Default::default() };

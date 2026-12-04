@@ -456,7 +456,7 @@ impl<H: WebHost> Browser<H> {
             Field::Search => self.on_search_key(key, &before, window, cx),
             Field::Reply if key == input::Key::Cancel => self.leave_mail_field(window, cx),
             Field::Reply => {}
-            field => self.on_compose_key(field, key, &event.keystroke.key, &before, window, cx),
+            field => self.on_compose_key(field, key, &event.keystroke, &before, window, cx),
         }
         key.stop_unless_typed(cx);
         cx.notify();

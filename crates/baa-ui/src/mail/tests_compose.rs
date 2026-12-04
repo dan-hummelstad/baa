@@ -189,3 +189,318 @@ fn typing_backspace_in_to_deletes_a_character_not_a_message(cx: &mut gpui::TestA
     });
     assert_eq!(count(&mail, space), 1, "the message is still there");
 }
+
+fn chips(b: &B, cx: &mut VisualTestContext, field: Field) -> Vec<String> {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().chips(field).iter().map(|a| a.email.clone()).collect())
+}
+
+fn text(b: &B, cx: &mut VisualTestContext, field: Field) -> String {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().field(field).unwrap().text.clone())
+}
+
+fn keyboard_in(b: &B, cx: &mut VisualTestContext) -> Option<Field> {
+    b.update_in(cx, |b, window, _| {
+        let ui = b.mail.as_ref().unwrap();
+        ui.field_focus.is_focused(window).then_some(ui.field)
+    })
+}
+
+fn picked(b: &B, cx: &mut VisualTestContext) -> Option<(Field, usize)> {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().picked)
+}
+
+fn error(b: &B, cx: &mut VisualTestContext) -> Option<String> {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().error.clone())
+}
+
+fn menu_labels(b: &B, cx: &mut VisualTestContext) -> Vec<String> {
+    b.read_with(cx, |b, _| {
+        let menus = b.host.menus.borrow();
+        menus
+            .last()
+            .unwrap()
+            .iter()
+            .filter_map(|i| match i {
+                MenuItem::Action { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap_or_else(|| panic!("nothing is drawn as {selector}")).center();
+    cx.simulate_event(gpui::MouseDownEvent { button: gpui::MouseButton::Right, position: at, modifiers: gpui::Modifiers::none(), click_count: 1, first_mouse: false });
+    cx.simulate_event(gpui::MouseUpEvent { button: gpui::MouseButton::Right, position: at, modifiers: gpui::Modifiers::none(), click_count: 1 });
+    cx.run_until_parked();
+}
+
+/// A file of `bytes` in a fresh folder, as a user would pick or drop.
+fn file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("baa-compose-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[gpui::test]
+fn backspace_in_an_empty_field_picks_the_last_chip_then_removes_it_and_arrows_walk_the_chips(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::To, window, cx));
+    cx.simulate_input("a@x.com, b@x.com, c@x.com,");
+    assert_eq!(chips(&b, cx, Field::To), ["a@x.com", "b@x.com", "c@x.com"]);
+
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(picked(&b, cx), Some((Field::To, 2)), "the first ⌫ picks the last chip");
+    assert_eq!(chips(&b, cx, Field::To).len(), 3);
+    cx.simulate_keystrokes("left left");
+    assert_eq!(picked(&b, cx), Some((Field::To, 0)));
+    cx.simulate_keystrokes("right");
+    assert_eq!(picked(&b, cx), Some((Field::To, 1)));
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(chips(&b, cx, Field::To), ["a@x.com", "c@x.com"], "the second ⌫ removes the picked chip");
+    assert_eq!(picked(&b, cx), None);
+
+    cx.simulate_keystrokes("left escape");
+    assert_eq!((picked(&b, cx), keyboard_in(&b, cx)), (None, Some(Field::To)), "Esc lets the chip go and keeps the keyboard");
+    cx.simulate_keystrokes("left cmd-c");
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("c@x.com"), "⌘C copies the picked chip");
+}
+
+#[gpui::test]
+fn tab_and_shift_tab_walk_the_fields_to_the_body_and_right_arrow_stays(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To));
+    cx.simulate_keystrokes("right");
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To), "→ at the end of an empty field is only an arrow");
+    cx.simulate_input("ola@example.com");
+    cx.simulate_keystrokes("tab");
+    assert_eq!(keyboard_in(&b, cx), Some(Field::Subject), "Cc and Bcc are hidden");
+    assert_eq!(chips(&b, cx, Field::To), ["ola@example.com"], "Tab made the address a chip");
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To));
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To), "nothing before To");
+
+    cx.simulate_keystrokes("tab tab");
+    let page = editor(&b, cx);
+    let in_body = cx.update(|window, cx| page.read(cx).focus.is_focused(window));
+    assert!(in_body, "Tab from Subject goes to the body");
+}
+
+#[gpui::test]
+fn return_in_the_subject_goes_to_the_body(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Subject, window, cx));
+    cx.simulate_input("Plans");
+    cx.simulate_keystrokes("enter");
+    let page = editor(&b, cx);
+    assert!(cx.update(|window, cx| page.read(cx).focus.is_focused(window)));
+}
+
+#[gpui::test]
+fn pasting_several_addresses_makes_a_chip_of_each(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("a@x.com, B <b@y.com>; c@z.com".into()));
+    cx.simulate_keystrokes("cmd-v");
+    assert_eq!(chips(&b, cx, Field::To), ["a@x.com", "b@y.com", "c@z.com"]);
+    assert_eq!(text(&b, cx, Field::To), "");
+}
+
+#[gpui::test]
+fn text_that_is_not_an_address_keeps_send_back_and_says_why(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    cx.simulate_input("ola@example.com, bob");
+    b.update_in(cx, |b, window, cx| b.send_front_draft(window, cx));
+    cx.run_until_parked();
+    assert_eq!(error(&b, cx).as_deref(), Some("“bob” is not an email address."));
+    assert!(drawn(cx, "mail-compose-error"));
+    b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().drafts.len(), 1, "nothing was sent to ola alone"));
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To), "the keyboard is put where the fix is");
+
+    cx.simulate_keystrokes("backspace backspace backspace");
+    assert_eq!(error(&b, cx), None, "an edit takes the message away");
+}
+
+#[gpui::test]
+fn a_chips_menu_moves_it_to_cc_and_a_double_click_makes_it_text_again(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    cx.simulate_input("a@x.com, Ola <ola@example.com>,");
+    right_click(cx, "mail-chip-256");
+    assert_eq!(menu_labels(&b, cx), ["Copy Address", "Edit Address", "Move to Cc", "Move to Bcc", "Remove"]);
+
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(2)));
+    right_click(cx, "mail-chip-256");
+    assert_eq!(chips(&b, cx, Field::To), ["ola@example.com"]);
+    assert_eq!(chips(&b, cx, Field::Cc), ["a@x.com"], "Move to Cc opens Cc with it");
+    b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().front_draft().unwrap().dirty));
+
+    let at = cx.debug_bounds("mail-chip-256").unwrap().center();
+    cx.simulate_event(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: gpui::Modifiers::none(), click_count: 2, first_mouse: false });
+    cx.simulate_event(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: gpui::Modifiers::none(), click_count: 2 });
+    cx.run_until_parked();
+    assert!(chips(&b, cx, Field::To).is_empty());
+    assert_eq!(text(&b, cx, Field::To), "Ola <ola@example.com>");
+    assert_eq!(keyboard_in(&b, cx), Some(Field::To));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(chips(&b, cx, Field::To), ["ola@example.com"], "Tab commits it again");
+}
+
+// ponytail: the drop itself is not tested: the shell's split-drop overlay occludes the page area
+// during any drag, so a file drop never reaches the composer until that overlay is limited to tabs.
+#[gpui::test]
+fn files_dragged_over_show_a_target_and_files_are_attached_once_while_a_folder_says_why_not(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    let (pdf, folder) = (file("Plan.pdf", b"%PDF"), std::env::temp_dir());
+    let at = cx.debug_bounds("mail-send").unwrap().center();
+    cx.simulate_event(gpui::FileDropEvent::Entered { position: at, paths: gpui::ExternalPaths(vec![pdf.clone()].into()) });
+    cx.simulate_event(gpui::FileDropEvent::Pending { position: at });
+    assert!(drawn(cx, "mail-drop-target"), "a target shows while files are over the composer");
+    cx.simulate_event(gpui::FileDropEvent::Exited);
+    assert!(!drawn(cx, "mail-drop-target"), "and goes with the drag");
+
+    b.update(cx, |b, cx| b.add_attachments(id, vec![pdf.clone(), folder, pdf.clone()], cx));
+    b.read_with(cx, |b, _| {
+        let c = b.mail.as_ref().unwrap().front_draft().unwrap();
+        assert_eq!(c.attachments, [(pdf.clone(), Some(4))], "once, and no folder");
+        assert!(b.toast.as_ref().is_some_and(|t| t.contains("folder")));
+    });
+    assert!(drawn(cx, "mail-file-0"));
+}
+
+#[gpui::test]
+fn an_attachment_that_can_no_longer_be_read_keeps_send_back_until_removed(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola@example.com,");
+    let gone = file("Gone.txt", b"hi");
+    b.update(cx, |b, cx| b.add_attachments(id, vec![gone.clone()], cx));
+    std::fs::remove_file(&gone).unwrap();
+    b.update_in(cx, |b, window, cx| b.send_front_draft(window, cx));
+    cx.run_until_parked();
+    assert_eq!(error(&b, cx).as_deref(), Some("“Gone.txt” can no longer be read: remove it to send."));
+
+    right_click(cx, "mail-file-0");
+    assert_eq!(menu_labels(&b, cx), ["Show in Finder", "Remove"]);
+    let enabled = b.read_with(cx, |b, _| b.host.menus.borrow().last().unwrap().iter().any(|i| matches!(i, MenuItem::Action { label, enabled: true, .. } if label == "Show in Finder")));
+    assert!(!enabled, "a file that is gone cannot be shown");
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(1)));
+    right_click(cx, "mail-file-0");
+    b.update_in(cx, |b, window, cx| b.send_front_draft(window, cx));
+    answer_body(&b, cx, "<p>Hi</p>", "Hi");
+    b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().drafts.is_empty(), "removed, it sends"));
+}
+
+#[gpui::test]
+fn the_close_sheet_takes_escape_return_and_cmd_backspace(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola@example.com");
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    assert!(drawn(cx, "mail-close-ask"));
+    cx.simulate_keystrokes("escape");
+    assert!(!drawn(cx, "mail-close-ask"), "Esc cancels");
+    assert_eq!(front(&b, cx), Some(id), "and the draft stays in front");
+
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    answer_body(&b, cx, "<p>Hi</p>", "Hi");
+    b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().drafts.is_empty(), "↩ saves and closes"));
+    assert_eq!(mail.draft(id).unwrap().to.len(), 1);
+
+    let space = mail_space(&b, cx);
+    seed_from_ola(&mail, mail.folders(space)[0].id);
+    let thread = mail.rows(&View { space, folder: None, account: None, filter: Filter::All, search: String::new() }, 0..1)[0].thread;
+    b.update(cx, |b, _| b.mail.as_mut().unwrap().state.selected = Some(thread));
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola@example.com");
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("backspace e");
+    assert_eq!(count(&mail, mail_space(&b, cx)), 1, "the list's own keys do nothing while the sheet asks");
+    cx.simulate_keystrokes("cmd-backspace");
+    b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().drafts.is_empty()));
+    assert!(mail.draft(id).is_none(), "⌘⌫ does not save: a draft started here goes");
+}
+
+#[gpui::test]
+fn dont_save_puts_a_draft_opened_from_drafts_back_as_it_was(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Subject, window, cx));
+    cx.simulate_input("First");
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    answer_body(&b, cx, "<p>One</p>", "One");
+    b.update(cx, |b, cx| b.close_composer(id, cx));
+
+    let saved = mail.draft(id).unwrap();
+    b.update_in(cx, |b, window, cx| b.open_draft(saved, window, cx));
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Subject, window, cx));
+    cx.simulate_input(" and more");
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    if let Some((_, done)) = editor(&b, cx).read_with(cx, |p, _| p.evals.borrow_mut().pop()) {
+        cx.update(|_, cx| done(Ok(json!({ "html": "<p>One</p>", "text": "One" })), cx));
+        cx.run_until_parked();
+    }
+    cx.simulate_keystrokes("cmd-backspace");
+    assert_eq!(mail.draft(id).expect("the draft is kept").subject, "First", "the subject as it was opened");
+}
+
+#[gpui::test]
+fn discard_deletes_the_draft_with_an_undo_that_brings_it_back(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola@example.com,");
+    b.update(cx, |b, cx| b.discard(id, cx));
+    answer_body(&b, cx, "<p>Hi</p>", "Hi");
+    assert!(mail.draft(id).is_none());
+    b.read_with(cx, |b, _| assert!(b.toast_action.is_some(), "the toast has Undo"));
+
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| {
+        let c = b.mail.as_ref().unwrap().front_draft().expect("it is open again");
+        assert_eq!(c.chips(Field::To).iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["ola@example.com"]);
+    });
+}
+
+#[gpui::test]
+fn closing_keeps_a_typed_body_and_drops_an_untouched_new_draft(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    let page = editor(&b, cx);
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    let (_, done) = page.read_with(cx, |p, _| p.evals.borrow_mut().pop().expect("the body is read on the way out"));
+    cx.update(|_, cx| done(Ok(json!({ "html": "", "text": "" })), cx));
+    assert!(mail.draft(id).is_none(), "a new draft nobody touched is not left in Drafts");
+
+    let id = new_message(&b, cx);
+    let page = editor(&b, cx);
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    let (_, done) = page.read_with(cx, |p, _| p.evals.borrow_mut().pop().unwrap());
+    cx.update(|_, cx| done(Ok(json!({ "html": "<p>Typed</p>", "text": "Typed" })), cx));
+    assert_eq!(mail.draft(id).expect("kept").text, "Typed", "the body typed since the last save is kept");
+}
+
+#[gpui::test]
+fn save_draft_says_it_saved(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    let at = cx.debug_bounds("mail-save-0").expect("Save draft is drawn").center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    answer_body(&b, cx, "", "");
+    b.read_with(cx, |b, _| assert_eq!(b.toast.as_deref(), Some("Draft saved")));
+}
