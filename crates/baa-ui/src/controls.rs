@@ -56,8 +56,8 @@ pub(crate) enum State {
     Error,
 }
 
-/// A turning `loader-circle`, for a button or line that is busy; it holds still under reduce
-/// motion (`with_animation` honours it).
+/// A turning `loader-circle`, for a button or line that is busy. Under reduce motion gpui draws
+/// a repeating animation at its start and asks for no frames, so it holds still.
 pub(crate) fn spinner(size: f32, color: Hsla) -> AnyElement {
     icon("loader-circle", size, color)
         .with_animation("spinner", Animation::new(Duration::from_millis(900)).repeat(), |i, t| {
@@ -307,5 +307,27 @@ mod tests {
         assert_eq!(lean(base, toward, 0., 0.), base);
         let (hovered, pressed) = (lean(base, toward, 1., 0.).l, lean(base, toward, 1., 1.).l);
         assert!(hovered < base.l && pressed < hovered, "{hovered} {pressed}");
+    }
+
+    struct Spinning;
+    impl gpui::Render for Spinning {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(spinner(16., gpui::black()))
+        }
+    }
+
+    fn frames_asked(reduce: bool, cx: &mut gpui::TestAppContext) -> usize {
+        cx.update(|cx| cx.set_reduce_motion(reduce));
+        let window = cx.add_window(|_, _| Spinning);
+        cx.run_until_parked();
+        let asked = window.update(cx, |_, window, cx| window.simulate_next_frame(cx)).unwrap();
+        cx.run_until_parked();
+        asked
+    }
+
+    #[gpui::test]
+    fn the_spinner_turns_and_holds_still_under_reduce_motion(cx: &mut gpui::TestAppContext) {
+        assert_eq!(frames_asked(false, cx), 1);
+        assert_eq!(frames_asked(true, cx), 0);
     }
 }
