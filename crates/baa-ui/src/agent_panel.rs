@@ -1151,7 +1151,7 @@ impl<H: WebHost> Browser<H> {
                     Entry::Done => return None,
                 };
                 let row = self.with_menu(row, ("chat-entry", i as u64), MenuKind::Chat(ChatMenu::Entry(i)), cx);
-                Some(if reduce { row.into_any_element() } else { drop_in(row, gpui::ElementId::NamedInteger(format!("chat-in-{}", p.chat.id).into(), i as u64)).into_any_element() })
+                Some(drop_in(row, gpui::ElementId::NamedInteger(format!("chat-in-{}", p.chat.id).into(), i as u64)).into_any_element())
             })
             .collect();
         let empty = entries.is_empty() && !p.busy;

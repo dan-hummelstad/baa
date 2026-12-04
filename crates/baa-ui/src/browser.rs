@@ -1347,13 +1347,16 @@ pub(crate) fn feel<H: WebHost>(el: Stateful<Div>, key: motion::Key, cx: &mut Con
 
 /// Overlays (menus, find) and rows new to a list drop in: a short fade and settle. It plays
 /// once per `id`, so only a row that was not there last frame plays it; not for a virtualised
-/// list, whose rows would play it as they scroll in.
+/// list, whose rows would play it as they scroll in. Under reduce motion gpui draws it settled
+/// at once.
 pub(crate) fn drop_in<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl Into<ElementId>) -> impl IntoElement {
-    el.with_animation(
-        id,
-        Animation::new(std::time::Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
-        |el, t| el.opacity(t).mt(px(-6. * (1. - t))),
-    )
+    appear(el, id, 160, 6.)
+}
+
+/// [`drop_in`] over `ms`, settling from `rise` px above; a `rise` of 0 only fades, for what
+/// sits over a native page view that must not move.
+pub(crate) fn appear<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl Into<ElementId>, ms: u64, rise: f32) -> impl IntoElement {
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()), move |el, t| el.opacity(t).mt(px(-rise * (1. - t))))
 }
 
 /// How long the header shows the check after copying the URL.

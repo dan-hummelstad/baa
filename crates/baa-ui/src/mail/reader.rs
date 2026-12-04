@@ -15,7 +15,7 @@ use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, ClipboardIt
 
 use super::Field;
 use crate::{
-    browser::{feel, menus::MenuEntry, plain_text, Browser, MenuKind},
+    browser::{appear, feel, menus::MenuEntry, plain_text, Browser, MenuKind},
     controls::{view_state, Look, State},
     icons::icon,
     input::TextField,
@@ -138,14 +138,6 @@ fn entry<H: WebHost>(label: impl Into<String>, run: impl Fn(&mut Browser<H>, &mu
 
 fn copy<H: WebHost>(label: &str, text: String) -> MenuEntry<H> {
     entry(label, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
-}
-
-/// Plays a short fade once per `id`, or nothing under reduce motion.
-fn fade_in(el: Div, id: (&'static str, u64), ms: u64, cx: &gpui::App) -> AnyElement {
-    if cx.reduce_motion() {
-        return el.into_any_element();
-    }
-    el.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()), |d, t| d.opacity(t)).into_any_element()
 }
 
 impl<H: WebHost> Browser<H> {
@@ -589,7 +581,7 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .flex_col()
             .text_color(surface::ink())
-            .child(fade_in(self.render_message_header(reader, message, cx), ("mail-header", reader.shown.0), 180, cx))
+            .child(appear(self.render_message_header(reader, message, cx), ("mail-header", reader.shown.0), 180, 0.))
             .children(banner)
             .child(self.render_message_content(reader, message, &paper, window, cx))
             .children(attachments)
@@ -711,7 +703,7 @@ impl<H: WebHost> Browser<H> {
             .child(self.mail_button("mail-trust-images", 0, false, cx).child("Always for this sender").on_click(cx.listener(|this, _, window, cx| this.load_images(true, window, cx))))
             // Cut on the left: the end of an address names who it is.
             .child(crate::browser::cut_left(div()).text_size(px(11.)).text_color(surface::muted()).max_w(px(180.)).child(message.from.email.clone()));
-        fade_in(banner, ("mail-images-banner", shown.0), 220, cx)
+        appear(banner, ("mail-images-banner", shown.0), 220, 0.).into_any_element()
     }
 
     fn render_message_content(&self, reader: &Reader<H>, message: &Message, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -752,11 +744,7 @@ impl<H: WebHost> Browser<H> {
             }
             (None, _) => {
                 // The spinner waits a moment, so a body that arrives at once never flashes it.
-                let view = state("mail-loading", view_state(State::Loading, "Loading message…", None, paper));
-                if cx.reduce_motion() {
-                    return view.into_any_element();
-                }
-                view.with_animation(("mail-loading", reader.shown.0), Animation::new(Duration::from_millis(500)), |d, t| d.opacity(((t - 0.4) / 0.6).max(0.))).into_any_element()
+                state("mail-loading", view_state(State::Loading, "Loading message…", None, paper)).with_animation(("mail-loading", reader.shown.0), Animation::new(Duration::from_millis(500)), |d, t| d.opacity(((t - 0.4) / 0.6).max(0.))).into_any_element()
             }
         }
     }
