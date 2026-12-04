@@ -742,6 +742,15 @@ impl Mail {
         mime::save(dir, &mime::file_name(&name), &bytes).map_err(|e| Error::Other(format!("The attachment cannot be saved: {e}")))
     }
 
+    /// As [`Mail::save_attachment`], at the path the user picked in a save panel. A file there
+    /// already is kept, as it is by `save_attachment`: this saves beside it, numbered.
+    pub fn save_attachment_as(&self, of: MessageId, part: usize, path: &Path) -> Result<PathBuf> {
+        let raw = self.read(|s| s.raw(of)).ok_or_else(|| Error::Other("The message is not downloaded yet".into()))?;
+        let (_, bytes) = mime::attachment(&raw, part).ok_or_else(|| Error::Other("The message has no such attachment".into()))?;
+        let (dir, name) = (path.parent().unwrap_or(Path::new("/")), path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+        mime::save(dir, &mime::file_name(&name), &bytes).map_err(|e| Error::Other(format!("The attachment cannot be saved: {e}")))
+    }
+
     pub fn view_state(&self, space: MailSpace) -> ViewState {
         self.read(|s| s.view_state(space))
     }

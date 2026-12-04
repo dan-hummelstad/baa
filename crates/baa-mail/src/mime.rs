@@ -121,12 +121,7 @@ pub(crate) fn body(raw: &[u8]) -> Body {
         .enumerate()
         .filter(|(_, p)| !inlined.contains(&p.id()))
         .map(|(part, p)| {
-            let name = match p.attachment_name() {
-                Some(name) => name.to_owned(),
-                None if p.is_content_type("message", "rfc822") => "message.eml".to_owned(),
-                None => "attachment".to_owned(),
-            };
-            let mime = mime_of(&p);
+            let (name, mime) = (part_name(&p), mime_of(&p));
             Attachment { part, dangerous: dangerous(&name, &mime), name, mime, size: p.decoded_len() as u64 }
         })
         .collect();
@@ -153,13 +148,27 @@ pub(crate) fn plain_text(raw: &[u8]) -> String {
 
 pub(crate) fn attachments(raw: &[u8]) -> Vec<(String, Vec<u8>)> {
     let Some(message) = MessageParser::new().parse(raw) else { return Vec::new() };
-    message.attachments().map(|p| (p.attachment_name().unwrap_or("attachment").to_owned(), p.decoded().into_owned())).collect()
+    message.attachments().map(|p| (part_name(&p), p.decoded().into_owned())).collect()
 }
 
 pub(crate) fn attachment(raw: &[u8], part: usize) -> Option<(String, Vec<u8>)> {
     let message = MessageParser::new().parse(raw)?;
     let p = message.attachments().nth(part)?;
-    Some((p.attachment_name().unwrap_or("attachment").to_owned(), p.decoded().into_owned()))
+    Some((part_name(&p), p.decoded().into_owned()))
+}
+
+/// The sender's name for a part, or for one without a name "attachment" with the extension of
+/// its type, so a calendar invite saves as a file Finder can open.
+fn part_name(p: &MessagePart) -> String {
+    if let Some(name) = p.attachment_name() {
+        return name.to_owned();
+    }
+    let mime = mime_of(p);
+    let stem = if mime == "message/rfc822" { "message" } else { "attachment" };
+    match crate::compose::TYPES.iter().find(|(_, t)| *t == mime) {
+        Some((extension, _)) => format!("{stem}.{extension}"),
+        None => stem.to_owned(),
+    }
 }
 
 pub(crate) fn dangerous(name: &str, mime: &str) -> bool {
@@ -623,7 +632,7 @@ mod body_tests {
             ("single-part-pdf.eml", &["invoice.pdf"]),
             ("single-part-pdf-inline.eml", &["invoice.pdf"]),
             ("empty-text-part.eml", &["photo.png"]),
-            ("calendar-only.eml", &["attachment"]),
+            ("calendar-only.eml", &["attachment.ics"]),
             ("no-body.eml", &[]),
             ("", &[]),
         ];
@@ -634,7 +643,7 @@ mod body_tests {
             let names: Vec<_> = body.attachments.iter().map(|a| a.name.as_str()).collect();
             assert_eq!(names, attachments, "{name}");
             for a in &body.attachments {
-                assert!(attachment(&raw, a.part).is_some_and(|(_, bytes)| !bytes.is_empty()), "{name}: {} saves", a.name);
+                assert!(attachment(&raw, a.part).is_some_and(|(n, bytes)| n == a.name && !bytes.is_empty()), "{name}: {} saves under its name", a.name);
             }
         }
         assert!(body(&file("plain-text.eml")).html.starts_with("<pre"), "text still gets its page");

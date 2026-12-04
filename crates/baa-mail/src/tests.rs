@@ -221,6 +221,25 @@ fn a_saved_attachment_is_its_last_name_component_never_overwrites_and_is_quarant
 }
 
 #[test]
+fn a_nameless_part_is_named_by_its_type_and_save_as_keeps_what_is_there() {
+    let mail = with_account(space(1));
+    let raw = b"From: a@example.com\r\nMessage-ID: <nameless@x>\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
+        --b\r\nContent-Type: text/calendar; method=REQUEST\r\nContent-Disposition: attachment\r\n\r\nBEGIN:VCALENDAR\r\n\
+        --b\r\nContent-Type: application/x-unknown\r\nContent-Disposition: attachment\r\n\r\n??\r\n--b--\r\n";
+    let id = deliver(&mail, "1", raw);
+    let body = mail.body(id).here().unwrap();
+    assert_eq!(body.attachments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["attachment.ics", "attachment"]);
+
+    let dir = temp_dir("save-as");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Standup.ics"), b"mine").unwrap();
+    let saved = mail.save_attachment_as(id, 0, &dir.join("Standup.ics")).unwrap();
+    assert_eq!(saved, dir.join("Standup (2).ics"));
+    assert_eq!(std::fs::read(dir.join("Standup.ics")).unwrap(), b"mine", "never replaced");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_forward_carries_the_attachments_as_private_copies_until_no_draft_holds_them() {
     use std::os::unix::fs::PermissionsExt;
     let raw = b"From: a@example.com\r\nMessage-ID: <fwd@x>\r\nSubject: Files\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nhi\r\n\
