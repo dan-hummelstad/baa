@@ -22,7 +22,8 @@ use crate::{
     library::{ink_mid, ink_soft, raised, Section},
     markdown,
     settings::Tab,
-    theme::{ascii, fade, r, Theme},
+    controls::Look,
+    theme::{ascii, fade, mix, r, Theme},
 };
 
 const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
@@ -650,30 +651,21 @@ impl<H: WebHost> Browser<H> {
         let (mid, soft) = (ink_mid(theme), ink_soft(theme));
         // The mock's milky whites on the gradient; ASCII Chrome's navy boxes.
         let milk = |a: f32| if ascii() { theme.glass_strong } else { Hsla { a, ..gpui::white() } };
-        let btn = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
+        let btn = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
+            let key = (id, 0);
+            let (h, p) = self.touch(key, true);
+            let el = div()
+                .id(key)
                 .h(px(24.))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .rounded(r(6.))
-                .bg(theme.glass_strong)
+                .bg(mix(theme.glass_strong, theme.hover, h.max(p)))
                 .text_size(px(12.))
                 .text_color(theme.ink)
-                .hover(|d| d.bg(theme.hover))
-                .child(label)
-        };
-        let icon_btn = |id: &'static str, name: &'static str, size: f32| {
-            div()
-                .id(id)
-                .size(px(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(r(6.))
-                .hover(|d| d.bg(theme.hover))
-                .child(icon(name, size, theme.ink_muted))
+                .child(label);
+            self.wire(el, key, true, cx)
         };
         let header = div()
             .flex_none()
@@ -684,9 +676,10 @@ impl<H: WebHost> Browser<H> {
             .items_center()
             .justify_center()
             .child(
-                raised(
+                self.wire(
+                    raised(
                     div()
-                        .id("chat-title")
+                        .id(("chat-title", 0_u64))
                         .max_w(px(170.))
                         .h(px(29.))
                         .px(px(11.))
@@ -695,8 +688,11 @@ impl<H: WebHost> Browser<H> {
                         .gap(px(6.))
                         .rounded(r(9.)),
                     theme,
+                    ),
+                    ("chat-title", 0),
+                    true,
+                    cx,
                 )
-                .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.agent.panel.switcher ^= true;
                     cx.notify();
@@ -710,21 +706,25 @@ impl<H: WebHost> Browser<H> {
                     .right_0()
                     .flex()
                     .gap(px(2.))
-                    .child(icon_btn("agent-close", "x", 16.).on_click(cx.listener(|this, _, window, cx| this.close_library(window, cx)))),
+                    .child(
+                        self.tip(self.pressable(("agent-close", 0), Look::Icon("x"), true, theme, cx), "Close", Some(Box::new(crate::actions::ToggleLibrary)))
+                            .on_click(cx.listener(|this, _, window, cx| this.close_library(window, cx))),
+                    ),
             );
 
         let now = baa_model::now();
         let switcher = p.switcher.then(|| {
-            let row = |id: usize, title: String, meta: String, current: bool| {
-                div()
-                    .id(("chat-row", id))
+            let row = |id: usize, title: String, meta: String, current: bool, cx: &mut Context<Self>| {
+                let key = ("chat-row", id as u64);
+                let (h, _) = self.touch(key, true);
+                let el = div()
+                    .id(key)
                     .px(px(14.))
                     .py(px(7.))
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .when(current, |d| d.bg(fade(theme.ink, 0.04)))
-                    .hover(|d| d.bg(fade(theme.ink, 0.06)))
+                    .bg(fade(theme.ink, 0.04 * current as u8 as f32 + 0.06 * h))
                     .child(
                         div()
                             .flex_1()
@@ -741,9 +741,29 @@ impl<H: WebHost> Browser<H> {
                             )
                             .when(!meta.is_empty(), |d| d.child(div().truncate().text_size(px(10.5)).text_color(soft).child(meta))),
                     )
-                    .when(current, |d| d.child(icon("check", 14., theme.ink)))
+                    .when(current, |d| d.child(icon("check", 14., theme.ink)));
+                self.wire(el, key, true, cx)
             };
             let has_current = p.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
+            let new_key = ("chat-new", 0);
+            let (new_h, _) = self.touch(new_key, true);
+            let new_chat = self.wire(
+                div()
+                    .id(new_key)
+                    .px(px(14.))
+                    .py(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .bg(fade(theme.ink, 0.06 * new_h))
+                    .on_click(cx.listener(|this, _, _, cx| this.switch_chat(None, cx)))
+                    .child(icon("plus", 15., theme.ink))
+                    .child(div().flex_1().text_size(px(12.5)).font_weight(gpui::FontWeight::SEMIBOLD).child("New chat"))
+                    .child(div().text_size(px(10.5)).text_color(soft).child("⌘N")),
+                new_key,
+                true,
+                cx,
+            );
             raised(div().id("chat-switcher").absolute().top(px(46.)).left_0().right_0().py(px(7.)).flex().flex_col().rounded(r(14.)), theme)
                 .shadow(vec![shadow(Hsla { a: 0.12, ..theme.ink }, 8., 28.)])
                 .occlude()
@@ -757,29 +777,16 @@ impl<H: WebHost> Browser<H> {
                         .text_color(soft)
                         .child("RECENT CHATS"),
                 )
-                .when(has_current, |d| d.child(row(0, title_of(&p.chat.transcript), meta(now, p.chat.at, &p.chat.host), true)))
+                .when(has_current, |d| d.child(row(0, title_of(&p.chat.transcript), meta(now, p.chat.at, &p.chat.host), true, cx)))
                 .children(p.chats.iter().take(8).enumerate().map(|(i, c)| {
-                    row(i + 1, title_of(&c.transcript), meta(now, c.at, &c.host), false)
+                    row(i + 1, title_of(&c.transcript), meta(now, c.at, &c.host), false, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.switch_chat(Some(i), cx)))
                 }))
                 .when(!has_current && p.chats.is_empty(), |d| {
                     d.child(div().px(px(14.)).py(px(7.)).text_size(px(12.5)).text_color(theme.ink_muted).child("No other chats yet"))
                 })
                 .child(div().my(px(6.)).h(px(1.)).bg(theme.divider))
-                .child(
-                    div()
-                        .id("chat-new")
-                        .px(px(14.))
-                        .py(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .hover(|d| d.bg(fade(theme.ink, 0.06)))
-                        .on_click(cx.listener(|this, _, _, cx| this.switch_chat(None, cx)))
-                        .child(icon("plus", 15., theme.ink))
-                        .child(div().flex_1().text_size(px(12.5)).font_weight(gpui::FontWeight::SEMIBOLD).child("New chat"))
-                        .child(div().text_size(px(10.5)).text_color(soft).child("⌘N")),
-                )
+                .child(new_chat)
         });
 
         let step = |name: &'static str, label: String, detail: String| {
@@ -861,14 +868,14 @@ impl<H: WebHost> Browser<H> {
             .gap(px(9.))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::close_switcher));
         let foot = if !self.settings.claude.enabled {
-            foot.child(note("Claude is off")).child(btn("agent-open-settings", "Open Settings").on_click(cx.listener(|this, _, _, cx| {
+            foot.child(note("Claude is off")).child(btn("agent-open-settings", "Open Settings", cx).on_click(cx.listener(|this, _, _, cx| {
                 this.open_settings_at(Some(Tab::Claude), None, cx)
             })))
         } else if p.not_found {
             foot.child(note("Install Claude Code"))
                 .child(div().text_size(px(11.5)).font_family("Menlo").text_color(theme.ink_muted).child(INSTALL))
                 .child(note("or choose its path in Settings → Claude"))
-                .child(btn("agent-open-settings", "Choose path in Settings").on_click(cx.listener(|this, _, _, cx| {
+                .child(btn("agent-open-settings", "Choose path in Settings", cx).on_click(cx.listener(|this, _, _, cx| {
                     this.open_settings_at(Some(Tab::Claude), None, cx)
                 })))
         } else {
@@ -898,10 +905,15 @@ impl<H: WebHost> Browser<H> {
                         .child(cut_left(div().min_w_0().text_size(px(11.)).font_weight(gpui::FontWeight::MEDIUM).text_color(mid)).child(
                             if host.is_empty() { SharedString::from(tab_title(tab).to_string()) } else { host.into() },
                         ))
-                        .child(
+                        .child({
+                            let key = ("chat-context-x", id.0);
+                            let (h, _) = self.touch(key, true);
+                            self.wire(
                             div()
-                                .id(("chat-context-x", id.0))
+                                .id(key)
                                 .flex_none()
+                                .rounded(r(4.))
+                                .bg(fade(theme.hover, h))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let p = &mut this.agent.panel;
                                     p.context.retain(|t| *t != id);
@@ -911,11 +923,17 @@ impl<H: WebHost> Browser<H> {
                                     cx.notify();
                                 }))
                                 .child(icon("x", 10., soft)),
-                        ),
+                            key,
+                            true,
+                            cx,
+                            )
+                        }),
                 )
-            });
+            }).collect::<Vec<_>>();
+            let add_key = ("chat-add-context", 0);
+            let (add_h, _) = self.touch(add_key, true);
             let add = div()
-                .id("chat-add-context")
+                .id(add_key)
                 .flex_none()
                 .h(px(21.))
                 .px(px(8.))
@@ -923,8 +941,7 @@ impl<H: WebHost> Browser<H> {
                 .items_center()
                 .gap(px(4.))
                 .rounded(r(7.))
-                .bg(theme.glass)
-                .hover(|d| d.bg(theme.hover))
+                .bg(mix(theme.glass, theme.hover, add_h))
                 .text_size(px(11.))
                 .text_color(theme.ink_muted)
                 .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
@@ -932,6 +949,7 @@ impl<H: WebHost> Browser<H> {
                 }))
                 .child(icon("plus", 10., theme.ink_muted))
                 .child("Add context");
+            let add = self.wire(add, add_key, true, cx);
             let ready = !p.field.text.trim().is_empty() && !p.busy;
             foot.when(p.not_logged_in, |d| d.child(note("Run `claude` once in Terminal to log in")))
                 .child(div().flex().flex_wrap().gap(px(6.)).children(chips).child(add))
@@ -961,23 +979,23 @@ impl<H: WebHost> Browser<H> {
                             Hsla { a: 0.25, ..theme.accent },
                         )))
                         .child(if p.busy {
-                            div()
-                                .id("agent-stop")
+                            let stop_key = ("agent-stop", 0_u64);
+                            let (h, pr) = self.touch(stop_key, true);
+                            let el = div()
+                                .id(stop_key)
                                 .flex_none()
                                 .size(px(22.))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .rounded(r(6.))
-                                .bg(theme.ink)
+                                .bg(mix(theme.ink, theme.ink_muted, 0.3 * h + 0.2 * pr))
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_agent(cx)))
-                                .child(icon("square", 10., theme.glass_strong))
+                                .child(icon("square", 10., theme.glass_strong));
+                            self.tip(self.wire(el, stop_key, true, cx), "Stop", None)
                         } else {
-                            div()
-                                .id("agent-send")
-                                .flex_none()
+                            self.tip(self.pressable(("agent-send", 0), Look::Icon("arrow-up"), ready, theme, cx), "Send", None)
                                 .on_click(cx.listener(|this, _, _, cx| this.send_agent_message(cx)))
-                                .child(icon("arrow-up", 16., if ready { theme.ink } else { theme.ink_muted }))
                         }),
                 )
         };

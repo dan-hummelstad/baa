@@ -7,8 +7,10 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Window};
 
 use crate::{
     browser::{menus::MenuEntry, Browser, MenuKind},
+    controls::lean,
     icons::icon,
-    theme::{ascii, r, surface, Theme},
+    motion::Key,
+    theme::{ascii, fade, r, surface, Theme},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,7 +43,7 @@ impl<H: WebHost> Browser<H> {
         match command {
             Command::Delete => self.act_on_selected(Action::Delete, cx),
             Command::Archive => self.act_on_selected(Action::Archive, cx),
-            Command::Move => self.open_menu(MenuKind::MailMove, window.mouse_position(), window, cx),
+            Command::Move => self.open_menu_for(("mail-command", Command::Move as u64), MenuKind::MailMove, window.mouse_position(), window, cx),
             Command::Reply => self.reply_to_selected(false, window, cx),
             Command::ReplyAll => self.reply_to_selected(true, window, cx),
             Command::Forward => self.forward_selected(window, cx),
@@ -91,13 +93,13 @@ impl<H: WebHost> Browser<H> {
                 _ if ascii() => ascii_label,
                 _ => label,
             };
-            self.command_button(("mail-command", command as u64), Some(glyph))
+            self.command_button(("mail-command", command as u64), Some(glyph), cx)
                 .on_click(cx.listener(move |this, _, window, cx| this.run_mail_command(command, window, cx)))
                 .child(label)
         }).collect::<Vec<_>>();
         let back = preview.then(|| {
             let title = self.list_title().0;
-            self.command_button(("mail-back", 0), None)
+            self.command_button(("mail-back", 0), None, cx)
                 .debug_selector(|| "mail-back".into())
                 .mr(px(6.))
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -110,9 +112,10 @@ impl<H: WebHost> Browser<H> {
         Some(row.debug_selector(|| "mail-commands".into()).children(items).into_any_element())
     }
 
-    fn command_button(&self, id: (&'static str, u64), glyph: Option<&'static str>) -> gpui::Stateful<gpui::Div> {
-        div()
-            .id(id)
+    fn command_button(&self, key: Key, glyph: Option<&'static str>, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let (h, p) = self.touch(key, true);
+        let el = div()
+            .id(key)
             .occlude()
             .h(px(26.))
             .px(px(8.))
@@ -120,8 +123,8 @@ impl<H: WebHost> Browser<H> {
             .items_center()
             .gap(px(5.))
             .text_size(px(12.))
-            .cursor_pointer()
-            .hover(|d| d.bg(surface::key()))
-            .when(!ascii(), |d| d.rounded(r(7.)).children(glyph.map(|g| icon(g, 13., surface::ink().into()))))
+            .bg(lean(fade(surface::key().into(), h), surface::muted().into(), 0., p))
+            .when(!ascii(), |d| d.rounded(r(7.)).children(glyph.map(|g| icon(g, 13., surface::ink().into()))));
+        self.wire(el, key, true, cx)
     }
 }

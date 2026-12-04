@@ -13,7 +13,7 @@ use baa_web::{DownloadState, WebHost};
 use gpui::{div, img, prelude::*, px, relative, AnyElement, Context, Hsla, KeyDownEvent, Window};
 
 use crate::{
-    browser::{feel, host_of, shadow, tab_title, Browser, MenuKind, SIDEBAR_WIDTH},
+    browser::{host_of, shadow, tab_title, Browser, MenuKind, SIDEBAR_WIDTH},
     controls::{view_state, Look, State},
     icons::icon,
     input::{Key, TextField},
@@ -463,7 +463,7 @@ impl<H: WebHost> Browser<H> {
                         )
                     })
                 });
-            segs.push(feel(el, key, cx).into_any_element());
+            segs.push(self.wire(el, key, true, cx).into_any_element());
         }
         let section = library.section;
         let settings = self.icon_button("library-settings", "sliders-horizontal", true, 0., 0., theme, cx);
@@ -519,9 +519,9 @@ impl<H: WebHost> Browser<H> {
             .children(library.search.clear_button(ink_soft(theme)));
         let filter = downloads.then(|| {
             let key = ("library-filter", 0);
-            let h = self.motion.get(key, Feel::Hover);
+            let h = self.lit(key);
             let label = KINDS.iter().find(|(k, _)| *k == library.filter && *k != Kind::All).map_or("All files", |(_, l)| *l);
-            feel(
+            self.wire(
                 div()
                     .id("library-filter")
                     .h(px(32.))
@@ -535,13 +535,14 @@ impl<H: WebHost> Browser<H> {
                     .text_size(px(12.))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.ink)
-                    .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
-                        this.open_menu(MenuKind::LibraryFilter, e.position(), window, cx)
+                    .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| {
+                        this.open_menu_for(key, MenuKind::LibraryFilter, e.position(), window, cx)
                     }))
                     .child(icon("list-filter", 13., theme.ink_muted))
                     .child(label)
                     .child(icon("chevron-down", 12., ink_soft(theme))),
                 key,
+                true,
                 cx,
             )
         });

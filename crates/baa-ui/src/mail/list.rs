@@ -12,7 +12,7 @@ use crate::{
     controls::{view_state, Look, State},
     icons::icon,
     input::{Key, TextField},
-    theme::{ascii, r, surface, Theme},
+    theme::{ascii, fade, mix, r, surface, Theme},
 };
 
 const ROW_H: f32 = 82.;
@@ -361,19 +361,22 @@ impl<H: WebHost> Browser<H> {
                     .when(row.flagged, |d| d.child(mark("flag", "⚑", surface::warn().into()))),
             )
             .child(div().text_size(px(12.)).line_height(px(15.)).line_clamp(2).text_color(surface::muted()).child(SharedString::from(row.snippet.clone())));
-        div()
-            .id(("mail-row", index))
+        let key = ("mail-row", index as u64);
+        let (h, p) = self.touch(key, true);
+        let sel = self.follow(key, selected, cx);
+        let el = div()
+            .id(key)
             .debug_selector(|| format!("mail-row-{index}"))
             .w_full()
             .h(px(ROW_H))
             .px(px(6.))
-            .cursor_pointer()
             .child(
                 div()
                     .size_full()
                     .flex()
                     .rounded(r(8.))
-                    .when(selected, |d| d.bg(surface::key()))
+                    .mx(px(2. * p))
+                    .bg(mix(fade(theme.paper().hover, h), surface::key().into(), sel))
                     .child(div().flex_none().w(px(22.)).pt(px(12.)).flex().justify_center().when(row.unread, |d| d.child(div().size(px(8.)).rounded_full().bg(dot))))
                     .child(text),
             )
@@ -384,8 +387,8 @@ impl<H: WebHost> Browser<H> {
                     window.focus(&ui.focus, cx);
                 }
                 this.select_thread(thread, window, cx);
-            }))
-            .into_any_element()
+            }));
+        self.wire(el, key, true, cx).into_any_element()
     }
 
     /// A key in the search field; `before` is its text before the key.

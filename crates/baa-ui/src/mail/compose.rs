@@ -7,7 +7,7 @@ use std::{
 
 use baa_mail::{parse_addresses, Account, AccountId, Address, Draft, DraftId, MessageId, Preview, Tab};
 use baa_web::{DocumentKind, PageHandle, WebHost, EDITOR_DOCUMENT};
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, ElementId, Entity, Hsla, PathPromptOptions, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Div, Entity, Hsla, PathPromptOptions, Window};
 
 use super::Field;
 use crate::{
@@ -541,7 +541,17 @@ impl<H: WebHost> Browser<H> {
     }
 
 
-    fn chip(&self, id: impl Into<ElementId>, label: String, dim: Hsla, on_remove: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Div {
+    fn chip(&self, key: crate::motion::Key, label: String, dim: Hsla, on_remove: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Div {
+        let (h, _) = self.touch(key, true);
+        let remove = div()
+            .id(key)
+            .px(px(3.))
+            .mr(px(-3.))
+            .rounded(r(4.))
+            .bg(crate::theme::fade(surface::line().into(), h))
+            .text_color(crate::theme::mix(dim, surface::ink().into(), h))
+            .on_click(cx.listener(move |this, _, window, cx| on_remove(this, window, cx)))
+            .child("×");
         div()
             .flex()
             .flex_none()
@@ -556,7 +566,7 @@ impl<H: WebHost> Browser<H> {
             .when(ascii(), |d| d.border_1().border_color(surface::border()))
             .when(!ascii(), |d| d.rounded(r(11.)).bg(surface::key()))
             .child(label)
-            .child(div().id(id).cursor_pointer().text_color(dim).on_click(cx.listener(move |this, _, window, cx| on_remove(this, window, cx))).child("×"))
+            .child(self.wire(remove, key, true, cx))
     }
 
     pub(crate) fn render_composer(&self, _theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

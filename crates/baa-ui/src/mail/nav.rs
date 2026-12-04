@@ -189,7 +189,7 @@ impl<H: WebHost> Browser<H> {
             self.pressable(("mail-account-select", 0), Look::Text, true, theme, cx)
                 .debug_selector(|| "mail-account-select".into())
                 .child("Accounts…")
-                .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| this.open_menu(MenuKind::MailScope, e.position(), window, cx)))
+                .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| this.open_menu_for(("mail-account-select", 0), MenuKind::MailScope, e.position(), window, cx)))
                 .into_any_element()
         });
         root.flex()
