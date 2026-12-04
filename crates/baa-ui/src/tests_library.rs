@@ -272,3 +272,40 @@ fn a_finished_download_drags_out(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| cx.has_active_drag()), "a drag starts");
     std::fs::remove_file(file).ok();
 }
+
+#[gpui::test]
+fn a_removed_row_closes_up_instead_of_vanishing(cx: &mut TestAppContext) {
+    let (b, cx) = downloads(cx, &["/tmp/a.zip", "/tmp/b.zip"]);
+    b.update(cx, |b, cx| b.remove_downloads(&["/tmp/a.zip".into()], cx));
+    b.read_with(cx, |b, _| {
+        let key = ("library-leave", 1);
+        assert_eq!(b.motion.get(key, crate::motion::Feel::Glide), 1., "drawn full height at first");
+        assert_eq!(b.motion.target(key, crate::motion::Feel::Glide), Some(0.), "and closing");
+    });
+}
+
+#[gpui::test]
+fn a_held_download_says_so_and_a_click_opens_keep_or_discard(cx: &mut TestAppContext) {
+    let (b, cx) = downloads(cx, &[]);
+    let list = b.read_with(cx, |b, _| baa_web::WebHost::downloads(&*b.host));
+    list.update(cx, |list, cx| {
+        list.upsert(baa_web::Download {
+            id: 7,
+            url: "https://a.example/f.exe".into(),
+            path: "/tmp/f.exe".into(),
+            received_bytes: 10,
+            total_bytes: 10,
+            state: baa_web::DownloadState::InProgress,
+            ephemeral: false,
+            danger: Some(baa_web::DangerKind::Dangerous),
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("library-running-7").expect("the running row is drawn").center();
+    cx.simulate_click(at, Modifiers::none());
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.popover, Some(crate::prompts::Popover::Downloads));
+        assert!(b.host.validated.borrow().is_empty() && b.host.discarded.borrow().is_empty(), "nothing is kept or discarded for the user");
+    });
+}
