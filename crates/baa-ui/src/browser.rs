@@ -127,6 +127,8 @@ pub(crate) enum MenuKind {
     Today,
     /// The chat's "Add context": the Space's other tabs.
     ChatContext,
+    /// A right-click in the chat.
+    Chat(crate::agent_panel::ChatMenu),
     /// The mail command row's Move: the message account's folders.
     MailMove,
     /// The mail nav's account select: All inboxes, each account of the Space, and Go to the other Spaces with mail.
@@ -181,6 +183,8 @@ pub struct Browser<H: WebHost> {
     pub(crate) menu_at: Point<Pixels>,
     /// The control whose native menu is open: it stays lit until the menu closes.
     pub(crate) menu_for: Option<motion::Key>,
+    /// The copy button showing its check, and which copy that was ([`Browser::copy_text`]).
+    pub(crate) copied: Option<(motion::Key, u64)>,
     /// The Space colour or icon picker.
     pub(crate) space_picker: Option<crate::space_picker::Shown>,
     /// A link previewed over the page (Peek), or an extension's popup.
@@ -472,6 +476,7 @@ impl<H: WebHost> Browser<H> {
             menu_open: false,
             menu_at: Point::default(),
             menu_for: None,
+            copied: None,
             space_picker: None,
             peek: None,
             renaming: None,
@@ -1335,7 +1340,7 @@ pub(crate) fn drop_in<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl I
 }
 
 /// How long the header shows the check after copying the URL.
-const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
+pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
 /// A moved or resized window is saved once it has stayed put this long.
 pub(crate) const FRAME_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);
 

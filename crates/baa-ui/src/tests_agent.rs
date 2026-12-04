@@ -1131,3 +1131,182 @@ fn the_switcher_takes_arrows_and_return(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     b.update_in(cx, |b, window, _| assert!(!b.agent.panel.switcher && b.agent.panel.field_focused(window)));
 }
+
+fn clipboard(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| cx.read_from_clipboard()).and_then(|c| c.text())
+}
+
+fn labels(b: &Browser<MockHost>) -> Vec<String> {
+    b.host.menus.borrow().last().unwrap().iter().filter_map(|i| match i {
+        baa_web::MenuItem::Action { label, .. } => Some(label.clone()),
+        _ => None,
+    }).collect()
+}
+
+/// Opens `m` with the item labelled `pick` chosen, as a right-click and a pick would.
+fn pick_in(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext, m: crate::agent_panel::ChatMenu, pick: &str) {
+    use crate::browser::MenuKind;
+    let at = gpui::point(gpui::px(10.), gpui::px(10.));
+    b.update_in(cx, |b, window, cx| b.open_menu(MenuKind::Chat(m), at, window, cx));
+    cx.run_until_parked();
+    let n = b.read_with(cx, |b, _| labels(b).iter().position(|l| l == pick).unwrap_or_else(|| panic!("no {pick} in {:?}", labels(b))));
+    b.update_in(cx, |b, window, cx| {
+        b.host.menu_pick.set(Some(n));
+        b.open_menu(MenuKind::Chat(m), at, window, cx)
+    });
+    cx.run_until_parked();
+}
+
+fn frames(cx: &mut VisualTestContext) {
+    for _ in 0..15 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn an_answers_copy_button_appears_under_the_pointer_copies_it_and_shows_a_check(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, cx| {
+        b.agent.panel.chat = said("q");
+        cx.notify();
+    });
+    frames(cx);
+    let reply = cx.debug_bounds("chat-reply").expect("the answer is drawn").center();
+    cx.simulate_mouse_move(reply, None, gpui::Modifiers::none());
+    let at = cx.debug_bounds("chat-copy-1").expect("its copy button").center();
+    cx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert_eq!(clipboard(cx).as_deref(), Some("re: q"));
+    b.read_with(cx, |b, _| assert_eq!(b.copied.map(|c| c.0), Some(("chat-copy", 1))));
+    cx.executor().advance_clock(crate::browser::COPIED_FOR + std::time::Duration::from_millis(50));
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| assert_eq!(b.copied, None, "the check goes after a moment"));
+}
+
+#[gpui::test]
+fn an_answers_menu_copies_markdown_or_plain_text_and_a_code_blocks_copies_its_code(cx: &mut TestAppContext) {
+    use crate::agent_panel::{ChatMenu, Entry};
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, cx| {
+        b.agent.panel.chat = said("q");
+        b.agent.panel.chat.transcript[1] = Entry::Assistant("Run **this**:\n\n```\nls -la\n```".into());
+        cx.notify();
+    });
+    pick_in(&b, cx, ChatMenu::Entry(1), "Copy");
+    assert_eq!(clipboard(cx).as_deref(), Some("Run **this**:\n\n```\nls -la\n```"));
+    pick_in(&b, cx, ChatMenu::Entry(1), "Copy as Plain Text");
+    assert_eq!(clipboard(cx).as_deref(), Some("Run this:\nls -la"));
+    pick_in(&b, cx, ChatMenu::Code(1, 0), "Copy Code");
+    assert_eq!(clipboard(cx).as_deref(), Some("ls -la"));
+    // A right-click on the answer opens its menu, and only that one.
+    frames(cx);
+    let menus = b.read_with(cx, |b, _| b.host.menus.borrow().len());
+    let at = cx.debug_bounds("chat-reply").unwrap().origin + gpui::point(gpui::px(8.), gpui::px(6.));
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.host.menus.borrow().len(), menus + 1, "one menu, not the transcript's too");
+        assert!(labels(b).contains(&"Copy as Plain Text".to_string()), "{:?}", labels(b));
+    });
+}
+
+#[gpui::test]
+fn edit_as_new_message_puts_the_prompt_back_in_the_field(cx: &mut TestAppContext) {
+    use crate::agent_panel::ChatMenu;
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, _| b.agent.panel.chat = said("plan a trip"));
+    pick_in(&b, cx, ChatMenu::Entry(0), "Edit as New Message");
+    b.read_with(cx, |b, _| assert_eq!(b.agent.panel.field.text, "plan a trip"));
+}
+
+#[gpui::test]
+fn deleting_a_chat_removes_it_from_the_store_and_undo_brings_it_back(cx: &mut TestAppContext) {
+    use crate::agent_panel::ChatMenu;
+    let (b, cx) = chat(cx);
+    let stored = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.store().unwrap().chats(10).unwrap().len());
+    b.update(cx, |b, _| b.agent.panel.chats = vec![said("older")]);
+    pick_in(&b, cx, ChatMenu::Chat(Some(0)), "Delete Chat");
+    b.read_with(cx, |b, _| assert!(b.agent.panel.chats.is_empty()));
+    assert_eq!(stored(&b, cx), 0);
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
+    b.read_with(cx, |b, _| assert_eq!(crate::agent_panel::title_of(&b.agent.panel.chat.transcript), "older", "back as the open chat, which was empty"));
+    assert_eq!(stored(&b, cx), 1, "and stored again");
+    // The open chat goes the same way; an incognito one is never written back.
+    b.update(cx, |b, _| {
+        b.agent.panel.chat.private = true;
+        b.store().unwrap().remove_chat(0).unwrap();
+    });
+    pick_in(&b, cx, ChatMenu::Transcript, "Delete Chat");
+    b.read_with(cx, |b, _| assert!(b.agent.panel.chat.transcript.is_empty() && b.agent.panel.chats.is_empty()));
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
+    b.read_with(cx, |b, _| assert!(b.agent.panel.chat.private && !b.agent.panel.chat.transcript.is_empty()));
+    assert_eq!(stored(&b, cx), 0, "incognito: nothing reaches baa.db");
+}
+
+#[gpui::test]
+fn a_context_chips_menu_goes_to_its_tab_or_removes_it(cx: &mut TestAppContext) {
+    use crate::agent_panel::ChatMenu;
+    let (b, cx) = chat(cx);
+    let first = enabled_with(&b, cx, "https://a.example/");
+    let second = enabled_with(&b, cx, "https://b.example/");
+    b.update(cx, |b, cx| b.add_chat_context(first, cx));
+    b.read_with(cx, |b, _| assert_eq!(b.chat_context(), [second, first]));
+    pick_in(&b, cx, ChatMenu::Chip(first), "Go to Tab");
+    b.read_with(cx, |b, _| assert_eq!(b.active_tab(), Some(first)));
+    pick_in(&b, cx, ChatMenu::Chip(first), "Remove from Context");
+    b.read_with(cx, |b, _| assert!(!b.chat_context().contains(&first)));
+}
+
+#[gpui::test]
+fn an_empty_chat_offers_first_prompts(cx: &mut TestAppContext) {
+    let (_, cx) = chat(cx);
+    assert!(cx.debug_bounds("view-empty").is_some());
+    assert!(cx.debug_bounds("chat-suggestion-1").is_some(), "a prompt that needs no page");
+    assert!(cx.debug_bounds("chat-suggestion-0").is_none(), "none about a page without one");
+}
+
+#[gpui::test]
+fn with_claude_off_the_chat_offers_settings_and_no_field(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    b.update_in(cx, |b, window, cx| b.toggle_agent_panel(window, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agent-open-settings-0").is_some());
+    assert!(cx.debug_bounds("chat-field").is_none());
+}
+
+#[gpui::test]
+fn the_jump_to_latest_shows_while_scrolled_up_and_takes_the_reader_down(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, cx| {
+        b.agent.panel.chat = said("q");
+        for i in 0..40 {
+            b.agent.panel.chat.transcript.push(crate::agent_panel::Entry::Assistant(format!("line {i}")));
+        }
+        cx.notify();
+    });
+    frames(cx);
+    let at = cx.debug_bounds("chat-latest-0").expect("scrolled to the top, the jump shows").center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    frames(cx);
+    b.read_with(cx, |b, _| {
+        let s = &b.agent.panel.scroll;
+        assert!(-s.offset().y >= s.max_offset().y - gpui::px(1.), "at the end: {:?} of {:?}", s.offset(), s.max_offset());
+    });
+}
+
+#[gpui::test]
+fn a_click_on_thinking_shows_all_of_it(cx: &mut TestAppContext) {
+    let (b, cx) = chat(cx);
+    b.update(cx, |b, cx| {
+        b.agent.panel.chat = said("q");
+        b.agent.panel.chat.transcript.insert(1, crate::agent_panel::Entry::Thinking("step by step ".repeat(60)));
+        cx.notify();
+    });
+    frames(cx);
+    let head = cx.debug_bounds("chat-thought-1").expect("the thinking header").center();
+    cx.simulate_click(head, gpui::Modifiers::none());
+    frames(cx);
+    b.read_with(cx, |b, _| assert!(b.agent.panel.open_thoughts.contains(&1), "drawn whole, not clamped"));
+}

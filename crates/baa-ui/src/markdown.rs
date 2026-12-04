@@ -179,7 +179,39 @@ fn text(t: &Inline, theme: &Theme) -> StyledText {
     StyledText::new(t.text.clone()).with_highlights(marks.collect::<Vec<_>>()).with_font_family_overrides(mono.collect::<Vec<_>>())
 }
 
-pub(crate) fn render(blocks: &[Block], theme: &Theme) -> AnyElement {
+/// The text of `blocks` without their markup, a block to a line.
+pub(crate) fn plain(blocks: &[Block]) -> String {
+    let lines: Vec<String> = blocks
+        .iter()
+        .map(|b| match b {
+            Block::Para(t) | Block::Heading(_, t) => t.text.clone(),
+            Block::Item { depth, marker, text } => format!("{}{marker} {}", "  ".repeat(*depth), text.text),
+            Block::Quote(inner) => plain(inner),
+            Block::Code(code) => code.clone(),
+            Block::Rule => String::new(),
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// The code blocks of `blocks`, in the order `render` numbers them.
+pub(crate) fn codes(blocks: &[Block]) -> Vec<&str> {
+    blocks
+        .iter()
+        .flat_map(|b| match b {
+            Block::Code(code) => vec![code.as_str()],
+            Block::Quote(inner) => codes(inner),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// `code` dresses the n-th code block (counted as `codes` does), given its text and its box.
+pub(crate) fn render(blocks: &[Block], theme: &Theme, code: &mut dyn FnMut(usize, &str, gpui::Div) -> AnyElement) -> AnyElement {
+    render_in(blocks, theme, code, &mut 0)
+}
+
+fn render_in(blocks: &[Block], theme: &Theme, dress: &mut dyn FnMut(usize, &str, gpui::Div) -> AnyElement, n: &mut usize) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -205,17 +237,21 @@ pub(crate) fn render(blocks: &[Block], theme: &Theme) -> AnyElement {
                 .border_l_2()
                 .border_color(fade(theme.ink, 0.18))
                 .text_color(theme.ink_muted)
-                .child(render(inner, theme))
+                .child(render_in(inner, theme, dress, n))
                 .into_any_element(),
-            Block::Code(code) => div()
-                .px(px(10.))
-                .py(px(8.))
-                .rounded(r(8.))
-                .bg(fade(theme.ink, 0.06))
-                .font_family("Menlo")
-                .text_size(px(11.))
-                .child(SharedString::from(code.clone()))
-                .into_any_element(),
+            Block::Code(code) => {
+                let at = *n;
+                *n += 1;
+                let el = div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(r(8.))
+                    .bg(fade(theme.ink, 0.06))
+                    .font_family("Menlo")
+                    .text_size(px(11.))
+                    .child(SharedString::from(code.clone()));
+                dress(at, code, el)
+            }
             Block::Rule => div().my(px(2.)).h(px(1.)).bg(theme.divider).into_any_element(),
         }))
         .into_any_element()
@@ -239,6 +275,13 @@ mod tests {
         assert_eq!(b[4], Block::Item { depth: 0, marker: "2.".into(), text: Inline { text: "label".into(), marks: vec![(0..5, Mark::Link)] } });
         assert_eq!(b[5], Block::Code("let a = 1;".into()));
         assert_eq!(b[6], Block::Rule);
+    }
+
+    #[test]
+    fn plain_text_drops_the_markup_and_code_blocks_count_in_drawing_order() {
+        let b = parse("Run **this**:\n\n```\na\n```\n> ```\n> b\n> ```\n- [docs](https://x.example)");
+        assert_eq!(plain(&b), "Run this:\na\nb\n• docs");
+        assert_eq!(codes(&b), ["a", "b"]);
     }
 
     #[test]

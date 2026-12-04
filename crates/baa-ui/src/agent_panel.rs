@@ -16,13 +16,13 @@ use gpui::{div, prelude::*, px, AnyElement, App, Context, FocusHandle, Hsla, Scr
 use serde_json::{json, Value};
 
 use crate::{
-    browser::{cut_left, host_of, shadow, tab_title, Browser},
+    browser::{cut_left, drop_in, host_of, menus::MenuEntry, shadow, tab_title, Browser, MenuKind},
     icons::icon,
     input::{self, Key, TextField},
     library::{ink_mid, ink_soft, raised, Section},
     markdown,
     settings::Tab,
-    controls::{lean, Look},
+    controls::{lean, view_state, Look, State},
     theme::{ascii, fade, mix, r, Theme},
 };
 
@@ -53,7 +53,7 @@ pub(crate) struct Chat {
     /// Its row in `baa.db`; 0 until its first message.
     id: i64,
     /// An incognito tab was in its context or Space; never stored.
-    private: bool,
+    pub(crate) private: bool,
     pub(crate) transcript: Vec<Entry>,
     /// `claude`'s id for this chat, so a switch or a restart resumes it.
     session: Option<String>,
@@ -140,7 +140,7 @@ pub(crate) struct Panel {
     not_logged_in: bool,
     /// Bumped by every kill, so a reader task of an older child stops.
     generation: u64,
-    scroll: ScrollHandle,
+    pub(crate) scroll: ScrollHandle,
     /// The other chats, newest first: saved ones from earlier launches and this run's.
     pub(crate) chats: Vec<Chat>,
     pub(crate) switcher: bool,
@@ -150,6 +150,8 @@ pub(crate) struct Panel {
     /// Tabs added with "Add context"; the active tab counts unless `hide_active`.
     context: Vec<TabId>,
     hide_active: bool,
+    /// Thinking entries drawn whole rather than clamped.
+    pub(crate) open_thoughts: std::collections::HashSet<usize>,
 }
 
 /// Claude Code's way of saying "working on it": one playful verb per turn.
@@ -167,8 +169,19 @@ fn quip() -> &'static str {
 }
 
 /// "✻ Pondering…", the star twinkling and the words breathing, until the turn ends.
-fn thinking(quip: &'static str, theme: &Theme) -> impl IntoElement {
+fn thinking(quip: &'static str, reduce: bool, theme: &Theme) -> AnyElement {
     use gpui::{pulsating_between, Animation, AnimationExt};
+    if reduce {
+        return div()
+            .debug_selector(|| "chat-thinking".into())
+            .px(px(4.))
+            .flex()
+            .gap(px(7.))
+            .text_size(px(12.5))
+            .child(div().w(px(12.)).text_color(theme.accent).child("✻"))
+            .child(div().text_color(theme.ink_muted).child(format!("{quip}…")))
+            .into_any_element();
+    }
     let star = div().w(px(12.)).flex_none().text_color(theme.accent).with_animation(
         "chat-twinkle",
         Animation::new(std::time::Duration::from_millis(1200)).repeat(),
@@ -189,6 +202,53 @@ fn thinking(quip: &'static str, theme: &Theme) -> impl IntoElement {
             Animation::new(std::time::Duration::from_millis(1600)).repeat().with_easing(pulsating_between(0.45, 1.0)),
             |d, t| d.opacity(t),
         ))
+        .into_any_element()
+}
+
+/// First prompts for an empty chat; `true` for those about the page, offered only with one.
+const SUGGESTIONS: &[(&str, bool)] = &[("Summarize this page", true), ("What tabs do I have open?", false)];
+
+/// The transcript is scrolled to (near) its end, so new entries should keep it there.
+fn at_bottom(s: &ScrollHandle) -> bool {
+    -s.offset().y >= s.max_offset().y - px(24.)
+}
+
+/// The motion key of code block `n` of entry `i`.
+fn code_key(i: usize, n: usize) -> u64 {
+    ((i as u64) << 16) | n as u64
+}
+
+/// What a right-click in the chat is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ChatMenu {
+    /// A transcript entry, by index.
+    Entry(usize),
+    /// Code block `n` of answer `entry`.
+    Code(usize, usize),
+    /// A chat in the switcher: the open one, or `chats[i]`.
+    Chat(Option<usize>),
+    Chip(TabId),
+    /// The transcript around its entries.
+    Transcript,
+}
+
+/// The chat as Markdown, for Copy Chat: the user's and Claude's words and the tools it used.
+fn transcript_markdown(t: &[Entry]) -> String {
+    let parts: Vec<String> = t
+        .iter()
+        .filter_map(|e| match e {
+            Entry::User(t) => Some(format!("**You:** {t}")),
+            Entry::Assistant(t) => Some(t.clone()),
+            Entry::ToolUse { name, summary } => Some(format!("_{}_ {summary}", tool_label(name)).trim_end().to_string()),
+            Entry::Notice(t) => Some(format!("_{t}_")),
+            Entry::Thinking(_) | Entry::Done => None,
+        })
+        .collect();
+    parts.join("\n\n")
+}
+
+fn item<H: WebHost>(label: &str, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
+    MenuEntry::Item { label: label.into(), checked: false, enabled: true, run: Box::new(run) }
 }
 
 /// One stream-json line from the child as transcript entries; anything unknown is nothing.
@@ -572,6 +632,7 @@ impl<H: WebHost> Browser<H> {
                     return cx.notify();
                 }
                 let p = &mut self.agent.panel;
+                let follow = at_bottom(&p.scroll);
                 if let Some(id) = session_of(&line) {
                     p.chat.session = Some(id);
                 }
@@ -585,7 +646,10 @@ impl<H: WebHost> Browser<H> {
                         p.chat.transcript.push(e);
                     }
                 }
-                p.scroll.scroll_to_bottom();
+                // Read back up, the user stays there; the jump to latest takes them down.
+                if follow {
+                    p.scroll.scroll_to_bottom();
+                }
                 if !p.busy {
                     self.save_chat();
                 }
@@ -719,6 +783,124 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
+    fn remove_chat_context(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let active = self.active_tab();
+        let p = &mut self.agent.panel;
+        p.context.retain(|t| *t != id);
+        if Some(id) == active {
+            p.hide_active = true;
+        }
+        cx.notify();
+    }
+
+    /// Deletes the open chat (`None`) or `chats[i]`, from the switcher and `baa.db`, with Undo.
+    pub(crate) fn delete_chat(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        let chat = match i {
+            // switch_chat shelves the open chat first in the switcher, if it has a message.
+            None if self.agent.panel.picks().contains(&Pick::Current) => {
+                self.switch_chat(None, cx);
+                self.agent.panel.chats.remove(0)
+            }
+            None => return,
+            Some(i) if i < self.agent.panel.chats.len() => self.agent.panel.chats.remove(i),
+            Some(_) => return,
+        };
+        if let Some(Err(e)) = self.store().map(|s| s.remove_chat(chat.id)) {
+            log::error!("removing chat: {e}");
+        }
+        cx.notify();
+        self.show_toast_action("Chat deleted", "Undo", move |this, _, cx| this.undelete_chat(chat, cx), cx);
+    }
+
+    /// Undo for `delete_chat`: back as the open chat if that is still empty, else first in the
+    /// switcher. Stored again only as `persist_chat` would (never an incognito one).
+    fn undelete_chat(&mut self, chat: Chat, cx: &mut Context<Self>) {
+        if let Some(store) = self.store() {
+            persist_chat(store, &chat);
+        }
+        let p = &mut self.agent.panel;
+        if p.chat.transcript.is_empty() && !p.busy {
+            p.chat = chat;
+            p.scroll.scroll_to_bottom();
+        } else {
+            p.chats.insert(0, chat);
+        }
+        cx.notify();
+    }
+
+    /// The entries of a right-click in the chat ([`ChatMenu`]).
+    pub(crate) fn chat_menu(&self, m: ChatMenu) -> Vec<MenuEntry<H>> {
+        let p = &self.agent.panel;
+        let has_chat = p.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
+        let whole = |items: &mut Vec<MenuEntry<H>>| {
+            items.push(item("New Chat", |this, _, cx| this.new_chat(cx)));
+            if has_chat {
+                items.push(item("Copy Chat", |this, _, cx| {
+                    let text = transcript_markdown(&this.agent.panel.chat.transcript);
+                    this.copy_text(("chat-copy-all", 0), text, cx)
+                }));
+                items.push(item("Delete Chat", |this, _, cx| this.delete_chat(None, cx)));
+            }
+        };
+        let mut items = Vec::new();
+        match m {
+            ChatMenu::Entry(i) => {
+                let key = ("chat-copy", i as u64);
+                let Some(e) = p.chat.transcript.get(i) else { return items };
+                let text = match e {
+                    Entry::User(t) | Entry::Assistant(t) | Entry::Thinking(t) | Entry::Notice(t) => t.clone(),
+                    Entry::ToolUse { name, summary } => format!("{} {summary}", tool_label(name)).trim_end().to_string(),
+                    Entry::Done => return items,
+                };
+                if let Entry::Assistant(t) = e {
+                    let plain = markdown::plain(&markdown::parse(t));
+                    let md = text.clone();
+                    items.push(item("Copy", move |this, _, cx| this.copy_text(key, md.clone(), cx)));
+                    items.push(item("Copy as Plain Text", move |this, _, cx| this.copy_text(key, plain.clone(), cx)));
+                } else {
+                    let copy = text.clone();
+                    items.push(item("Copy", move |this, _, cx| this.copy_text(key, copy.clone(), cx)));
+                }
+                if let Entry::User(_) = e {
+                    items.push(item("Edit as New Message", move |this, window, cx| {
+                        let p = &mut this.agent.panel;
+                        p.field = TextField { text: text.clone(), ..Default::default() };
+                        if let Some(f) = p.focus.clone() {
+                            window.focus(&f, cx);
+                        }
+                        cx.notify();
+                    }));
+                }
+                items.push(MenuEntry::Separator);
+                whole(&mut items);
+            }
+            ChatMenu::Code(i, n) => {
+                let Some(Entry::Assistant(t)) = p.chat.transcript.get(i) else { return items };
+                let Some(code) = markdown::codes(&markdown::parse(t)).get(n).map(|c| c.to_string()) else { return items };
+                items.push(item("Copy Code", move |this, _, cx| this.copy_text(("chat-code", code_key(i, n)), code.clone(), cx)));
+            }
+            ChatMenu::Chat(i) => {
+                if let Some(i) = i {
+                    items.push(item("Open Chat", move |this, _, cx| this.switch_chat(Some(i), cx)));
+                }
+                let chat = i.map_or(Some(&p.chat), |i| p.chats.get(i));
+                if let Some(text) = chat.map(|c| transcript_markdown(&c.transcript)) {
+                    items.push(item("Copy Chat", move |this, _, cx| this.copy_text(("chat-copy-all", 0), text.clone(), cx)));
+                }
+                items.push(MenuEntry::Separator);
+                items.push(item("Delete Chat", move |this, _, cx| this.delete_chat(i, cx)));
+            }
+            ChatMenu::Chip(id) => {
+                if self.active_tab() != Some(id) {
+                    items.push(item("Go to Tab", move |this, window, cx| this.activate_tab(id, window, cx)));
+                }
+                items.push(item("Remove from Context", move |this, _, cx| this.remove_chat_context(id, cx)));
+            }
+            ChatMenu::Transcript => whole(&mut items),
+        }
+        items
+    }
+
     fn close_switcher(&mut self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.agent.panel.switcher) {
             cx.notify();
@@ -743,6 +925,7 @@ impl<H: WebHost> Browser<H> {
         p.context.clear();
         p.hide_active = false;
         p.not_logged_in = false;
+        p.open_thoughts.clear();
         p.scroll.scroll_to_bottom();
         cx.notify();
     }
@@ -754,22 +937,6 @@ impl<H: WebHost> Browser<H> {
         let (mid, soft) = (ink_mid(theme), ink_soft(theme));
         // The mock's milky whites on the gradient; ASCII Chrome's navy boxes.
         let milk = |a: f32| if ascii() { theme.glass_strong } else { Hsla { a, ..gpui::white() } };
-        let btn = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
-            let key = (id, 0);
-            let (h, p) = self.touch(key, true);
-            let el = div()
-                .id(key)
-                .h(px(24.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(r(6.))
-                .bg(mix(theme.glass_strong, theme.hover, h.max(p)))
-                .text_size(px(12.))
-                .text_color(theme.ink)
-                .child(label);
-            self.wire(el, key, true, cx)
-        };
         let shown = self.follow(("chat-switcher", 0), p.switcher, cx);
         let header = div()
             .flex_none()
@@ -794,7 +961,8 @@ impl<H: WebHost> Browser<H> {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_switcher(cx)))
                     .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).child(title_of(&p.chat.transcript)))
                     .child(icon("chevron-down", 14., theme.ink_muted).with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI * shown))));
-                self.wire(title, key, true, cx)
+                let title = self.wire(title, key, true, cx);
+                if p.picks().contains(&Pick::Current) { self.with_menu(title, key, MenuKind::Chat(ChatMenu::Chat(None)), cx) } else { title }
             })
             .child(
                 div()
@@ -824,6 +992,11 @@ impl<H: WebHost> Browser<H> {
                     this.agent.panel.pick = n;
                     this.take_pick(cx);
                 }));
+                let row = match pick {
+                    Pick::Current => self.with_menu(row, key, MenuKind::Chat(ChatMenu::Chat(None)), cx),
+                    Pick::Chat(i) => self.with_menu(row, key, MenuKind::Chat(ChatMenu::Chat(Some(i))), cx),
+                    Pick::New => row,
+                };
                 let Some(c) = chat else {
                     return row
                         .child(icon("plus", 15., theme.ink))
@@ -884,24 +1057,24 @@ impl<H: WebHost> Browser<H> {
                 .child(div().flex_none().font_weight(gpui::FontWeight::MEDIUM).text_color(mid).child(label))
                 .when(!detail.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(soft).child(detail)))
         };
-        let transcript = div()
-            .id("agent-transcript")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&p.scroll)
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::close_switcher))
-            .pt(px(16.))
-            .pb(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .text_size(px(12.5))
-            .line_height(gpui::relative(1.5))
-            .children(p.chat.transcript.iter().enumerate().filter_map(|(i, e)| {
-                let row = div().id(("agent-entry", i)).flex_none();
-                Some(match e {
-                    Entry::User(t) => row.flex().justify_end().child(
+        let reduce = cx.reduce_motion();
+        let ready = self.chat_field_shown();
+        // Shown only under the pointer, or while it shows its check.
+        let reveal = |el: gpui::Stateful<gpui::Div>, key: crate::motion::Key, group: &SharedString| {
+            let copied = self.copied.is_some_and(|(k, _)| k == key);
+            el.when(!copied, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
+        };
+        let entries: Vec<AnyElement> = p
+            .chat
+            .transcript
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let group = SharedString::from(format!("chat-entry-{i}"));
+                let copy_key = ("chat-copy", i as u64);
+                let row = div().id(("agent-entry", i)).flex_none().group(group.clone());
+                let row = match e {
+                    Entry::User(t) => row.flex().justify_end().items_center().gap(px(4.)).child(reveal(self.copy_button(copy_key, t.clone(), theme, cx), copy_key, &group)).child(
                         div()
                             .debug_selector(|| "chat-user".into())
                             .max_w(gpui::relative(0.8))
@@ -915,15 +1088,44 @@ impl<H: WebHost> Browser<H> {
                             .text_color(theme.ink)
                             .child(SharedString::from(t.clone())),
                     ),
-                    Entry::Assistant(t) => row.debug_selector(|| "chat-reply".into()).px(px(4.)).text_color(theme.ink).child(markdown::render(&markdown::parse(t), theme)),
+                    Entry::Assistant(t) => {
+                        let mut dress = |n: usize, code: &str, el: gpui::Div| {
+                            let key = ("chat-code", code_key(i, n));
+                            let cg = SharedString::from(format!("chat-code-{i}-{n}"));
+                            let copy = reveal(self.copy_button(key, code.to_string(), theme, cx), key, &cg).absolute().top(px(3.)).right(px(3.));
+                            let el = el.id(key).relative().group(cg).pr(px(28.)).child(copy);
+                            self.with_menu(el, key, MenuKind::Chat(ChatMenu::Code(i, n)), cx).into_any_element()
+                        };
+                        let body = markdown::render(&markdown::parse(t), theme, &mut dress);
+                        row.debug_selector(|| "chat-reply".into())
+                            .px(px(4.))
+                            .flex()
+                            .flex_col()
+                            .text_color(theme.ink)
+                            .child(body)
+                            .child(div().mt(px(2.)).mb(px(-8.)).flex().child(reveal(self.copy_button(copy_key, t.clone(), theme, cx), copy_key, &group)))
+                    }
                     // Claude.ai and ChatGPT show reasoning as a quiet, indented aside, not as the answer.
-                    Entry::Thinking(t) => row
-                        .px(px(4.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(step("sparkles", "Thinking".into(), String::new()))
-                        .child(
+                    Entry::Thinking(t) => {
+                        let open = p.open_thoughts.contains(&i);
+                        let key = ("chat-thought", i as u64);
+                        let (h, _) = self.touch(key, true);
+                        let head = div()
+                            .id(key)
+                            .debug_selector(move || format!("chat-thought-{i}"))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(step("sparkles", "Thinking".into(), String::new()))
+                            .child(icon(if open { "chevron-up" } else { "chevron-down" }, 12., mix(soft, theme.ink, h)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let o = &mut this.agent.panel.open_thoughts;
+                                if !o.remove(&i) {
+                                    o.insert(i);
+                                }
+                                cx.notify();
+                            }));
+                        row.px(px(4.)).flex().flex_col().gap(px(4.)).child(self.wire(head, key, true, cx)).child(
                             div()
                                 .ml(px(5.))
                                 .pl(px(12.))
@@ -931,18 +1133,107 @@ impl<H: WebHost> Browser<H> {
                                 .border_color(fade(theme.ink, 0.15))
                                 .text_size(px(11.5))
                                 .text_color(soft)
-                                // ponytail: clamped preview, no expand toggle; add one if long reasoning must be readable here.
-                                .line_clamp(4)
+                                .when(!open, |d| d.line_clamp(4))
                                 .child(SharedString::from(t.clone())),
-                        ),
-                    Entry::ToolUse { name, summary } => row.px(px(4.)).child(step("terminal", tool_label(name), summary.clone())),
-                    Entry::Notice(t) => row.px(px(4.)).text_color(theme.accent).child(SharedString::from(t.clone())),
+                        )
+                    }
+                    Entry::ToolUse { name, summary } => {
+                        let row = row.px(px(4.)).child(step("terminal", tool_label(name), summary.clone()));
+                        if summary.is_empty() { row } else { self.tip(row, summary.clone(), None) }
+                    }
+                    Entry::Notice(t) => row
+                        .px(px(4.))
+                        .flex()
+                        .gap(px(7.))
+                        .text_color(theme.ink)
+                        .child(div().flex_none().pt(px(2.)).child(icon("triangle-alert", 13., crate::theme::surface::warn().into())))
+                        .child(div().min_w_0().child(SharedString::from(t.clone()))),
                     Entry::Done => return None,
-                })
-            }))
-            .when(p.busy, |d| d.child(thinking(p.quip, theme)));
+                };
+                let row = self.with_menu(row, ("chat-entry", i as u64), MenuKind::Chat(ChatMenu::Entry(i)), cx);
+                Some(if reduce { row.into_any_element() } else { drop_in(row, gpui::ElementId::NamedInteger(format!("chat-in-{}", p.chat.id).into(), i as u64)).into_any_element() })
+            })
+            .collect();
+        let empty = entries.is_empty() && !p.busy;
+        let body: AnyElement = if !self.settings.claude.enabled {
+            let open = self.pressable(("agent-open-settings", 0), Look::Quiet, true, theme, cx).child("Open Settings");
+            view_state(State::Empty("sparkles"), "Claude is off", Some(open.on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(Tab::Claude), None, cx))).into_any_element()), theme)
+                .size_full()
+                .into_any_element()
+        } else if p.not_found {
+            let install = div()
+                .max_w_full()
+                .pl(px(10.))
+                .pr(px(2.))
+                .py(px(2.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(r(7.))
+                .bg(fade(theme.ink, 0.06))
+                .child(div().min_w_0().truncate().text_size(px(11.)).font_family("Menlo").text_color(theme.ink).child(INSTALL))
+                .child(self.copy_button(("chat-install", 0), INSTALL.into(), theme, cx));
+            let choose = self.pressable(("agent-open-settings", 0), Look::Quiet, true, theme, cx).child("Choose Path in Settings");
+            let action = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.))
+                .child(install)
+                .child(choose.on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(Tab::Claude), None, cx))));
+            view_state(State::Error, "Install Claude Code in Terminal, then send again", Some(action.into_any_element()), theme).size_full().into_any_element()
+        } else if empty {
+            let has_page = !self.chat_context().is_empty();
+            let suggestions = div().flex().flex_col().items_center().gap(px(6.)).children(
+                SUGGESTIONS.iter().enumerate().filter(|(_, s)| has_page || !s.1).map(|(n, (text, _))| {
+                    self.pressable(("chat-suggestion", n as u64), Look::Chip(false), true, theme, cx).child(*text).on_click(cx.listener(move |this, _, _, cx| {
+                        this.agent.panel.field = TextField { text: (*text).into(), ..Default::default() };
+                        this.send_agent_message(cx);
+                    }))
+                }),
+            );
+            view_state(State::Empty("sparkles"), "Ask about this page, your tabs or anything else", Some(suggestions.into_any_element()), theme)
+                .size_full()
+                .into_any_element()
+        } else {
+            div().flex().flex_col().gap(px(14.)).children(entries).when(p.busy, |d| d.child(thinking(p.quip, reduce, theme))).into_any_element()
+        };
+        let behind = !at_bottom(&p.scroll);
+        let latest = self.follow(("chat-latest", 0), behind && !empty, cx);
+        let transcript = div()
+            .id("agent-transcript")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&p.scroll)
+            // The jump to latest comes and goes with the scroll position.
+            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::close_switcher))
+            .pt(px(16.))
+            .pb(px(12.))
+            .text_size(px(12.5))
+            .line_height(gpui::relative(1.5))
+            .child(body);
+        let transcript = if ready && !empty { self.with_menu(transcript, ("agent-transcript", 0), MenuKind::Chat(ChatMenu::Transcript), cx) } else { transcript };
+        let jump = (latest > 0.01).then(|| {
+            let key = ("chat-latest", 0);
+            let (h, pr) = self.touch(key, true);
+            let el = raised(div().id(key).debug_selector(|| "chat-latest-0".into()), theme)
+                .size(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(r(14.))
+                .bg(lean(theme.glass_strong, theme.ink_muted, h, pr))
+                .opacity(latest)
+                .child(icon("arrow-down", 14., theme.ink));
+            let el = self.tip(self.wire(el, key, true, cx), "Jump to latest", None).on_click(cx.listener(|this, _, _, cx| {
+                this.agent.panel.scroll.scroll_to_bottom();
+                cx.notify();
+            }));
+            div().absolute().bottom(px(8. + 6. * (1. - latest))).left_0().right_0().flex().justify_center().child(el)
+        });
+        let transcript = div().relative().flex_1().min_h_0().child(transcript).children(jump);
 
-        let note = |text: &'static str| div().text_size(px(12.5)).text_color(theme.ink).child(text);
         let foot = div()
             .flex_none()
             .pt(px(9.))
@@ -952,31 +1243,39 @@ impl<H: WebHost> Browser<H> {
             .flex_col()
             .gap(px(9.))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::close_switcher));
-        let foot = if !self.settings.claude.enabled {
-            foot.child(note("Claude is off")).child(btn("agent-open-settings", "Open Settings", cx).on_click(cx.listener(|this, _, _, cx| {
-                this.open_settings_at(Some(Tab::Claude), None, cx)
-            })))
-        } else if p.not_found {
-            foot.child(note("Install Claude Code"))
-                .child(div().text_size(px(11.5)).font_family("Menlo").text_color(theme.ink_muted).child(INSTALL))
-                .child(note("or choose its path in Settings → Claude"))
-                .child(btn("agent-open-settings", "Choose path in Settings", cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.open_settings_at(Some(Tab::Claude), None, cx)
-                })))
-        } else {
+        let foot = ready.then(|| {
             let active = self.active_tab();
-            let chips = self.chat_context().into_iter().filter_map(|id| {
-                let tab = self.session.tab(id)?;
-                let fav = tab
-                    .favicon
-                    .as_ref()
-                    .and_then(|f| self.favicons.get(f).cloned())
-                    .map(|image| gpui::img(image).size(px(11.)).rounded(r(3.)).into_any_element())
-                    .unwrap_or_else(|| icon("globe", 11., theme.ink_muted).into_any_element());
-                let host = host_of(&tab.url);
-                Some(
-                    div()
-                        .id(("chat-context", id.0))
+            let chips = self
+                .chat_context()
+                .into_iter()
+                .filter_map(|id| {
+                    let tab = self.session.tab(id)?;
+                    let fav = tab
+                        .favicon
+                        .as_ref()
+                        .and_then(|f| self.favicons.get(f).cloned())
+                        .map(|image| gpui::img(image).size(px(11.)).rounded(r(3.)).into_any_element())
+                        .unwrap_or_else(|| icon("globe", 11., theme.ink_muted).into_any_element());
+                    let host = host_of(&tab.url);
+                    let key = ("chat-context", id.0);
+                    let (h, pr) = self.touch(key, true);
+                    let x_key = ("chat-context-x", id.0);
+                    let (xh, _) = self.touch(x_key, true);
+                    let x = div()
+                        .id(x_key)
+                        .debug_selector(move || format!("chat-context-x-{}", id.0))
+                        .flex_none()
+                        .rounded(r(4.))
+                        .bg(fade(theme.hover, xh))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_chat_context(id, cx);
+                        }))
+                        .child(icon("x", 10., mix(soft, theme.ink, xh)));
+                    let x = self.tip(self.wire(x, x_key, true, cx), "Remove", None);
+                    let chip = div()
+                        .id(key)
+                        .debug_selector(move || format!("chat-context-{}", id.0))
                         .flex_none()
                         .max_w(px(170.))
                         .h(px(21.))
@@ -985,40 +1284,26 @@ impl<H: WebHost> Browser<H> {
                         .items_center()
                         .gap(px(6.))
                         .rounded(r(7.))
-                        .bg(milk(0.54))
+                        .bg(lean(milk(0.54), theme.ink_muted, h, pr))
                         .child(fav)
                         .child(cut_left(div().min_w_0().text_size(px(11.)).font_weight(gpui::FontWeight::MEDIUM).text_color(mid)).child(
                             if host.is_empty() { SharedString::from(tab_title(tab).to_string()) } else { host.into() },
                         ))
-                        .child({
-                            let key = ("chat-context-x", id.0);
-                            let (h, _) = self.touch(key, true);
-                            self.wire(
-                            div()
-                                .id(key)
-                                .flex_none()
-                                .rounded(r(4.))
-                                .bg(fade(theme.hover, h))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let p = &mut this.agent.panel;
-                                    p.context.retain(|t| *t != id);
-                                    if Some(id) == active {
-                                        p.hide_active = true;
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(icon("x", 10., soft)),
-                            key,
-                            true,
-                            cx,
-                            )
-                        }),
-                )
-            }).collect::<Vec<_>>();
+                        .child(x)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if Some(id) != active {
+                                this.activate_tab(id, window, cx);
+                            }
+                        }));
+                    let chip = self.tip(self.wire(chip, key, true, cx), tab_title(tab).to_string(), None);
+                    Some(self.with_menu(chip, key, MenuKind::Chat(ChatMenu::Chip(id)), cx))
+                })
+                .collect::<Vec<_>>();
             let add_key = ("chat-add-context", 0);
-            let (add_h, _) = self.touch(add_key, true);
+            let (add_h, add_p) = self.touch(add_key, true);
             let add = div()
                 .id(add_key)
+                .debug_selector(|| "chat-add-context-0".into())
                 .flex_none()
                 .h(px(21.))
                 .px(px(8.))
@@ -1026,66 +1311,80 @@ impl<H: WebHost> Browser<H> {
                 .items_center()
                 .gap(px(4.))
                 .rounded(r(7.))
-                .bg(mix(theme.glass, theme.hover, add_h))
+                .bg(lean(theme.glass, theme.ink_muted, add_h, add_p))
                 .text_size(px(11.))
-                .text_color(theme.ink_muted)
-                .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
-                    this.open_menu(crate::browser::MenuKind::ChatContext, e.position(), window, cx)
+                .text_color(mix(theme.ink_muted, theme.ink, add_h))
+                .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| {
+                    this.open_menu_for(add_key, MenuKind::ChatContext, e.position(), window, cx)
                 }))
                 .child(icon("plus", 10., theme.ink_muted))
                 .child("Add context");
             let add = self.wire(add, add_key, true, cx);
-            let ready = !p.field.text.trim().is_empty() && !p.busy;
-            foot.when(p.not_logged_in, |d| d.child(note("Run `claude` once in Terminal to log in")))
-                .child(div().flex().flex_wrap().gap(px(6.)).children(chips).child(add))
-                .child(
-                    div()
-                        .min_h(px(38.))
-                        .py(px(9.))
-                        .px(px(11.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .rounded(r(11.))
-                        .border_1()
-                        .border_color(if ascii() { theme.accent } else { Hsla { a: 0.77, ..gpui::white() } })
-                        .bg(milk(0.68))
-                        .text_size(px(12.5))
-                        .child(
-                            div()
-                                .id("chat-field")
-                                .debug_selector(|| "chat-field".into())
-                                .track_focus(&focus)
-                                .on_key_down(cx.listener(Self::on_panel_key))
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(px(FIELD_MAX_H))
-                                .flex()
-                                .overflow_y_scroll()
-                                .track_scroll(&p.field_scroll)
-                                .child(p.field.render_wrapped(p.field_focused(window), "Ask baa…", theme.ink, soft, Hsla { a: 0.25, ..theme.accent })),
-                        )
-                        .child(if p.busy {
-                            let stop_key = ("agent-stop", 0_u64);
-                            let (h, pr) = self.touch(stop_key, true);
-                            let el = div()
-                                .id(stop_key)
-                                .flex_none()
-                                .size(px(22.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(r(6.))
-                                .bg(mix(theme.ink, theme.ink_muted, 0.3 * h + 0.2 * pr))
-                                .on_click(cx.listener(|this, _, _, cx| this.stop_agent(cx)))
-                                .child(icon("square", 10., theme.glass_strong));
-                            self.tip(self.wire(el, stop_key, true, cx), "Stop", None)
-                        } else {
-                            self.tip(self.pressable(("agent-send", 0), Look::Icon("arrow-up"), ready, theme, cx), "Send", None)
-                                .on_click(cx.listener(|this, _, _, cx| this.send_agent_message(cx)))
-                        }),
-                )
-        };
+            let sendable = !p.field.text.trim().is_empty() && !p.busy;
+            let login = p.not_logged_in.then(|| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .text_size(px(12.))
+                    .text_color(theme.ink)
+                    .child(icon("triangle-alert", 13., crate::theme::surface::warn().into()))
+                    .child(div().flex_1().min_w_0().child("Run claude once in Terminal to log in, then send again"))
+                    .child(self.copy_button(("chat-login", 0), "claude".into(), theme, cx))
+            });
+            let send = if p.busy {
+                let stop_key = ("agent-stop", 0_u64);
+                let (h, pr) = self.touch(stop_key, true);
+                // Send's size, so the swap does not move the field.
+                let el = div()
+                    .id(stop_key)
+                    .debug_selector(|| "agent-stop-0".into())
+                    .flex_none()
+                    .size(px(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(r(6.))
+                    .bg(mix(theme.ink, theme.ink_muted, 0.3 * h + 0.2 * pr))
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_agent(cx)))
+                    .child(icon("square", 10., theme.glass_strong));
+                self.tip(self.wire(el, stop_key, true, cx), "Stop", None)
+            } else {
+                self.tip(self.pressable(("agent-send", 0), Look::Icon("arrow-up"), sendable, theme, cx), "Send", None)
+                    .on_click(cx.listener(|this, _, _, cx| this.send_agent_message(cx)))
+            };
+            foot.children(login).child(div().flex().flex_wrap().gap(px(6.)).children(chips).child(add)).child(
+                div()
+                    .min_h(px(38.))
+                    .py(px(7.))
+                    .px(px(11.))
+                    .flex()
+                    // A grown field keeps send at its last line.
+                    .items_end()
+                    .gap(px(8.))
+                    .rounded(r(11.))
+                    .border_1()
+                    .border_color(if ascii() { theme.accent } else { Hsla { a: 0.77, ..gpui::white() } })
+                    .bg(milk(0.68))
+                    .text_size(px(12.5))
+                    .child(
+                        div()
+                            .id("chat-field")
+                            .debug_selector(|| "chat-field".into())
+                            .track_focus(&focus)
+                            .on_key_down(cx.listener(Self::on_panel_key))
+                            .flex_1()
+                            .min_w_0()
+                            .min_h(px(24.))
+                            .max_h(px(FIELD_MAX_H))
+                            .flex()
+                            .overflow_y_scroll()
+                            .track_scroll(&p.field_scroll)
+                            .child(p.field.render_wrapped(p.field_focused(window), "Ask baa…", theme.ink, soft, Hsla { a: 0.25, ..theme.accent })),
+                    )
+                    .child(send),
+            )
+        });
 
         let panel = div()
             .id("agent-panel")
@@ -1107,7 +1406,7 @@ impl<H: WebHost> Browser<H> {
             }))
             .child(header)
             .child(transcript)
-            .child(foot)
+            .children(foot)
             .children(switcher);
         Some(input::wire(panel, &focus, true, window, cx, |b| Some(&mut b.agent.panel.field), Self::on_panel_key).into_any_element())
     }
@@ -1248,6 +1547,18 @@ mod tests {
         assert_eq!(meta(now, now - 2 * 3600, "dailyread.news"), "2h ago · dailyread.news");
         assert_eq!(meta(now, now - 86_400, ""), "Yesterday");
         assert_eq!(meta(now, 0, "a.com"), "a.com");
+    }
+
+    #[test]
+    fn copy_chat_keeps_the_words_and_tools_but_not_the_reasoning() {
+        let t = [
+            Entry::User("hi".into()),
+            Entry::Thinking("hmm".into()),
+            Entry::ToolUse { name: "read_page".into(), summary: "tab=3".into() },
+            Entry::Assistant("**yo**".into()),
+            Entry::Done,
+        ];
+        assert_eq!(transcript_markdown(&t), "**You:** hi\n\n_Read page_ tab=3\n\n**yo**");
     }
 
     #[test]

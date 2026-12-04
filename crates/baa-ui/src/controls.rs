@@ -52,7 +52,7 @@ pub(crate) enum State {
     Empty(&'static str),
     /// On its way; the spinner holds still under reduce motion.
     Loading,
-    /// It could not be had; give it a Retry action.
+    /// It could not be had; give it the action that fixes it (Retry, Settings).
     Error,
 }
 
@@ -237,6 +237,36 @@ impl<H: WebHost> Browser<H> {
             cx.stop_propagation();
             this.open_menu_for(row, kind.clone(), e.position(), window, cx);
         }))
+    }
+
+    /// An icon button that copies `text` and shows a check for a moment, as the header's copy
+    /// URL does.
+    pub(crate) fn copy_button(&self, key: Key, text: String, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let done = self.copied.is_some_and(|(k, _)| k == key);
+        let el = self.pressable(key, Look::Icon(if done { "check" } else { "copy" }), true, theme, cx);
+        self.tip(el, if done { "Copied" } else { "Copy" }, None).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.copy_text(key, text.clone(), cx);
+        }))
+    }
+
+    /// Puts `text` on the clipboard; `key`'s copy button shows its check for a moment.
+    pub(crate) fn copy_text(&mut self, key: Key, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        let n = self.copied.map_or(0, |(_, n)| n) + 1;
+        self.copied = Some((key, n));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(crate::browser::COPIED_FOR).await;
+            let _ = this.update(cx, |this, cx| {
+                // A later copy restarts the moment instead.
+                if this.copied.is_some_and(|(_, m)| m == n) {
+                    this.copied = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn open_menu_for(&mut self, key: Key, kind: MenuKind, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
