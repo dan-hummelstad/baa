@@ -361,3 +361,31 @@ fn the_corpus_under_mutation_never_panics_the_code_path() {
         }
     }
 }
+
+fn two_in_the_inbox() -> (Mail, View) {
+    let mail = with_account(space(1));
+    deliver(&mail, "1", &[header("a@x", "One", "Sun, 1 Nov 2026 10:00:00 +0000", ""), b"Hi\r\n".to_vec()].concat());
+    deliver(&mail, "2", &[header("b@x", "Two", "Sun, 1 Nov 2026 11:00:00 +0000", ""), b"Hi\r\n".to_vec()].concat());
+    (mail, View { space: space(1), folder: None, account: None, filter: Filter::All, search: String::new() })
+}
+
+#[test]
+fn a_held_conversation_leaves_every_list_until_released_and_only_the_first_release_counts() {
+    let (mail, view) = two_in_the_inbox();
+    let rows = mail.rows(&view, 0..2);
+    mail.hold(&[rows[0].thread]);
+    assert_eq!((mail.count(&view), mail.unread(&view)), (1, 1));
+    assert_eq!((mail.position(&view, rows[0].thread), mail.position(&view, rows[1].thread)), (None, Some(0)));
+    assert_eq!(mail.rows(&view, 0..2), vec![rows[1].clone()]);
+    assert!(mail.release(&[rows[0].thread]), "an Undo puts it back");
+    assert!(!mail.release(&[rows[0].thread]), "the action it cancelled finds it gone");
+    assert_eq!(mail.rows(&view, 0..2), rows);
+}
+
+#[test]
+fn read_all_reads_every_unread_conversation_of_the_view() {
+    let (mail, view) = two_in_the_inbox();
+    assert_eq!(mail.unread(&view), 2);
+    mail.read_all(&view);
+    assert_eq!(mail.unread(&view), 0);
+}

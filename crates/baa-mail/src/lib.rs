@@ -18,7 +18,7 @@ pub mod testing;
 mod thread;
 
 use std::{
-    collections::{hash_map::Entry, HashMap},
+    collections::{hash_map::Entry, HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, Mutex, OnceLock},
@@ -398,6 +398,8 @@ pub struct Mail {
     /// [`Mail::check_folder`].
     checked: Mutex<HashMap<AccountId, Instant>>,
     folders_checked: Mutex<HashMap<FolderId, Instant>>,
+    /// Conversations taken out of every list while an action on them can still be undone.
+    held: Mutex<HashSet<ThreadId>>,
 }
 
 impl Mail {
@@ -434,6 +436,7 @@ impl Mail {
             threads: Mutex::default(),
             checked: Mutex::default(),
             folders_checked: Mutex::default(),
+            held: Mutex::default(),
         };
         if dir.is_none_or(|dir| dir.join("mail.db").exists()) {
             let store = mail.store()?;
@@ -558,17 +561,61 @@ impl Mail {
         self.read(|s| s.folders(space))
     }
 
-    /// One row a conversation, newest first.
+    /// One row a conversation, newest first, without the held ones.
     pub fn rows(&self, view: &View, range: Range<usize>) -> Vec<Row> {
-        self.read(|s| s.rows(view, range))
+        self.listed(view).iter().skip(range.start).take(range.len()).cloned().collect()
     }
 
     pub fn count(&self, view: &View) -> usize {
-        self.read(|s| s.count(view))
+        self.listed(view).len()
     }
 
     pub fn unread(&self, view: &View) -> usize {
-        self.read(|s| s.unread(view))
+        self.listed(view).iter().filter(|r| r.unread).count()
+    }
+
+    /// Where the conversation is in the view's list.
+    pub fn position(&self, view: &View, thread: ThreadId) -> Option<usize> {
+        self.listed(view).iter().position(|r| r.thread == thread)
+    }
+
+    fn listed(&self, view: &View) -> Arc<Vec<Row>> {
+        let rows = self.read(|s| s.listed(view));
+        let held = self.held.lock().unwrap();
+        if held.is_empty() {
+            return rows;
+        }
+        Arc::new(rows.iter().filter(|r| !held.contains(&r.thread)).cloned().collect())
+    }
+
+    /// Takes the conversations out of every list until [`Mail::release`], so an action on
+    /// them can wait for its Undo. The folders' unread counts still count them.
+    pub fn hold(&self, threads: &[ThreadId]) {
+        self.held.lock().unwrap().extend(threads);
+    }
+
+    /// Puts held conversations back; true if any was still held, so of an Undo and the
+    /// action it would cancel, the first to release wins.
+    pub fn release(&self, threads: &[ThreadId]) -> bool {
+        let mut held = self.held.lock().unwrap();
+        let before = held.len();
+        threads.iter().for_each(|t| {
+            held.remove(t);
+        });
+        held.len() < before
+    }
+
+    /// Every unread message of the view's conversations is read.
+    pub fn read_all(&self, view: &View) {
+        let unread: Vec<MessageId> = self
+            .listed(view)
+            .iter()
+            .filter(|r| r.unread)
+            .flat_map(|r| self.conversation(r.thread))
+            .filter(|m| m.unread)
+            .map(|m| m.id)
+            .collect();
+        self.act(&unread, Action::Read(true));
     }
 
     /// Oldest first.

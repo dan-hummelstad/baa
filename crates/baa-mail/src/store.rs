@@ -631,22 +631,19 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One row a conversation, newest first.
+    #[cfg(test)]
     pub(crate) fn rows(&self, view: &View, range: std::ops::Range<usize>) -> Result<Vec<Row>> {
         Ok(self.listed(view)?.iter().skip(range.start).take(range.len()).cloned().collect())
     }
 
+    #[cfg(test)]
     pub(crate) fn count(&self, view: &View) -> Result<usize> {
         Ok(self.listed(view)?.len())
     }
 
-    pub(crate) fn unread(&self, view: &View) -> Result<usize> {
-        Ok(self.listed(view)?.iter().filter(|r| r.unread).count())
-    }
-
     // ponytail: the whole list is read on each change; a 100k-thread folder syncing costs one
     // read per sync batch. Page it (LIMIT around the visible range) if that shows.
-    fn listed(&self, view: &View) -> Result<Arc<Vec<Row>>> {
+    pub(crate) fn listed(&self, view: &View) -> Result<Arc<Vec<Row>>> {
         self.listed_in(&mut *self.cache()?, view)
     }
 
