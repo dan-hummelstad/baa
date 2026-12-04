@@ -189,6 +189,23 @@ impl Theme {
 }
 
 impl Theme {
+    /// This Space's accent on the surfaces' card (mail, popovers), so one control draws on glass
+    /// or on paper. The card has one fill tone: resting, selected and hovered are all `key`,
+    /// hover only part of the way, so a hovered row never reads as the selected one.
+    pub fn paper(&self) -> Self {
+        let c = |c: Rgba| Hsla::from(c);
+        Self {
+            ink: c(surface::ink()),
+            ink_muted: c(surface::muted()),
+            ink_faint: fade(c(surface::muted()), 0.6),
+            glass: c(surface::key()),
+            glass_strong: c(surface::key()),
+            hover: fade(c(surface::key()), 0.6),
+            divider: c(surface::line()),
+            ..*self
+        }
+    }
+
     /// The Space's hue survives as the accent and a tint at the top of the navy.
     fn ascii(space: Rgba) -> Self {
         let [_, c, h] = to_oklch(space);
@@ -356,6 +373,15 @@ mod tests {
         let m = mix(gpui::transparent_black(), white, 0.5).to_rgb();
         assert!((m.r - 1.0).abs() < 1e-3, "transparent end takes the other's colour");
         assert_eq!(fade(white, 0.5).a, 0.5);
+    }
+
+    #[test]
+    fn paper_keeps_the_space_accent_and_takes_the_card_inks() {
+        let glass = Theme::from_gradient(rgb(0xDCCFFB), rgb(0xA592EC));
+        let paper = glass.paper();
+        assert_eq!(paper.accent, glass.accent);
+        assert_eq!(paper.ink, Hsla::from(surface::ink()));
+        assert!(paper.hover.a < paper.glass_strong.a, "a hovered row is lighter than the selected one");
     }
     use gpui::rgb;
 

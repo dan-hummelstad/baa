@@ -14,6 +14,7 @@ use gpui::{div, img, prelude::*, px, relative, AnyElement, Context, Hsla, KeyDow
 
 use crate::{
     browser::{feel, host_of, shadow, tab_title, Browser, MenuKind, SIDEBAR_WIDTH},
+    controls::{view_state, Look, State},
     icons::icon,
     input::{Key, TextField},
     motion::Feel,
@@ -55,17 +56,6 @@ pub(crate) fn fold_search(theme: &Theme) -> gpui::Div {
         .border_color(if ascii() { crate::theme::ascii::rule().into() } else { theme.divider })
         .when(!ascii(), |d| d.bg(theme.glass))
         .child(icon("search", 14., ink_soft(theme)))
-}
-
-pub(crate) fn fold_action(id: &'static str, label: &'static str, theme: &Theme) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .text_size(px(11.5))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(theme.accent)
-        .cursor_pointer()
-        .child(label)
 }
 
 /// The sidebar while the Fold is open.
@@ -394,8 +384,9 @@ impl<H: WebHost> Browser<H> {
 
     fn render_fold_identity(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let soft = ink_soft(theme);
+        let close = self.icon_button("library-back", "x", true, 0., 0., theme, cx);
         let close = self
-            .icon_button("library-back", "x", true, 0., 0., theme, cx)
+            .tip(close, "Close the Fold", Some(Box::new(crate::actions::ToggleLibrary)))
             .on_click(cx.listener(|this, _, window, cx| this.close_library(window, cx)));
         div()
             .flex_none()
@@ -475,7 +466,8 @@ impl<H: WebHost> Browser<H> {
             segs.push(feel(el, key, cx).into_any_element());
         }
         let section = library.section;
-        let settings = self.icon_button("library-settings", "sliders-horizontal", true, 0., 0., theme, cx).on_click(cx.listener(move |this, _, _, cx| {
+        let settings = self.icon_button("library-settings", "sliders-horizontal", true, 0., 0., theme, cx);
+        let settings = self.tip(settings, "Settings", None).on_click(cx.listener(move |this, _, _, cx| {
             use crate::settings::Tab;
             let (tab, row) = match section {
                 Section::Mail => (Tab::Mail, None),
@@ -557,7 +549,8 @@ impl<H: WebHost> Browser<H> {
         let (summary, action) = if downloads {
             let n = self.saved_downloads.len();
             let clear = (n > 0).then(|| {
-                fold_action("library-clear", "Clear list", theme)
+                self.pressable(("library-clear", 0), Look::Text, true, theme, cx)
+                    .child("Clear list")
                     .on_click(cx.listener(|this, _, _, cx| this.clear_downloads(cx)))
                     .into_any_element()
             });
@@ -584,15 +577,11 @@ impl<H: WebHost> Browser<H> {
                     .children(banner)
                     .children(list)
                     .when(empty, |d| {
-                        d.child(
-                            div()
-                                .pt(px(24.))
-                                .flex()
-                                .justify_center()
-                                .text_size(px(13.))
-                                .text_color(theme.ink_muted)
-                                .child(if downloads { "No downloads" } else { "No archived tabs" }),
-                        )
+                        d.child(match (downloads, library.search.text.trim().is_empty()) {
+                            (_, false) => view_state(State::Empty("search"), "Nothing matches", None, theme),
+                            (true, true) => view_state(State::Empty("arrow-down-to-line"), "No downloads", None, theme),
+                            (false, true) => view_state(State::Empty("archive"), "No archived tabs", None, theme),
+                        })
                     }),
             )
             .child(Self::fold_footer(summary, action, theme))
@@ -620,7 +609,8 @@ impl<H: WebHost> Browser<H> {
             .child(icon("hourglass", 15., theme.accent))
             .child(div().flex_1().min_w_0().truncate().text_color(theme.ink_muted).child(format!("Tabs fold away after {after} idle")))
             .child(
-                fold_action("library-archive-change", "Change", theme)
+                self.pressable(("library-archive-change", 0), Look::Text, true, theme, cx)
+                    .child("Change")
                     .on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(crate::settings::Tab::General), Some("archive"), cx))),
             )
             .into_any_element()
@@ -636,18 +626,10 @@ impl<H: WebHost> Browser<H> {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
-        let el = div()
-            .id(key)
+        self.pressable(key, Look::Row(0.), true, theme, cx)
             .h(px(52.))
             .px(px(10.))
-            .mx(px(2. * p))
-            .flex()
-            .flex_none()
-            .items_center()
             .gap(px(10.))
-            .rounded(r(10.))
-            .bg(fade(theme.hover, h))
             .opacity(if dim { 0.5 } else { 1. })
             .child(div().size(px(30.)).flex_none().flex().items_center().justify_center().child(thumb))
             .child(
@@ -659,8 +641,7 @@ impl<H: WebHost> Browser<H> {
                     .gap(px(2.))
                     .child(div().truncate().text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD).child(title))
                     .child(div().truncate().text_size(px(11.5)).text_color(ink_soft(theme)).child(detail)),
-            );
-        feel(el, key, cx)
+            )
     }
 
     fn download_rows(&self, library: &Library, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -683,6 +664,10 @@ impl<H: WebHost> Browser<H> {
             let id = d.id;
             let fraction = (d.total_bytes > 0).then(|| d.received_bytes as f32 / d.total_bytes as f32);
             let (_, _, icon_name) = file_kind(&d.path);
+            let cancel = self.pressable(("library-cancel", id), Look::Icon("x"), true, theme, cx).on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.host.cancel_download(id);
+            }));
             let row = self
                 .library_row(
                     ("library-running", id),
@@ -692,21 +677,7 @@ impl<H: WebHost> Browser<H> {
                     theme,
                     cx,
                 )
-                .child(
-                    div()
-                        .id(("library-cancel", id))
-                        .size(px(22.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(r(6.))
-                        .hover(|s| s.bg(theme.glass_strong))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.host.cancel_download(id);
-                        }))
-                        .child(icon("x", 13., theme.ink_muted)),
-                );
+                .child(self.tip(cancel, "Cancel Download", None));
             let card = raised(div().flex().flex_col().rounded(r(11.)), theme)
                 .child(row)
                 .child(
@@ -737,21 +708,14 @@ impl<H: WebHost> Browser<H> {
                 icon(icon_name, 19., theme.ink_muted).into_any_element()
             };
             let detail = if present { detail(&d.path, &d.url) } else { "Deleted".into() };
-            let (open, menu_path, url) = (path.clone(), d.path.clone(), d.url.clone());
-            let row = self
-                .library_row(("library-download", i as u64), thumb, (file_name(&d.path), detail), !present, theme, cx)
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    if open.exists() {
-                        cx.open_with_system(&open)
-                    }
-                }))
-                .on_mouse_down(
-                    gpui::MouseButton::Right,
-                    cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.open_menu(MenuKind::Download { path: menu_path.clone(), url: url.clone() }, e.position, window, cx);
-                    }),
-                );
+            let open = path.clone();
+            let key = ("library-download", i as u64);
+            let row = self.library_row(key, thumb, (file_name(&d.path), detail), !present, theme, cx).on_click(cx.listener(move |_, _, _, cx| {
+                if open.exists() {
+                    cx.open_with_system(&open)
+                }
+            }));
+            let row = self.with_menu(row, key, MenuKind::Download { path: d.path.clone(), url: d.url.clone() }, cx);
             rows.push((ago(now, d.finished_at), row.into_any_element()));
         }
         grouped(rows, theme)

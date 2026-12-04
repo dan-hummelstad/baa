@@ -100,7 +100,10 @@ const ICONS: [&str; 7] = ["🐑", "🌿", "🔥", "🌊", "⭐", "🍋", "🪐"]
 const INCOGNITO: (u32, u32) = (0x4A4856, 0x2A2932);
 
 type MenuAction<H> = Box<dyn Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>)>;
+/// What a toast's button does: Undo after a destructive action. It runs once.
+pub(crate) type ToastAction<H> = (SharedString, Box<dyn FnOnce(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>)>);
 
+#[derive(Clone)]
 pub(crate) enum MenuKind {
     /// Right-clicks in the sidebar.
     Tab(TabId),
@@ -168,6 +171,8 @@ pub struct Browser<H: WebHost> {
     pub(crate) menu_open: bool,
     /// Where the last native menu opened, for what its items open next.
     pub(crate) menu_at: Point<Pixels>,
+    /// The control whose native menu is open: it stays lit until the menu closes.
+    pub(crate) menu_for: Option<motion::Key>,
     /// The Space colour or icon picker.
     pub(crate) space_picker: Option<crate::space_picker::Shown>,
     /// A link previewed over the page (Peek), or an extension's popup.
@@ -260,8 +265,8 @@ pub struct Browser<H: WebHost> {
     pub(crate) toast: Option<SharedString>,
     pub(crate) toasts: u64,
     pub(crate) new_tabs: u64,
-    /// While the toast shows: the tabs Clear Today archived and the tab shown before, for Undo.
-    pub(crate) undo_clear: Option<(Vec<TabId>, Option<TabId>)>,
+    /// The toast's button while it shows.
+    pub(crate) toast_action: Option<ToastAction<H>>,
     _downloads: Subscription,
     _chrome_tabs: Option<Subscription>,
     _sign_ins: Option<Subscription>,
@@ -457,6 +462,7 @@ impl<H: WebHost> Browser<H> {
             page_state: Default::default(),
             menu_open: false,
             menu_at: Point::default(),
+            menu_for: None,
             space_picker: None,
             peek: None,
             renaming: None,
@@ -505,7 +511,7 @@ impl<H: WebHost> Browser<H> {
             toast: None,
             toasts: 0,
             new_tabs: 0,
-            undo_clear: None,
+            toast_action: None,
             _downloads: downloads,
             _chrome_tabs: chrome_tabs,
             _sign_ins: sign_ins,
@@ -1283,7 +1289,8 @@ pub(crate) struct Ghost {
 }
 
 /// Hover and press springs for `key` (see `Motion`). Press listens in the
-/// capture phase so a handler that stops propagation cannot swallow it.
+/// capture phase so a handler that stops propagation cannot swallow it. Only the left button
+/// presses: a right-click's release goes to the native menu it opens, so it would stay down.
 pub(crate) fn feel<H: WebHost>(el: Stateful<Div>, key: motion::Key, cx: &mut Context<Browser<H>>) -> Stateful<Div> {
     let press = move |on: bool| {
         move |this: &mut Browser<H>, _: &dyn std::any::Any, _: &mut Window, cx: &mut Context<Browser<H>>| {
@@ -1298,13 +1305,19 @@ pub(crate) fn feel<H: WebHost>(el: Stateful<Div>, key: motion::Key, cx: &mut Con
         this.motion.to(key, Feel::Hover, *hovered as u8 as f32);
         cx.notify();
     }))
-    .capture_any_mouse_down(cx.listener(move |this, e: &gpui::MouseDownEvent, w, cx| down(this, e, w, cx)))
+    .capture_any_mouse_down(cx.listener(move |this, e: &gpui::MouseDownEvent, w, cx| {
+        if e.button == MouseButton::Left {
+            down(this, e, w, cx)
+        }
+    }))
     .capture_any_mouse_up(cx.listener(move |this, e: &gpui::MouseUpEvent, w, cx| up(this, e, w, cx)))
     .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, e: &gpui::MouseUpEvent, w, cx| out(this, e, w, cx)))
 }
 
-/// Overlays (menus, find) drop in: a short fade and settle.
-pub(crate) fn drop_in<E: IntoElement + gpui::Styled + 'static>(el: E, id: &'static str) -> impl IntoElement {
+/// Overlays (menus, find) and rows new to a list drop in: a short fade and settle. It plays
+/// once per `id`, so only a row that was not there last frame plays it; not for a virtualised
+/// list, whose rows would play it as they scroll in.
+pub(crate) fn drop_in<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl Into<ElementId>) -> impl IntoElement {
     el.with_animation(
         id,
         Animation::new(std::time::Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),

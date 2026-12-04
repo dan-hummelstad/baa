@@ -21,7 +21,7 @@ use baa_web::{DangerKind, Download, DownloadState, PageEvent, PageHandle, Permis
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, Entity, Hsla, KeyDownEvent, SharedString, Stateful, Window};
 
 use crate::{
-    browser::{cut_left, drop_in, feel, host_of, shadow, Browser, Shown, Tip, HEADER_H, INSET},
+    browser::{cut_left, drop_in, feel, host_of, shadow, Browser, Shown, HEADER_H, INSET},
     icons::icon,
     command_bar::Command,
     input::Key,
@@ -468,9 +468,8 @@ impl<H: WebHost> Browser<H> {
         .map(|(i, (c, label))| {
                 let key = ("site-action", i as u64);
                 let h = self.motion.get(key, Feel::Hover);
-                let tip = SharedString::from(label);
-                let el = tile(key, h)
-                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                let el = self
+                    .tip(tile(key, h), label, c.action())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.close_overlays(window, cx);
                         this.run_command(c, window, cx);
@@ -508,8 +507,8 @@ impl<H: WebHost> Browser<H> {
                         this.toggle_extension_pin(&pin, cx);
                     }))
                     .child(icon(if pinned { "pin" } else { "pin-off" }, 10., surface::bg().into()));
-                let el = tile(key, h)
-                    .tooltip(move |_, cx| cx.new(|_| Tip(name.clone())).into())
+                let el = self
+                    .tip(tile(key, h), name, None)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.close_overlays(window, cx);
                         this.open_extension(&open, window, cx);
@@ -527,8 +526,8 @@ impl<H: WebHost> Browser<H> {
             .collect();
         let key = ("ext-add", 0);
         let h = self.motion.get(key, Feel::Hover);
-        let add = tile(key, h)
-            .tooltip(|_, cx| cx.new(|_| Tip("Add Extensions".into())).into())
+        let add = self
+            .tip(tile(key, h), "Add Extensions", None)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.close_overlays(window, cx);
                 this.open_url("https://chromewebstore.google.com/", window, cx)
@@ -622,8 +621,9 @@ impl<H: WebHost> Browser<H> {
             .justify_center()
             .rounded_full()
             .bg(surface::key())
-            .hover(|d| d.bg(surface::line()))
-            .tooltip(|_, cx| cx.new(|_| Tip("Manage Extensions".into())).into())
+            .hover(|d| d.bg(surface::line()));
+        let manage = self
+            .tip(manage, "Manage Extensions", None)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.open_own_page("baa://extensions", window, cx);
             }))

@@ -1,0 +1,274 @@
+//! The controls the Fold and mail are built from, so hover, press, right-click, tooltips, the
+//! empty, loading and error states, and rows coming and going look and feel the same
+//! everywhere and are fixed in one place. Each draws on the sidebar's glass with the Space's
+//! `Theme`, or on mail's card with `theme.paper()`.
+//!
+//! A right-click menu for a new thing: add a `MenuKind` variant (browser.rs), list its entries
+//! in `Browser::sidebar_menu` (browser/menus.rs), then attach it with [`Browser::with_menu`],
+//! and with [`Browser::more_button`] where the row also wants a "…".
+
+use std::time::Duration;
+
+use baa_web::WebHost;
+use gpui::{div, prelude::*, px, Action, Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, Hsla, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Transformation, Window};
+
+use crate::{
+    browser::{feel, shadow, Browser, MenuKind, Tip},
+    icons::icon,
+    motion::{Feel, Key},
+    theme::{ascii, fade, mix, r, surface, Theme},
+};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Look {
+    /// The one main action of a place, filled with the accent.
+    Filled,
+    /// A secondary button: a quiet well.
+    Quiet,
+    /// An action as accent text, as "Clear list" in a footer.
+    Text,
+    /// An icon-only button with this lucide icon. Give it a [`Browser::tip`].
+    Icon(&'static str),
+    /// A list row; the number is how selected it is, 0 to 1 ([`Browser::follow`]).
+    Row(f32),
+    /// A pill or segment; `true` for the one picked.
+    Chip(bool),
+}
+
+/// A fill under the pointer: hover leans it toward `toward`, a press further.
+pub(crate) fn lean(base: Hsla, toward: Hsla, h: f32, p: f32) -> Hsla {
+    mix(base, toward, 0.2 * h + 0.15 * p)
+}
+
+/// Text on an accent fill.
+pub(crate) fn on_accent() -> Hsla {
+    if ascii() { surface::bg().into() } else { gpui::white() }
+}
+
+/// What a pane or list shows instead of its content.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum State {
+    /// Nothing to show, with this lucide icon.
+    Empty(&'static str),
+    /// On its way; the spinner holds still under reduce motion.
+    Loading,
+    /// It could not be had; give it a Retry action.
+    // ponytail: first used by the mail reader's "could not load", which lands after this.
+    #[allow(dead_code)]
+    Error,
+}
+
+/// `state` with one line of `text` and an optional `action` under it (a [`Browser::pressable`],
+/// `Look::Quiet` or `Look::Text`). Centred in whatever it is given: add `.size_full()` to fill
+/// a pane.
+pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Option<AnyElement>, theme: &Theme) -> Div {
+    let glyph = match state {
+        State::Empty(name) => icon(name, 22., theme.ink_faint).into_any_element(),
+        State::Error => icon("triangle-alert", 22., surface::warn().into()).into_any_element(),
+        State::Loading => icon("loader-circle", 20., theme.ink_muted)
+            .with_animation("view-state-spin", Animation::new(Duration::from_millis(900)).repeat(), |i, t| {
+                i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU)))
+            })
+            .into_any_element(),
+    };
+    div()
+        .debug_selector(move || match state {
+            State::Empty(_) => "view-empty".into(),
+            State::Loading => "view-loading".into(),
+            State::Error => "view-error".into(),
+        })
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .px(px(16.))
+        .py(px(24.))
+        .text_size(px(12.5))
+        .text_color(theme.ink_muted)
+        .child(glyph)
+        .child(div().text_center().child(text.into()))
+        .children(action)
+}
+
+/// `Look::Icon`: hover fades its well in, a press shrinks the icon; `lean` nudges the icon
+/// sideways on hover, `turn` rotates it (the sidebar's back, forward and reload).
+pub(crate) fn icon_well(el: Stateful<Div>, name: &'static str, h: f32, p: f32, lean: f32, turn: f32, t: &Theme) -> Stateful<Div> {
+    let scale = 1. - 0.18 * p;
+    el.size(px(24.)).flex().flex_none().items_center().justify_center().rounded(r(6.)).bg(fade(t.hover, h)).child(
+        icon(name, 16., mix(t.ink_muted, t.ink, h)).with_transformation(
+            Transformation::rotate(gpui::radians(turn)).with_scaling(gpui::size(scale, scale)).with_translation(gpui::point(px(lean * h), px(0.))),
+        ),
+    )
+}
+
+fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Div> {
+    match look {
+        Look::Filled => el
+            .h(px(28.))
+            .px(px(12.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .rounded(r(8.))
+            .text_size(px(12.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(on_accent())
+            .bg(lean(t.accent, t.ink, h, p)),
+        Look::Quiet => {
+            let el = el.h(px(26.)).px(px(10.)).flex().flex_none().items_center().justify_center().gap(px(4.)).text_size(px(12.)).text_color(t.ink);
+            if ascii() {
+                el.border_1().border_color(mix(crate::theme::ascii::frame().into(), t.ink, h)).bg(fade(t.hover, p))
+            } else {
+                el.rounded(r(7.)).bg(lean(t.glass, t.ink_muted, h, p))
+            }
+        }
+        // The well reaches past the text, so it lines up where a bare label did.
+        Look::Text => el
+            .flex_none()
+            .px(px(6.))
+            .mx(px(-6.))
+            .py(px(2.))
+            .my(px(-2.))
+            .rounded(r(6.))
+            .bg(fade(t.hover, h))
+            .text_size(px(11.5))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(mix(t.accent, t.ink, 0.4 * p)),
+        Look::Icon(name) => icon_well(el, name, h, p, 0., 0., t),
+        // The sidebar's tab row: a press pulls it in, the selection rises as a raised well.
+        Look::Row(sel) => el
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(r(10.))
+            .mx(px(2.5 * p))
+            .bg(mix(fade(t.hover, h), t.glass_strong, sel))
+            .when(sel > 0., |d| d.shadow(vec![shadow(Hsla { a: 0.14 * sel, ..t.ink }, 1., 3.)]))
+            .when(ascii(), |d| d.relative().child(div().absolute().left_0().opacity(sel).text_color(t.accent).child("▌"))),
+        Look::Chip(on) => el
+            .h(px(28.))
+            .px(px(if on { 12. } else { 10. }))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .rounded(r(14.))
+            .text_size(px(12.))
+            .text_color(if on { t.ink } else { mix(t.ink_muted, t.ink, h) })
+            .when(on, |d| d.font_weight(gpui::FontWeight::SEMIBOLD).bg(t.glass_strong))
+            .when(!on, |d| d.bg(mix(fade(t.hover, h), t.glass_strong, 0.5 * p))),
+    }
+}
+
+impl<H: WebHost> Browser<H> {
+    /// How lit `key` is: its hover, or all the way while its menu is open.
+    pub(crate) fn lit(&self, key: Key) -> f32 {
+        if self.menu_for == Some(key) { 1. } else { self.motion.get(key, Feel::Hover) }
+    }
+
+    /// A control drawn as `look`, with the app's hover and press springs and the pointer, its
+    /// element id and debug selector ("name-n") from `key`. Add children, then `on_click`.
+    /// Disabled, it is drawn faint and takes no hover, press or click: a click on it does not
+    /// reach the row it is in either.
+    pub(crate) fn pressable(&self, key: Key, look: Look, enabled: bool, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (h, p) = self.touch(key, enabled);
+        let (name, n) = key;
+        self.wire(draw(div().id(key).debug_selector(move || format!("{name}-{n}")), look, h, p, theme), key, enabled, cx)
+    }
+
+    /// `key`'s hover and press, 0 to 1; none while disabled.
+    pub(crate) fn touch(&self, key: Key, enabled: bool) -> (f32, f32) {
+        if enabled { (self.lit(key), self.motion.get(key, Feel::Press)) } else { (0., 0.) }
+    }
+
+    /// The springs and pointer of an enabled control; a disabled one is faint and swallows its
+    /// presses.
+    pub(crate) fn wire(&self, el: Stateful<Div>, key: Key, enabled: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        if enabled {
+            feel(el, key, cx).cursor_pointer()
+        } else {
+            el.opacity(0.45).capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+        }
+    }
+
+    /// `el` with a tooltip once the pointer rests on it: `text`, then the keys the keymap binds
+    /// to `action`, so the hint never drifts from the keymap. None while a prompt shows: a
+    /// tooltip never covers one.
+    pub(crate) fn tip(&self, el: Stateful<Div>, text: impl Into<SharedString>, action: Option<Box<dyn Action>>) -> Stateful<Div> {
+        if self.prompt_shown() {
+            return el;
+        }
+        let text = text.into();
+        el.tooltip(move |_, cx| {
+            let keys = action.as_ref().and_then(|a| {
+                let map = cx.key_bindings();
+                let map = map.borrow();
+                let chips = crate::command_bar::chips(map.bindings_for_action(&**a).last()?);
+                Some(SharedString::from(chips.iter().map(|c| c.as_ref()).collect::<Vec<&str>>().join(if cfg!(target_os = "macos") { "" } else { "+" })))
+            });
+            cx.new(|_| Tip { text: text.clone(), keys }).into()
+        })
+    }
+
+    /// Right-click on `el` opens `kind`'s native menu, with `key` lit until it closes. gpui
+    /// turns a ctrl-click into a right-click, so that opens it too.
+    pub(crate) fn with_menu(&self, el: Stateful<Div>, key: Key, kind: MenuKind, cx: &mut Context<Self>) -> Stateful<Div> {
+        el.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.open_menu_for(key, kind.clone(), e.position, window, cx);
+            }),
+        )
+    }
+
+    /// A "…" icon button opening the menu a right-click on the row `row` opens; the row stays
+    /// lit while it is open.
+    // ponytail: first used by the Fold's views, which land after this.
+    #[allow(dead_code)]
+    pub(crate) fn more_button(&self, key: Key, row: Key, kind: MenuKind, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let el = self.pressable(key, Look::Icon("ellipsis"), true, theme, cx).when(self.menu_for == Some(row), |d| d.bg(theme.hover));
+        self.tip(el, "More", None).on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.open_menu_for(row, kind.clone(), e.position(), window, cx);
+        }))
+    }
+
+    pub(crate) fn open_menu_for(&mut self, key: Key, kind: MenuKind, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_for = Some(key);
+        self.open_menu(kind, at, window, cx);
+    }
+
+    /// 0 to 1, following `on` with a Glide spring: a selection that slides between rows, a
+    /// section that fades before it goes (draw it while this is above 0). A change starts the
+    /// spring once this render is done.
+    pub(crate) fn follow(&self, key: Key, on: bool, cx: &mut Context<Self>) -> f32 {
+        let target = on as u8 as f32;
+        if self.motion.target(key, Feel::Glide).unwrap_or(0.) != target {
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |b, cx| {
+                    b.motion.to(key, Feel::Glide, target);
+                    cx.notify();
+                });
+            });
+        }
+        self.motion.get(key, Feel::Glide)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_leans_a_fill_further_than_a_hover() {
+        let (base, toward): (Hsla, Hsla) = (gpui::white(), gpui::black());
+        assert_eq!(lean(base, toward, 0., 0.), base);
+        let (hovered, pressed) = (lean(base, toward, 1., 0.).l, lean(base, toward, 1., 1.).l);
+        assert!(hovered < base.l && pressed < hovered, "{hovered} {pressed}");
+    }
+}

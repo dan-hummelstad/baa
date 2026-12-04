@@ -5,6 +5,9 @@ mod agent;
 mod agent_panel;
 mod browser;
 mod command_bar;
+mod controls;
+#[cfg(test)]
+mod tests_controls;
 mod fuzzy;
 mod icons;
 mod input;

@@ -270,3 +270,20 @@ fn the_inbox_opens_on_primary_and_the_pills_show_each_category(cx: &mut TestAppC
     assert_eq!(view_of(&b, cx, space).filter, Filter::All);
     assert!(!drawn(cx, "mail-pill-0"), "no pills with categories off");
 }
+
+#[gpui::test]
+fn an_empty_list_on_a_first_sync_is_loading_and_after_it_is_empty(cx: &mut TestAppContext) {
+    let (b, cx, _, _) = with_account(cx);
+    b.update(cx, |b, cx| {
+        b.mail.as_mut().unwrap().status.insert(AccountId(1), baa_mail::SyncState::Syncing);
+        cx.notify();
+    });
+    assert!(drawn(cx, "view-loading") && !drawn(cx, "view-empty"));
+    b.update(cx, |b, cx| {
+        let ui = b.mail.as_mut().unwrap();
+        ui.status.insert(AccountId(1), baa_mail::SyncState::Synced);
+        ui.synced_at = Some(std::time::Instant::now());
+        cx.notify();
+    });
+    assert!(drawn(cx, "view-empty") && !drawn(cx, "view-loading"));
+}

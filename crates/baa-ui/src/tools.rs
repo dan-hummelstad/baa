@@ -8,7 +8,7 @@ use baa_web::{PageHandle, WebHost};
 use gpui::{div, prelude::*, px, Context, SharedString, Window};
 
 use crate::{
-    browser::{shadow, Browser, PALETTE},
+    browser::{feel, shadow, Browser, PALETTE},
     motion::Feel,
 };
 
@@ -130,9 +130,30 @@ impl<H: WebHost> Browser<H> {
         self.toast_for(text, TOAST_FOR, cx);
     }
 
+    /// A toast with a button, e.g. Undo after a destructive action. It stays longer, so there is
+    /// time to reach it; once it fades, or another toast takes its place, `run` is dropped unrun.
+    pub(crate) fn show_toast_action(
+        &mut self,
+        text: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        run: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast_for(text, UNDO_FOR, cx);
+        self.toast_action = Some((label.into(), Box::new(run)));
+    }
+
+    /// What a click on the toast's button does: its action, once, and the toast goes.
+    pub(crate) fn run_toast_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, run)) = self.toast_action.take() else { return };
+        self.motion.to(("toast", 0), Feel::Glide, 0.0);
+        run(self, window, cx);
+        cx.notify();
+    }
+
     fn toast_for(&mut self, text: impl Into<SharedString>, shown: std::time::Duration, cx: &mut Context<Self>) {
         self.toast = Some(text.into());
-        self.undo_clear = None;
+        self.toast_action = None;
         self.toasts += 1;
         let n = self.toasts;
         self.motion.from(("toast", 0), Feel::Glide, 0.0, 1.0);
@@ -141,7 +162,7 @@ impl<H: WebHost> Browser<H> {
             cx.background_executor().timer(shown).await;
             let _ = this.update(cx, |this, cx| {
                 if this.toasts == n {
-                    this.undo_clear = None;
+                    this.toast_action = None;
                     this.motion.to(("toast", 0), Feel::Glide, 0.0);
                     cx.notify();
                 }
@@ -165,12 +186,10 @@ impl<H: WebHost> Browser<H> {
             1 => "1 tab archived".to_string(),
             n => format!("{n} tabs archived"),
         };
-        self.toast_for(text, UNDO_FOR, cx);
-        self.undo_clear = Some((ids, shown));
+        self.show_toast_action(text, "Undo", move |this, window, cx| this.undo_clear_today(ids, shown, window, cx), cx);
     }
 
-    pub(crate) fn undo_clear_today(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((ids, shown)) = self.undo_clear.take() else { return };
+    fn undo_clear_today(&mut self, ids: Vec<baa_model::TabId>, shown: Option<baa_model::TabId>, window: &mut Window, cx: &mut Context<Self>) {
         let now = baa_model::now();
         // Each goes back on top of Today, so the last first keeps their order.
         for id in ids.iter().rev() {
@@ -179,21 +198,30 @@ impl<H: WebHost> Browser<H> {
         if let Some(id) = shown.filter(|id| self.session.tab(*id).is_some()) {
             self.session.activate_tab(id, now);
         }
-        self.motion.to(("toast", 0), Feel::Glide, 0.0);
         self.sync(window, cx);
     }
 
     pub(crate) fn render_toast(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let t = self.motion.get(("toast", 0), Feel::Glide);
         let text = self.toast.clone().filter(|_| t > 0.01)?;
-        let undo = self.undo_clear.is_some().then(|| {
-            div()
-                .id("toast-undo")
-                .ml(px(12.))
+        let button = self.toast_action.as_ref().map(|(label, _)| {
+            let key = ("toast-action", 0);
+            let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
+            let el = div()
+                .id(key)
+                .debug_selector(|| "toast-action".into())
+                .ml(px(6.))
+                .mr(px(-6.))
+                .my(px(-3.))
+                .px(px(6.))
+                .py(px(3.))
+                .rounded(r(6.))
+                .bg(gpui::Hsla { a: 0.14 * h + 0.1 * p, ..gpui::white() })
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _, window, cx| this.undo_clear_today(window, cx)))
-                .child("Undo")
+                .on_click(cx.listener(|this, _, window, cx| this.run_toast_action(window, cx)))
+                .child(label.clone());
+            feel(el, key, cx)
         });
         Some(
             div()
@@ -216,8 +244,9 @@ impl<H: WebHost> Browser<H> {
                         .text_size(px(13.))
                         .text_color(gpui::white())
                         .flex()
+                        .items_center()
                         .child(text)
-                        .children(undo),
+                        .children(button),
                 ),
         )
     }

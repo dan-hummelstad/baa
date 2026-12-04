@@ -9,8 +9,9 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, SharedString, Window}
 use super::{list::account_colour, Field};
 use crate::{
     browser::{feel, menus::MenuEntry, Browser, MenuKind},
+    controls::{on_accent, Look},
     icons::icon,
-    library::{fold_action, fold_rule, fold_search, ink_soft, plural},
+    library::{fold_rule, fold_search, ink_soft, plural},
     motion::{Feel, Key},
     theme::{ascii, fade, mix, r, Theme},
 };
@@ -63,28 +64,15 @@ impl<H: WebHost> Browser<H> {
             .child(self.render_mail_field(Field::Search, "Search all mail", ink, ink_soft(theme), window, cx))
             .child(div().text_size(px(10.)).text_color(theme.ink_faint).child("⌘F"));
 
-        let new_message = {
-            let key = ("nav-new", 0);
-            let h = self.motion.get(key, Feel::Hover);
-            let on_accent = if ascii() { crate::theme::surface::bg().into() } else { gpui::white() };
-            let el = div()
-                .id(key)
-                .flex_none()
-                .h(px(32.))
-                .px(px(11.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(r(8.))
-                .text_size(px(12.))
-                .font_weight(gpui::FontWeight::BOLD)
-                .bg(mix(theme.accent, ink, h * 0.15))
-                .text_color(on_accent)
-                .on_click(cx.listener(|this, _, window, cx| this.new_message(window, cx)))
-                .when(!ascii(), |d| d.child(icon("pencil-line", 13., on_accent)))
-                .child(if ascii() { "+ NEW" } else { "New" });
-            feel(el, key, cx)
-        };
+        let new_message = self
+            .pressable(("nav-new", 0), Look::Filled, true, theme, cx)
+            .h(px(32.))
+            .px(px(11.))
+            .font_weight(gpui::FontWeight::BOLD)
+            .on_click(cx.listener(|this, _, window, cx| this.new_message(window, cx)))
+            .when(!ascii(), |d| d.child(icon("pencil-line", 13., on_accent())))
+            .child(if ascii() { "+ NEW" } else { "New" });
+        let new_message = self.tip(new_message, "New Message", Some(Box::new(crate::actions::NewMessage)));
 
         let mut list = div().id("mail-nav-body").flex_1().min_h_0().overflow_y_scroll().px(px(9.)).py(px(8.)).flex().flex_col().gap(px(2.));
         if accounts.is_empty() {
@@ -104,15 +92,7 @@ impl<H: WebHost> Browser<H> {
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Add an account"))
                     .child(div().text_size(px(11.)).text_color(muted).child("Read and send mail here, next to your tabs. Accounts are kept in this Space, or in all of them."))
                     .child(
-                        div()
-                            .id("mail-add-account-button")
-                            .h(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(r(8.))
-                            .bg(theme.accent)
-                            .text_color(if ascii() { crate::theme::surface::bg().into() } else { gpui::white() })
+                        self.pressable(("mail-add-account-button", 0), Look::Filled, true, theme, cx)
                             .on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
                             .child("Add an account"),
                     ),
@@ -175,7 +155,7 @@ impl<H: WebHost> Browser<H> {
                     .when(folded && own_unread > 0, |d| {
                         d.child(div().text_size(px(11.)).font_weight(gpui::FontWeight::BOLD).text_color(theme.accent).child(own_unread.to_string()))
                     });
-                list = list.child(feel(header, key, cx));
+                list = list.child(feel(header, key, cx).cursor_pointer());
                 if folded {
                     continue;
                 }
@@ -206,8 +186,9 @@ impl<H: WebHost> Browser<H> {
 
         let summary = format!("{unread} unread · {}", plural(accounts.len(), "account"));
         let picker = (!accounts.is_empty()).then(|| {
-            fold_action("mail-account-select", "Accounts…", theme)
+            self.pressable(("mail-account-select", 0), Look::Text, true, theme, cx)
                 .debug_selector(|| "mail-account-select".into())
+                .child("Accounts…")
                 .on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| this.open_menu(MenuKind::MailScope, e.position(), window, cx)))
                 .into_any_element()
         });
@@ -254,7 +235,8 @@ impl<H: WebHost> Browser<H> {
     }
 
     fn nav_row(&self, theme: &Theme, row: NavRow, cx: &mut Context<Self>, go: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static) -> AnyElement {
-        let h = self.motion.get(row.key, Feel::Hover);
+        let h = self.lit(row.key);
+        let sel = self.follow(row.key, row.selected, cx);
         let tone: Hsla = if row.selected { theme.accent } else if ascii() { theme.ink_muted } else { theme.ink };
         let (name, n) = row.key;
         let el = div()
@@ -275,7 +257,7 @@ impl<H: WebHost> Browser<H> {
         let el = if ascii() {
             el.child(if row.selected { "▸" } else { " " }).when(row.selected, |d| d.bg(fade(theme.accent, 0.15)))
         } else {
-            el.bg(if row.selected { fade(theme.accent, 0.12) } else { fade(theme.hover, h) })
+            el.bg(mix(fade(theme.hover, h), fade(theme.accent, 0.12), sel))
                 .child(icon(row.icon, 14., if row.selected { theme.accent } else { theme.ink_muted }))
         };
         let count_tone = if row.unread { theme.accent } else { ink_soft(theme) };
@@ -292,6 +274,7 @@ impl<H: WebHost> Browser<H> {
             row.key,
             cx,
         )
+        .cursor_pointer()
         .into_any_element()
     }
 }

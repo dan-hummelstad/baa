@@ -1395,16 +1395,16 @@ fn clear_today_archives_with_undo_until_the_toast_goes(cx: &mut TestAppContext) 
     b.read_with(cx, |b, _| {
         assert_eq!(b.pages.len(), 1, "archived tabs drop their pages");
         assert_eq!(b.session.archived().len(), 2);
-        assert!(b.undo_clear.is_some());
+        assert!(b.toast_action.as_ref().is_some_and(|(label, _)| label == "Undo"));
     });
-    b.update_in(cx, |b, window, cx| b.undo_clear_today(window, cx));
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
     assert_eq!(urls(&b, Zone::Today, cx), ["https://c.example/", "https://b.example/"]);
     assert_eq!(b.read_with(cx, |b, _| b.active_tab()), shown, "the tab shown before comes back");
 
     cx.dispatch_action(ClearToday);
     cx.executor().advance_clock(std::time::Duration::from_secs(7));
     cx.run_until_parked();
-    b.update_in(cx, |b, window, cx| b.undo_clear_today(window, cx));
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
     assert!(urls(&b, Zone::Today, cx).is_empty(), "no Undo once the toast is gone");
 }
 

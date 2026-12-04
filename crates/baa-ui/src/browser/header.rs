@@ -4,17 +4,20 @@
 use super::*;
 use ext_actions::{badge_ink, badge_text};
 
-/// A toolbar button's tooltip, one line: an extension chooses the text.
-pub(crate) struct Tip(pub(crate) SharedString);
+/// A tooltip, one line (an extension may choose the text), with the keys that do the same
+/// after it. Built by `Browser::tip`.
+pub(crate) struct Tip {
+    pub(crate) text: SharedString,
+    pub(crate) keys: Option<SharedString>,
+}
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .debug_selector(|| "tip".into())
             .max_w(px(280.))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
+            .flex()
+            .gap(px(8.))
             .px(px(8.))
             .py(px(4.))
             .rounded(r(6.))
@@ -23,7 +26,8 @@ impl Render for Tip {
             .border_color(surface::border())
             .text_size(px(12.))
             .text_color(surface::ink())
-            .child(self.0.clone())
+            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(self.text.clone()))
+            .children(self.keys.clone().map(|keys| div().flex_none().debug_selector(|| "tip-keys".into()).text_color(surface::muted()).child(keys)))
     }
 }
 
@@ -118,7 +122,7 @@ impl<H: WebHost> Browser<H> {
                     .child(text)
             });
             let dim = action.is_some_and(|a| !a.enabled);
-            let title = action.map(|a| SharedString::from(plain_text(&a.title))).filter(|t| !t.is_empty() && !self.prompt_shown());
+            let title = action.map(|a| SharedString::from(plain_text(&a.title))).filter(|t| !t.is_empty());
             let logo = crate::icons::extension_icon(&ext, size, theme.ink_muted);
             let el = div()
                 .id(("extension", i))
@@ -130,8 +134,11 @@ impl<H: WebHost> Browser<H> {
                 .rounded(r(6.))
                 .bg(fade(theme.hover, h))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| this.open_extension(&ext, window, cx)))
-                .when_some(title, |d, title| d.tooltip(move |_, cx| cx.new(|_| Tip(title.clone())).into()))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_extension(&ext, window, cx)));
+            let el = match title {
+                Some(title) => self.tip(el, title, None),
+                None => el,
+            }
                 .child(
                     div().when(dim, |d| d.opacity(0.4)).child(logo),
                 )

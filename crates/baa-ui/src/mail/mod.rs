@@ -31,14 +31,15 @@ use baa_mail::{AccountId, DraftId, Event, Filter, Mail, MailSpace, SyncState, Ta
 use baa_model::{Pane, Showing, SpaceId};
 use baa_web::{PageHandle, WebHost};
 use futures::StreamExt;
-use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Hsla, KeyDownEvent, Stateful, Subscription, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, KeyDownEvent, Stateful, Subscription, Window};
 
 use crate::{
     actions::{BackToList, CloseTab, DeleteMessage, ForwardMessage, NewMessage, Reply, ReplyAll, SearchMail, SendMessage},
-    browser::{feel, Browser},
+    browser::Browser,
+    controls::{lean, Look},
     input::{self, TextField},
     motion::Feel,
-    theme::{ascii, fade, mix, r, surface, Theme},
+    theme::{fade, mix, surface, Theme},
 };
 
 /// The process's one `Mail` and where its events arrive on the UI thread; set once by
@@ -473,28 +474,16 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
-    /// A button on the mail card: filled when `primary`; `(id, n)` is its element id.
+    /// A button on the mail card, `Look::Quiet` on paper; `primary` fills it with the card's
+    /// ink, as the mocks draw Send.
     pub(crate) fn mail_button(&self, id: &'static str, n: u64, primary: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = (id, n);
-        let h = self.motion.get(key, Feel::Hover);
-        let (fg, bg): (Hsla, Hsla) = if primary { (surface::bg().into(), surface::ink().into()) } else { (surface::ink().into(), surface::key().into()) };
-        let el = div()
-            .id((id, n))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(4.))
-            .h(px(26.))
-            .px(px(10.))
-            .text_size(px(12.))
-            .text_color(fg)
-            .cursor_pointer();
-        let el = if ascii() {
-            el.border_1().border_color(mix(surface::border().into(), surface::ink().into(), h)).when(primary, |d| d.bg(bg))
-        } else {
-            el.rounded(r(7.)).bg(mix(bg, surface::muted().into(), h * 0.25))
-        };
-        feel(el, key, cx)
+        let el = self.pressable(key, Look::Quiet, true, &self.theme().paper(), cx);
+        if !primary {
+            return el;
+        }
+        let fill = lean(surface::ink().into(), surface::muted().into(), self.lit(key), self.motion.get(key, Feel::Press));
+        el.bg(fill).text_color(surface::bg())
     }
 
     pub(crate) fn mail_view(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

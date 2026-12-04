@@ -58,6 +58,8 @@ impl<H: WebHost> Browser<H> {
         self.host.show_menu(at, items, window, cx, Box::new(move |picked, window, cx| {
             let _ = this.update(cx, |this, cx| {
                 this.menu_open = false;
+                this.menu_for = None;
+                cx.notify();
                 // Closed first: a rename started by the item must stay open.
                 this.close_overlays(window, cx);
                 if let Some(run) = picked.and_then(|i| actions.into_iter().nth(i)) {

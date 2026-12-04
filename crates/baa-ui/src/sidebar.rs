@@ -420,8 +420,8 @@ impl<H: WebHost> Browser<H> {
         rows
     }
 
-    /// An icon button: hover fades its well in, a press shrinks the icon.
-    /// `lean` nudges the icon sideways on hover; `turn` rotates it.
+    /// `Look::Icon` keyed `(id, 0)`, whose icon leans sideways by `lean` on hover and is turned
+    /// by `turn` (see `controls::icon_well`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn icon_button(
         &self,
@@ -434,29 +434,8 @@ impl<H: WebHost> Browser<H> {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let key = (id, 0);
-        let (h, p) = if enabled {
-            (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press))
-        } else {
-            (0., 0.)
-        };
-        let scale = 1. - 0.18 * p;
-        let color = if enabled { mix(theme.ink_muted, theme.ink, h) } else { theme.ink_faint };
-        let el = div()
-            .id(id)
-            .size(px(24.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(r(6.))
-            .bg(fade(theme.hover, h))
-            .child(
-                icon(name, 16., color).with_transformation(
-                    Transformation::rotate(gpui::radians(turn))
-                        .with_scaling(gpui::size(scale, scale))
-                        .with_translation(gpui::point(px(lean * h), px(0.))),
-                ),
-            );
-        feel(el, key, cx)
+        let (h, p) = self.touch(key, enabled);
+        self.wire(crate::controls::icon_well(div().id(id).debug_selector(move || id.into()), name, h, p, lean, turn, theme), key, enabled, cx)
     }
 
     /// How much of a row is in: below 1 while it grows in, or folds away

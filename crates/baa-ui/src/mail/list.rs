@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedStr
 use super::{nav::inbox_unread, now_secs};
 use crate::{
     browser::Browser,
+    controls::{view_state, Look, State},
     icons::icon,
     input::{Key, TextField},
     theme::{ascii, r, surface, Theme},
@@ -163,20 +164,9 @@ impl<H: WebHost> Browser<H> {
             let on = view.filter == filter;
             let unread = category.is_some() && ui.mail.unread(&View { filter, ..view.clone() }) > 0;
             let ink: Hsla = if on { theme.ink } else { surface::icon().into() };
-            let mut pill = div()
-                .id(("mail-pill", i))
-                .debug_selector(move || format!("mail-pill-{i}"))
-                .h(px(28.))
-                .px(px(if on || ascii() { 12. } else { 10. }))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(r(14.))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(ink)
-                .when(on, |d| d.bg(surface::key()).font_weight(FontWeight::SEMIBOLD))
-                .when(!on, |d| d.hover(|d| d.bg(surface::key())))
+            let mut pill = self
+                .pressable(("mail-pill", i as u64), Look::Chip(on), true, &theme.paper(), cx)
+                .when(ascii(), |d| d.px(px(12.)))
                 .when(!ascii(), |d| d.child(icon(glyph, 14., ink)))
                 .when(on || ascii(), |d| d.child(name))
                 .when(unread && !on, |d| d.child(div().size(px(6.)).rounded_full().bg(theme.accent)))
@@ -278,10 +268,16 @@ impl<H: WebHost> Browser<H> {
             row
         });
 
+        // A first sync has nothing to show yet: that is loading, not an empty folder.
+        let first_sync = ui.synced_at.is_none() && accounts.iter().any(|a| ui.status.get(&a.id) == Some(&SyncState::Syncing));
         let body = if accounts.is_empty() {
-            self.list_empty("No mail account in this Space", true, theme, cx)
+            self.list_empty(State::Empty("mail"), "No mail account in this Space", true, theme, cx)
+        } else if count == 0 && searching {
+            self.list_empty(State::Empty("search"), "No messages match", false, theme, cx)
+        } else if count == 0 && first_sync {
+            self.list_empty(State::Loading, "Getting your mail…", false, theme, cx)
         } else if count == 0 {
-            self.list_empty(if searching { "No messages match" } else { "Nothing here" }, false, theme, cx)
+            self.list_empty(State::Empty("inbox"), "Nothing here", false, theme, cx)
         } else {
             let theme = *theme;
             gpui::uniform_list("mail-rows", count, cx.processor(move |this, range: Range<usize>, _, cx| this.list_rows(&theme, range, cx)))
@@ -310,33 +306,14 @@ impl<H: WebHost> Browser<H> {
         col.child(header).children(pills).children(chips).child(div().flex_1().min_h_0().child(body)).children(status).into_any_element()
     }
 
-    fn list_empty(&self, text: &'static str, add: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(10.))
-            .text_size(px(12.5))
-            .text_color(surface::muted())
-            .child(text)
-            .when(add, |d| {
-                d.child(
-                    div()
-                        .id("mail-add-account-button")
-                        .h(px(28.))
-                        .px(px(12.))
-                        .flex()
-                        .items_center()
-                        .rounded(r(8.))
-                        .bg(theme.accent)
-                        .text_color(if ascii() { surface::bg().into() } else { gpui::white() })
-                        .on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
-                        .child("Add an account"),
-                )
-            })
-            .into_any_element()
+    fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let add = add.then(|| {
+            self.pressable(("mail-add-account-button", 0), Look::Filled, true, theme, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
+                .child("Add an account")
+                .into_any_element()
+        });
+        view_state(state, text, add, &theme.paper()).size_full().into_any_element()
     }
 
     fn list_rows(&self, theme: &Theme, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {

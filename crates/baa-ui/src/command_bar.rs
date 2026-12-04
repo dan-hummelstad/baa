@@ -129,7 +129,7 @@ const QUICK_COMMANDS: usize = 6;
 
 impl Command {
     /// The action it runs when it has one, for its shortcut chips.
-    fn action(self) -> Option<Box<dyn gpui::Action>> {
+    pub(crate) fn action(self) -> Option<Box<dyn gpui::Action>> {
         Some(match self {
             Command::NewSpace => Box::new(actions::NewSpace),
             Command::NewWindow => Box::new(actions::NewWindow),
