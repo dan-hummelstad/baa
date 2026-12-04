@@ -36,6 +36,7 @@ pub use backend::{
 };
 pub use categories::{model_status, Category, ModelStatus};
 pub use compose::parse_addresses;
+pub use mime::file_name;
 #[cfg(target_os = "macos")]
 pub use secrets::Keychain;
 pub use secrets::{MemorySecrets, Secret, Secrets};

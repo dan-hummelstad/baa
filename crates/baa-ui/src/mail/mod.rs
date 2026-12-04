@@ -472,7 +472,11 @@ impl<H: WebHost> Browser<H> {
             .items_center()
             .cursor_text()
             .capture_any_mouse_down(cx.listener(move |this, _, window, cx| this.focus_mail_field(field, window, cx)))
-            .child(text.render(focused, placeholder, ink, dim, fade(mix(ink, gpui::blue(), 0.5), 0.3)))
+            .child({
+                let pick = fade(mix(ink, gpui::blue(), 0.5), 0.3);
+                // The quick reply takes lines (⇧↩, a paste); the others are one line.
+                if field == Field::Reply { text.render_wrapped(focused, placeholder, ink, dim, pick).into_any_element() } else { text.render(focused, placeholder, ink, dim, pick).into_any_element() }
+            })
             .children(text.clear_button(dim).filter(|_| field == Field::Search))
             .into_any_element()
     }

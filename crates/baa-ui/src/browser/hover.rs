@@ -59,7 +59,13 @@ impl<H: WebHost> Browser<H> {
 
     fn hover_pill(&self, tab: TabId) -> Option<AnyElement> {
         let url = self.hover_url.as_ref().filter(|(t, _)| *t == tab).map(|(_, u)| u)?;
-        if self.prompt_shown() {
+        self.link_pill(url)
+    }
+
+    /// The pill for `url` at the bottom-left of a `relative` parent, over what is there, so
+    /// nothing under the pointer moves: a tab's link, and a mail message's.
+    pub(crate) fn link_pill(&self, url: &str) -> Option<AnyElement> {
+        if url.is_empty() || self.prompt_shown() {
             return None;
         }
         let (host, rest) = hover_text(url);

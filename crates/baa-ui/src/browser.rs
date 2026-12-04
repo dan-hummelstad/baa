@@ -133,6 +133,8 @@ pub(crate) enum MenuKind {
     MailScope,
     /// A draft's From: the accounts it may be sent from.
     MailFrom(baa_mail::DraftId),
+    /// Right-clicks in the mail reading pane.
+    MailReader(crate::mail::reader::ReaderMenu),
 }
 
 pub struct Browser<H: WebHost> {

@@ -288,7 +288,7 @@ fn has_remote_images(html: &str) -> bool {
 
 /// The sender's name for a file, made safe to save under: its last component only, with no
 /// separator, NUL or control character, no leading dot (no hidden file) and no `..`.
-pub(crate) fn file_name(sender: &str) -> String {
+pub fn file_name(sender: &str) -> String {
     let last = sender.rsplit(['/', '\\']).next().unwrap_or_default();
     // A ':' is a '/' to Finder.
     let clean: String = last.chars().filter(|c| !c.is_control()).map(|c| if c == ':' { '_' } else { c }).collect();

@@ -108,8 +108,12 @@ fn a_link_in_a_message_is_adopted_and_never_loaded(cx: &mut gpui::TestAppContext
     let thread = thread_of(&mail, &b, cx);
     select(&b, cx, thread);
     let doc = page(&b, cx).unwrap();
+    cx.run_until_parked();
+    let page_at = cx.debug_bounds("mail-page");
+    assert!(page_at.is_some());
     doc.update(cx, |_, cx| cx.emit(PageEvent::TargetUrl("https://evil.example/x".into())));
-    assert!(drawn(cx, "mail-link-target"), "where the link goes, shown under the pane");
+    assert!(drawn(cx, "hover-url"), "where the link goes, in the pill tabs use");
+    assert_eq!(cx.debug_bounds("mail-page"), page_at, "over the page: nothing under the pointer moves");
 
     doc.update(cx, |_, cx| cx.emit(PageEvent::OpenRequested { url: "https://evil.example/x".into(), from_user_gesture: true, background: false }));
     cx.run_until_parked();
@@ -333,4 +337,245 @@ fn an_incognito_space_shows_none_of_the_mail_views(cx: &mut gpui::TestAppContext
     for view in ["mail-view", "mail-nav", "mail-commands", "mail-tab-list"] {
         assert!(!drawn(cx, view), "{view}");
     }
+}
+
+#[gpui::test]
+fn with_nothing_selected_the_pane_says_so_in_the_shared_empty_state(cx: &mut gpui::TestAppContext) {
+    let (_b, cx, _mail, _folders) = with_account(cx);
+    assert!(drawn(cx, "mail-no-selection"));
+}
+
+#[gpui::test]
+fn a_body_that_failed_because_the_account_must_sign_in_again_offers_settings_not_a_retry(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_slow_server(cx);
+    let (id, _) = without_body(&mail, folders[0]);
+    mail.seed_status(AccountId(1), SyncState::SignInAgain);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    mail.seed_body_failed(id, "Sign in to this account again");
+    assert!(drawn(cx, "mail-load-failed") && drawn(cx, "mail-sign-in") && !drawn(cx, "mail-retry"));
+
+    let at = cx.debug_bounds("mail-sign-in").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert!(b.read_with(cx, |b, _| b.settings_window.is_some()), "Settings › Mail opened");
+}
+
+fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx.debug_bounds(selector).unwrap().center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn last_menu(b: &B, cx: &mut VisualTestContext) -> Vec<String> {
+    b.read_with(cx, |b, _| {
+        b.host
+            .menus
+            .borrow()
+            .last()
+            .expect("a menu")
+            .iter()
+            .filter_map(|i| match i {
+                baa_web::MenuItem::Action { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn the_senders_menu_copies_the_address_and_starts_a_message_to_it(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    deliver(&mail, folders[0], "1", "Ola <ola@example.com>", "<p>one</p>", true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(0)));
+    right_click(cx, "mail-sender-address");
+    assert_eq!(last_menu(&b, cx), ["Copy Address", "Copy Name and Address", "New Message to ola@example.com"]);
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("ola@example.com"));
+
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(2)));
+    right_click(cx, "mail-sender-address");
+    let front = b.read_with(cx, |b, _| b.mail.as_ref().unwrap().state.front).expect("a new message in front");
+    let draft = mail.draft(front).unwrap();
+    assert_eq!(draft.to.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["ola@example.com"]);
+    assert!(draft.in_reply_to.is_none() && draft.subject.is_empty());
+}
+
+const FILES: &str = "Content-Type: multipart/mixed; boundary=m\r\n";
+const PARTS: &str = "--m\r\nContent-Type: text/plain\r\n\r\nSee attached\r\n\
+    --m\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\n\r\n%PDF\r\n\
+    --m\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"map.png\"\r\n\r\nPNG\r\n\
+    --m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"setup.exe\"\r\n\r\nMZ\r\n--m--\r\n";
+
+/// A message with plan.pdf (part 0), map.png (1) and setup.exe (2), selected, with downloads
+/// going to a folder of the test's own.
+fn with_files<'a>(cx: &'a mut gpui::TestAppContext, name: &str) -> (B, &'a mut VisualTestContext, std::path::PathBuf) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let raw = message("ola@example.com", "dan@example.com", "Files", crate::mail::now_secs(), FILES, PARTS);
+    mail.seed_message(folders[0], "1", &raw, Flags::default(), true);
+    let dir = std::env::temp_dir().join(format!("baa-reader-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    b.update(cx, |b, _| b.settings.web.download_dir = Some(dir.clone()));
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    (b, cx, dir)
+}
+
+fn files(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+#[gpui::test]
+fn a_dangerous_attachment_saves_only_on_a_second_press_after_a_pause_and_the_arming_lapses(cx: &mut gpui::TestAppContext) {
+    let (b, cx, dir) = with_files(cx, "armed");
+    let press = |b: &B, cx: &mut VisualTestContext| {
+        b.update_in(cx, |b, window, cx| b.save_attachment(2, window, cx));
+        cx.run_until_parked();
+    };
+    press(&b, cx);
+    assert!(files(&dir).is_empty(), "the first press only arms it");
+    press(&b, cx);
+    assert!(files(&dir).is_empty(), "a double-click is not a second decision");
+
+    cx.executor().advance_clock(super::reader::ARMED_FOR + std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.mail.as_ref().unwrap().reader.as_ref().unwrap().save_anyway.is_none()), "unanswered, it goes back to Save");
+    press(&b, cx);
+    assert!(files(&dir).is_empty(), "armed again, not saved");
+
+    cx.executor().advance_clock(crate::prompts::ACTIVATION_DELAY + std::time::Duration::from_millis(50));
+    press(&b, cx);
+    assert_eq!(files(&dir), ["setup.exe"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
+fn save_all_saves_the_safe_attachments_and_each_card_then_offers_show_in_finder(cx: &mut gpui::TestAppContext) {
+    let (b, cx, dir) = with_files(cx, "all");
+    assert!(drawn(cx, "mail-attachment-save-0") && !drawn(cx, "mail-attachment-reveal-0"));
+    let at = cx.debug_bounds("mail-save-all-0").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert_eq!(files(&dir), ["map.png", "plan.pdf"], "never the dangerous one");
+    assert!(drawn(cx, "mail-attachment-reveal-0") && drawn(cx, "mail-attachment-reveal-1"));
+    assert!(drawn(cx, "mail-attachment-save-2"));
+    b.read_with(cx, |b, _| assert_eq!(b.saved_downloads.len(), 2, "both in the Library"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
+fn save_as_asks_where_and_is_not_offered_for_a_dangerous_attachment(cx: &mut gpui::TestAppContext) {
+    let (b, cx, dir) = with_files(cx, "as");
+    right_click(cx, "mail-attachment-0");
+    assert_eq!(last_menu(&b, cx), ["Save", "Save As…", "Copy Name"]);
+    right_click(cx, "mail-attachment-2");
+    assert_eq!(last_menu(&b, cx), ["Save", "Copy Name"], "a dangerous file saves only through its two presses");
+
+    b.update(cx, |b, cx| b.save_attachment_as(0, cx));
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_new_path());
+    let picked = dir.join("Q3 plan.pdf");
+    cx.simulate_new_path_selection(move |_| Some(picked.clone()));
+    cx.run_until_parked();
+    assert_eq!(files(&dir), ["Q3 plan.pdf"]);
+    right_click(cx, "mail-attachment-0");
+    assert_eq!(last_menu(&b, cx), ["Show in Finder", "Copy Name"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[gpui::test]
+fn the_quick_reply_keeps_its_lines_and_sends_them_as_line_breaks(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    deliver(&mail, folders[0], "1", "Ola <ola@example.com>", "<p>one</p>", true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Reply, window, cx));
+    cx.simulate_input("Yes");
+    cx.simulate_keystrokes("shift-enter");
+    cx.simulate_input("at nine");
+    assert_eq!(quick_reply(&b, cx), "Yes\nat nine");
+    cx.simulate_keystrokes("escape");
+    assert_eq!(quick_reply(&b, cx), "Yes\nat nine", "Esc gives the keyboard back and keeps the text");
+    assert!(!b.update_in(cx, |b, window, _| b.quick_reply_has_keyboard(window)));
+
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Reply, window, cx));
+    cx.simulate_keystrokes("cmd-enter");
+    let sent = mail.draft(DraftId(1)).expect("sent");
+    assert!(sent.html.starts_with("<div>Yes<br>at nine</div>"), "{}", sent.html);
+}
+
+#[gpui::test]
+fn send_is_disabled_until_the_quick_reply_has_text(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    deliver(&mail, folders[0], "1", "ola@example.com", "<p>one</p>", true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    let at = cx.debug_bounds("mail-quick-send").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert!(mail.draft(DraftId(1)).is_none());
+    let _ = b;
+}
+
+fn in_thread(id: &str, parent: Option<&str>, from: &str, minute: u32) -> Vec<u8> {
+    let refs = parent.map(|p| format!("In-Reply-To: <{p}>\r\nReferences: <{p}>\r\n")).unwrap_or_default();
+    format!("From: {from}\r\nTo: dan@example.com\r\nSubject: Plans\r\nDate: Sun, 22 Nov 2026 10:{minute:02}:00 +0000\r\nMessage-ID: <{id}>\r\n{refs}{HTML}\r\n<p>{id}</p>").into_bytes()
+}
+
+#[gpui::test]
+fn the_conversation_list_shows_every_message_marks_the_shown_one_and_opens_a_picked_one(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let first = mail.seed_message(folders[0], "1", &in_thread("a@x", None, "ola@example.com", 0), Flags::default(), true);
+    let second = mail.seed_message(folders[0], "2", &in_thread("b@x", Some("a@x"), "kim@example.com", 5), Flags::default(), true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    assert_eq!(mail.conversation(thread).len(), 2, "one conversation");
+    let shown = |b: &B, cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.mail.as_ref().unwrap().reader.as_ref().unwrap().shown);
+    assert_eq!(shown(&b, cx), second);
+    let first_row: &'static str = Box::leak(format!("mail-earlier-{}", first.0).into_boxed_str());
+    let shown_row: &'static str = Box::leak(format!("mail-earlier-{}", second.0).into_boxed_str());
+    assert!(!drawn(cx, first_row));
+
+    let at = cx.debug_bounds("mail-earlier-toggle").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    for _ in 0..30 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert!(drawn(cx, first_row));
+    assert!(drawn(cx, shown_row), "the shown message is in the list too");
+
+    let at = cx.debug_bounds(first_row).unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert_eq!(shown(&b, cx), first);
+    assert!(page(&b, cx).unwrap().read_with(cx, |p, _| p.set_documents.borrow()[0].contains("a@x")));
+}
+
+#[gpui::test]
+fn a_cut_recipients_line_opens_to_every_address_each_with_its_menu(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let raw = message("ola@example.com", "dan@example.com, kim@example.com", "Plans", crate::mail::now_secs(), &format!("Cc: lee@example.com\r\n{HTML}"), "<p>x</p>");
+    mail.seed_message(folders[0], "1", &raw, Flags::default(), true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    assert!(!drawn(cx, "mail-recipient-2"));
+    let at = cx.debug_bounds("mail-recipients").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    assert!(drawn(cx, "mail-recipient-2"));
+    right_click(cx, "mail-recipient-2");
+    let menu = last_menu(&b, cx);
+    assert_eq!(menu[0], "Copy Address");
+    assert_eq!(menu.last().map(String::as_str), Some("New Message to lee@example.com"));
+}
+
+#[test]
+fn an_attachments_shown_name_keeps_its_real_extension_apart() {
+    use super::reader::shown_name;
+    assert_eq!(shown_name("invoice.pdf.exe"), ("invoice.pdf".into(), ".exe".into()));
+    assert_eq!(shown_name("invoice\u{202E}fdp.exe"), ("invoicefdp".into(), ".exe".into()), "no override hides the extension");
+    assert_eq!(shown_name("README"), ("README".into(), String::new()));
 }

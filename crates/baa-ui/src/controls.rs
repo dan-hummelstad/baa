@@ -53,8 +53,6 @@ pub(crate) enum State {
     /// On its way; the spinner holds still under reduce motion.
     Loading,
     /// It could not be had; give it a Retry action.
-    // ponytail: first used by the mail reader's "could not load", which lands after this.
-    #[allow(dead_code)]
     Error,
 }
 
