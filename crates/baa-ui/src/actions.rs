@@ -69,6 +69,12 @@ gpui::actions!(
         DeleteMessage,
         SearchMail,
         BackToList,
+        ArchiveMessage,
+        ToggleRead,
+        ToggleFlag,
+        NextMessage,
+        PreviousMessage,
+        OpenMessage,
     ]
 );
 

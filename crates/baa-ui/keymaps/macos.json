@@ -123,7 +123,10 @@
       "cmd-shift-f": "baa::ForwardMessage",
       "cmd-enter": "baa::SendMessage",
       "cmd-f": "baa::SearchMail",
-      "cmd-[": "baa::BackToList"
+      "cmd-[": "baa::BackToList",
+      "cmd-shift-u": "baa::ToggleRead",
+      "cmd-shift-l": "baa::ToggleFlag",
+      "ctrl-cmd-a": "baa::ArchiveMessage"
     }
   },
   {
@@ -135,7 +138,15 @@
   {
     "context": "Mail && !MailField && !Webview",
     "bindings": {
-      "escape": "baa::BackToList"
+      "escape": "baa::BackToList",
+      "down": "baa::NextMessage",
+      "j": "baa::NextMessage",
+      "up": "baa::PreviousMessage",
+      "k": "baa::PreviousMessage",
+      "enter": "baa::OpenMessage",
+      "e": "baa::ArchiveMessage",
+      "u": "baa::ToggleRead",
+      "/": "baa::SearchMail"
     }
   },
   {

@@ -12,6 +12,7 @@ pub(crate) use nav::inbox_unread;
 pub(crate) mod reader;
 pub(crate) mod setup;
 mod tabs;
+mod triage;
 #[cfg(test)]
 mod tests_codes;
 #[cfg(test)]
@@ -34,7 +35,10 @@ use futures::StreamExt;
 use gpui::{div, prelude::*, px, AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, KeyDownEvent, Stateful, Subscription, Window};
 
 use crate::{
-    actions::{BackToList, CloseTab, DeleteMessage, ForwardMessage, NewMessage, Reply, ReplyAll, SearchMail, SendMessage},
+    actions::{
+        ArchiveMessage, BackToList, CloseTab, DeleteMessage, ForwardMessage, NewMessage, NextMessage, OpenMessage, PreviousMessage, Reply, ReplyAll, SearchMail,
+        SendMessage, ToggleFlag, ToggleRead,
+    },
     browser::Browser,
     controls::{lean, Look},
     input::{self, TextField},
@@ -105,6 +109,11 @@ pub(crate) const MAIL_WIDE: f32 = 900.;
 
 /// Tells every window an account is gone, as a sync's `Changed` does, so what showed of it goes.
 pub(crate) fn account_removed(account: AccountId, cx: &mut App) {
+    mail_changed(account, cx);
+}
+
+/// Tells every window the account's lists changed outside a sync: something was held or let go.
+pub(crate) fn mail_changed(account: AccountId, cx: &mut App) {
     if let Some(events) = cx.try_global::<MailHub>().map(|hub| hub.events.clone()) {
         events.update(cx, |_, cx| cx.emit(Event::Changed { account }));
     }
@@ -138,6 +147,10 @@ pub(crate) struct MailUi<H: WebHost> {
     /// Verification codes offered to tabs (PLAN-mail.md §7).
     pub(crate) offers: code_offer::Offers,
     pub(crate) folded: std::collections::HashSet<AccountId>,
+    /// A two-finger swipe on a message row, while the fingers are down.
+    pub(crate) swipe: Option<triage::Swipe>,
+    /// The row whose conversation just left the list: the rows from here close up over it.
+    pub(crate) closing: usize,
     /// Made at the first sync with a window: a document is made in one.
     events: Option<Subscription>,
 }
@@ -236,6 +249,8 @@ impl<H: WebHost> Browser<H> {
                     synced_at: None,
                     offers: code_offer::Offers::default(),
                     folded: Default::default(),
+                    swipe: None,
+                    closing: 0,
                     events: None,
                 });
             }
@@ -515,7 +530,13 @@ impl<H: WebHost> Browser<H> {
             .on_action(hook::<H, ReplyAll>(|b, w, cx| b.reply_to_selected(true, w, cx), cx))
             .on_action(hook::<H, ForwardMessage>(|b, w, cx| b.forward_selected(w, cx), cx))
             .on_action(hook::<H, SendMessage>(|b, w, cx| b.send_front_draft(w, cx), cx))
-            .on_action(hook::<H, DeleteMessage>(|b, w, cx| b.delete_selected(w, cx), cx))
+            .on_action(hook::<H, DeleteMessage>(|b, w, cx| b.act_on_selected_thread(baa_mail::Action::Delete, w, cx), cx))
+            .on_action(hook::<H, ArchiveMessage>(|b, w, cx| b.act_on_selected_thread(baa_mail::Action::Archive, w, cx), cx))
+            .on_action(hook::<H, ToggleRead>(|b, w, cx| b.toggle_read_selected(w, cx), cx))
+            .on_action(hook::<H, ToggleFlag>(|b, w, cx| b.toggle_flag_selected(w, cx), cx))
+            .on_action(hook::<H, NextMessage>(|b, w, cx| b.step_selection(1, w, cx), cx))
+            .on_action(hook::<H, PreviousMessage>(|b, w, cx| b.step_selection(-1, w, cx), cx))
+            .on_action(hook::<H, OpenMessage>(|b, w, cx| b.open_selected(w, cx), cx))
             .on_action(hook::<H, SearchMail>(|b, w, cx| b.focus_mail_field(Field::Search, w, cx), cx))
             .on_action(cx.listener(|this, _: &BackToList, window, cx| {
                 if !this.back_to_list(window, cx) {

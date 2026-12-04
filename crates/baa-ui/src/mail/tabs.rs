@@ -2,19 +2,56 @@
 //! view; then one tab a draft (mocks A2/B2, A3/B3; WP-J). Which is in front is
 //! `ViewState::tab()`, the one model every part of the mail view reads.
 
-use baa_mail::{Preview, Tab};
+use baa_mail::{DraftId, Preview, Tab};
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, MouseButton, Window};
 
+use super::nav::item;
 use crate::{
-    browser::Browser,
-    controls::Look,
+    browser::{drop_in, menus::MenuEntry, Browser, MenuKind},
+    controls::{lean, Look},
     icons::icon,
     motion::Key,
     theme::{ascii, fade, mix, r, surface, Theme},
 };
 
+/// A title longer than this is cut, so its tab gets the whole title as a tooltip.
+const LONG_TITLE: usize = 28;
+
 impl<H: WebHost> Browser<H> {
+    pub(crate) fn mail_tab_menu(&self, tab: Tab) -> Vec<MenuEntry<H>> {
+        let Some(ui) = &self.mail else { return Vec::new() };
+        let others = ui.drafts.iter().any(|d| tab != Tab::Draft(d.id)) || (tab != Tab::Preview && ui.state.preview != Preview::Closed);
+        let close_others = item("Close Other Tabs", others, move |this, _, cx| this.close_other_mail_tabs(tab, cx));
+        match tab {
+            Tab::List => vec![item("New Message", true, |this, window, cx| this.new_message(window, cx)), MenuEntry::Separator, close_others],
+            _ => vec![item("Close Tab", true, move |this, _, cx| this.close_mail_tab_of(tab, cx)), close_others],
+        }
+    }
+
+    fn close_mail_tab_of(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        match tab {
+            Tab::Preview => self.close_preview(cx),
+            Tab::Draft(id) => self.request_close_draft(id, cx),
+            Tab::List => {}
+        }
+    }
+
+    /// Every tab but `keep` and the list's; a draft with changes still asks.
+    fn close_other_mail_tabs(&mut self, keep: Tab, cx: &mut Context<Self>) {
+        let Some(ui) = &self.mail else { return };
+        let drafts: Vec<DraftId> = ui.drafts.iter().map(|d| d.id).filter(|id| keep != Tab::Draft(*id)).collect();
+        if keep != Tab::Preview && ui.state.preview != Preview::Closed {
+            self.close_preview(cx);
+        }
+        for id in drafts {
+            self.request_close_draft(id, cx);
+        }
+        if keep != Tab::List {
+            self.show_tab(keep, cx);
+        }
+    }
+
     pub(crate) fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let Some(ui) = self.mail.as_mut() else { return };
         ui.state.set_tab(tab);
@@ -38,10 +75,8 @@ impl<H: WebHost> Browser<H> {
 
     /// ⌘W in mail: the tab in front closes, except the list's.
     pub(crate) fn close_mail_tab(&mut self, cx: &mut Context<Self>) {
-        match self.mail.as_ref().map(|m| m.state.tab()) {
-            Some(Tab::Preview) => self.close_preview(cx),
-            Some(Tab::Draft(id)) => self.request_close_draft(id, cx),
-            _ => {}
+        if let Some(tab) = self.mail.as_ref().map(|m| m.state.tab()) {
+            self.close_mail_tab_of(tab, cx);
         }
     }
 
@@ -58,35 +93,44 @@ impl<H: WebHost> Browser<H> {
         let front = ui.state.tab();
         let dim: Hsla = surface::muted().into();
         let paper = self.theme().paper();
-        let tab = |key: Key, lit: bool, cx: &mut Context<Self>| {
-            let (h, _) = self.touch(key, true);
+        let tab = |key: Key, of: Tab, cx: &mut Context<Self>| {
+            let lit = front == of;
+            let (h, p) = self.touch(key, true);
             let el = div().id(key).flex().min_w_0().items_center().h(px(28.)).px(px(10.)).gap(px(6.)).text_size(px(12.));
             let el = if ascii() {
                 el.border_1().border_color(if lit { surface::ink().into() } else { mix(surface::border().into(), surface::muted().into(), h) })
             } else {
-                el.rounded(r(8.)).bg(if lit { surface::key().into() } else { fade(paper.hover, h) }).when(lit, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                let fill = if lit { surface::key().into() } else { fade(paper.hover, h) };
+                el.rounded(r(8.)).bg(lean(fill, surface::muted().into(), 0., p)).when(lit, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
             };
-            self.wire(el, key, true, cx)
+            let el = el.when(of != Tab::List, |d| d.on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, _, cx| this.close_mail_tab_of(of, cx))));
+            self.with_menu(self.wire(el, key, true, cx), key, MenuKind::MailTab(of), cx)
         };
-        let label = |text: String| div().min_w_0().overflow_hidden().whitespace_nowrap().child(text);
+        let long = |text: &str| text.chars().count() > LONG_TITLE;
+        let label = |text: String| div().min_w_0().truncate().child(text);
         let (title, count, _) = self.list_title();
-        let list = tab(("mail-tab-list", 0), front == Tab::List, cx)
+        let list = tab(("mail-tab-list", 0), Tab::List, cx)
             .debug_selector(|| "mail-tab-list".into())
-            .flex_none()
+            .flex_shrink_0()
+            .max_w(px(240.))
             .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::List, cx)))
-            .child(title)
-            .when(count > 0, |d| d.child(div().text_color(dim).child(count.to_string())));
+            .child(label(title))
+            .when(count > 0, |d| d.child(div().flex_none().text_color(dim).child(count.to_string())));
         let preview = ui.reader.as_ref().filter(|_| ui.state.preview != Preview::Closed).map(|reader| {
             let subject = reader.message().map(|m| m.subject.trim()).filter(|s| !s.is_empty()).unwrap_or("(no subject)").to_owned();
+            let key = ("mail-tab-preview", 0);
+            let shown = self.lit(key) > 0.01 || front == Tab::Preview;
+            let close = self.close_button(("mail-tab-preview-x", 0), dim, shown, cx, |this, cx| this.close_preview(cx));
             // Italic, as an editor marks its preview tab: the next conversation opened replaces it.
-            let close = self.close_button(("mail-tab-preview-x", 0), dim, cx, |this, cx| this.close_preview(cx));
-            tab(("mail-tab-preview", 0), front == Tab::Preview, cx)
+            let el = tab(key, Tab::Preview, cx)
                 .debug_selector(|| "mail-tab-preview".into())
                 .max_w(px(220.))
                 .italic()
                 .on_click(cx.listener(|this, _, _, cx| this.show_tab(Tab::Preview, cx)))
-                .child(label(subject))
-                .child(close)
+                .child(label(subject.clone()))
+                .child(close);
+            let el = if long(&subject) { self.tip(el, subject, None) } else { el };
+            drop_in(el, ("mail-tab-preview-in", reader.thread.0)).into_any_element()
         });
         let drafts = ui.drafts.iter().map(|draft| {
             let id = draft.id;
@@ -94,14 +138,23 @@ impl<H: WebHost> Browser<H> {
                 "" => "New message".to_owned(),
                 subject => subject.to_owned(),
             };
-            let close = self.close_button(("mail-draft-tab-x", id.0), dim, cx, move |this, cx| this.request_close_draft(id, cx));
-            tab(("mail-draft-tab", id.0), front == Tab::Draft(id), cx)
+            let key = ("mail-draft-tab", id.0);
+            let hovered = self.lit(key) > 0.01;
+            let close = self.close_button(("mail-draft-tab-x", id.0), dim, hovered || front == Tab::Draft(id), cx, move |this, cx| this.request_close_draft(id, cx));
+            // A draft with changes shows its dot where the × is until the pointer is on the tab.
+            let dot = draft.dirty && !hovered;
+            let el = tab(key, Tab::Draft(id), cx)
                 .debug_selector(move || format!("mail-draft-tab-{}", id.0))
                 .max_w(px(220.))
+                .min_w(px(80.))
+                .flex_shrink(1.)
                 .on_click(cx.listener(move |this, _, _, cx| this.show_tab(Tab::Draft(id), cx)))
-                .child(label(name))
-                .when(draft.dirty, |d| d.child(div().flex_none().text_color(dim).child("●")))
-                .child(close)
+                .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                .child(div().relative().flex_none().size(px(16.)).child(close.when(dot, |d| d.opacity(0.))).when(dot, |d| {
+                    d.child(div().absolute().inset_0().flex().items_center().justify_center().text_color(dim).child("●"))
+                }));
+            let el = if long(&name) { self.tip(el, name, None) } else { el };
+            drop_in(el, ("mail-draft-tab-in", id.0)).into_any_element()
         }).collect::<Vec<_>>();
         let plus = self.pressable(("mail-new-message", 0), Look::Icon("plus"), true, &paper, cx).on_click(cx.listener(|this, _, window, cx| this.new_message(window, cx)));
         let plus = self.tip(plus, "New Message", Some(Box::new(crate::actions::NewMessage)));
@@ -124,9 +177,11 @@ impl<H: WebHost> Browser<H> {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// A tab's ×: a click closes it without also choosing it.
-    fn close_button(&self, key: Key, dim: Hsla, cx: &mut Context<Self>, run: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
+    /// A tab's ×: a click closes it without also choosing it. Faint unless its tab is in front
+    /// or under the pointer, as a browser tab's.
+    fn close_button(&self, key: Key, dim: Hsla, shown: bool, cx: &mut Context<Self>, run: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
         let (h, _) = self.touch(key, true);
+        let tone = mix(dim, surface::ink().into(), h);
         let el = div()
             .id(key)
             .debug_selector(move || format!("{}-{}", key.0, key.1))
@@ -141,7 +196,7 @@ impl<H: WebHost> Browser<H> {
                 cx.stop_propagation();
                 run(this, cx)
             }))
-            .child(icon("x", 11., mix(dim, surface::ink().into(), h)));
-        self.wire(el, key, true, cx)
+            .child(icon("x", 11., if shown { tone } else { fade(tone, 0.35) }));
+        self.tip(self.wire(el, key, true, cx), "Close Tab", Some(Box::new(crate::actions::CloseTab)))
     }
 }

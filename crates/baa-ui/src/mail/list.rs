@@ -2,13 +2,19 @@
 
 use std::ops::Range;
 
-use baa_mail::{AccountId, Category, Filter, FolderId, Role, Row, SyncState, Tab, ThreadId, View};
+use baa_mail::{AccountId, Action, Category, Filter, FolderId, Role, Row, SyncState, Tab, ThreadId, View};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedString, Window};
 
-use super::{nav::inbox_unread, now_secs};
+use super::{
+    nav::inbox_unread,
+    now_secs,
+    triage::{swipe_key, SWIPE_COMMIT},
+};
 use crate::{
-    browser::Browser,
+    actions,
+    browser::{Browser, MenuKind},
+    motion::Feel,
     controls::{view_state, Look, State},
     icons::icon,
     input::{Key, TextField},
@@ -244,20 +250,13 @@ impl<H: WebHost> Browser<H> {
         let chips = (accounts.len() > 1).then(|| {
             let chip = |key: u64, label: String, dot: Option<Hsla>, n: u32, account: Option<AccountId>, cx: &mut Context<Self>| {
                 let on = view.account == account;
-                div()
-                    .id(("mail-chip", key))
+                self.pressable(("mail-chip", key), Look::Chip(on), true, &theme.paper(), cx)
                     .h(px(22.))
                     .px(px(8.))
-                    .flex()
-                    .items_center()
                     .gap(px(5.))
-                    .rounded(r(11.))
-                    .border_1()
-                    .border_color(if on { theme.accent } else { surface::border().into() })
-                    .when(on, |d| d.bg(surface::key()))
                     .text_size(px(11.))
-                    .children(dot.map(|c| div().size(px(6.)).rounded_full().bg(c)))
-                    .child(label)
+                    .children(dot.map(|c| div().flex_none().size(px(6.)).rounded_full().bg(c)))
+                    .child(div().min_w_0().max_w(px(180.)).truncate().child(label))
                     .when(n > 0, |d| d.child(div().text_color(surface::muted()).child(n.to_string())))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scope(account, cx)))
             };
@@ -273,7 +272,12 @@ impl<H: WebHost> Browser<H> {
         let body = if accounts.is_empty() {
             self.list_empty(State::Empty("mail"), "No mail account in this Space", true, theme, cx)
         } else if count == 0 && searching {
-            self.list_empty(State::Empty("search"), "No messages match", false, theme, cx)
+            let clear = self
+                .pressable(("mail-clear-search", 0), Look::Text, true, &theme.paper(), cx)
+                .child("Clear Search")
+                .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx)))
+                .into_any_element();
+            view_state(State::Empty("search"), format!("No messages match “{}”", view.search), Some(clear), &theme.paper()).size_full().into_any_element()
         } else if count == 0 && first_sync {
             self.list_empty(State::Loading, "Getting your mail…", false, theme, cx)
         } else if count == 0 {
@@ -303,7 +307,8 @@ impl<H: WebHost> Browser<H> {
         });
 
         let pills = self.render_pills(&view, theme, cx);
-        col.child(header).children(pills).children(chips).child(div().flex_1().min_h_0().child(body)).children(status).into_any_element()
+        let body = self.with_menu(div().id("mail-list-body").flex_1().min_h_0().child(body), ("mail-list-body", 0), MenuKind::MailList, cx);
+        col.child(header).children(pills).children(chips).child(body).children(status).into_any_element()
     }
 
     fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -322,6 +327,7 @@ impl<H: WebHost> Browser<H> {
         let accounts = mail.accounts(space);
         let now = local(now_secs());
         let start = range.start;
+        let close = ROW_H * self.motion.get(("mail-close", 0), Feel::Glide);
         mail.rows(&view, range)
             .iter()
             .enumerate()
@@ -330,12 +336,17 @@ impl<H: WebHost> Browser<H> {
                     true => account_colour(accounts.iter().position(|a| a.id == row.account).unwrap_or(0)),
                     false => theme.accent,
                 };
-                self.list_row(theme, start + n, row, dot, now, cx)
+                let index = start + n;
+                let drop = if index >= ui.closing { close } else { 0. };
+                self.list_row(theme, index, row, dot, now, drop, cx)
             })
             .collect()
     }
 
-    fn list_row(&self, theme: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, cx: &mut Context<Self>) -> AnyElement {
+    /// `drop`: how far it still sits below its place, while the list closes up over a row
+    /// that left.
+    #[allow(clippy::too_many_arguments)]
+    fn list_row(&self, theme: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, drop: f32, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.mail.as_ref().is_some_and(|ui| ui.state.selected == Some(row.thread));
         let thread = row.thread;
         let mark = |name: &'static str, glyph: &'static str, c: Hsla| if ascii() { div().text_size(px(11.)).text_color(c).child(glyph).into_any_element() } else { icon(name, 12., c).into_any_element() };
@@ -364,22 +375,53 @@ impl<H: WebHost> Browser<H> {
         let key = ("mail-row", index as u64);
         let (h, p) = self.touch(key, true);
         let sel = self.follow(key, selected, cx);
+        let offset = self.motion.get(swipe_key(thread), Feel::Glide);
+        let paper = theme.paper();
+        let unread = row.unread;
+        let dot_key = ("mail-dot", index as u64);
+        let ring = self.lit(dot_key).max(h * 0.5);
+        let dot = div()
+            .id(dot_key)
+            .debug_selector(move || format!("mail-dot-{index}"))
+            .flex_none()
+            .w(px(22.))
+            .h(px(30.))
+            .pt(px(12.))
+            .flex()
+            .justify_center()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.toggle_read(thread, window, cx);
+            }))
+            .child(match unread {
+                true => div().size(px(8.)).rounded_full().bg(dot),
+                false => div().size(px(8.)).rounded_full().border_1().border_color(fade(dot, ring)),
+            });
+        let dot = self.tip(self.wire(dot, dot_key, true, cx), if unread { "Mark as Read" } else { "Mark as Unread" }, Some(Box::new(actions::ToggleRead)));
+        let quick = (h > 0.01 && offset == 0.).then(|| self.quick_actions(index, thread, row, h, &paper, cx));
+        let card = div()
+            .relative()
+            .left(px(offset))
+            .size_full()
+            .flex()
+            .rounded(r(8.))
+            .mx(px(2. * p))
+            .bg(mix(mix(surface::bg().into(), paper.hover, h), surface::key().into(), sel))
+            .child(dot)
+            .child(text)
+            .children(quick);
         let el = div()
             .id(key)
             .debug_selector(|| format!("mail-row-{index}"))
+            .relative()
+            .top(px(drop))
             .w_full()
             .h(px(ROW_H))
             .px(px(6.))
-            .child(
-                div()
-                    .size_full()
-                    .flex()
-                    .rounded(r(8.))
-                    .mx(px(2. * p))
-                    .bg(mix(fade(theme.paper().hover, h), surface::key().into(), sel))
-                    .child(div().flex_none().w(px(22.)).pt(px(12.)).flex().justify_center().when(row.unread, |d| d.child(div().size(px(8.)).rounded_full().bg(dot))))
-                    .child(text),
-            )
+            .children(self.swipe_reveal(thread, row.account, offset, theme))
+            .child(card)
+            .on_scroll_wheel(cx.listener(move |this, e, window, cx| this.on_row_scroll(thread, e, window, cx)))
             .on_drag(DraggedThread { thread, subject: row.subject.clone().into(), theme: *theme }, |d, _, _, cx| cx.new(|_| d.clone()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 if let Some(ui) = &mut this.mail {
@@ -388,7 +430,76 @@ impl<H: WebHost> Browser<H> {
                 }
                 this.select_thread(thread, window, cx);
             }));
-        self.wire(el, key, true, cx).into_any_element()
+        let el = self.wire(el, key, true, cx);
+        self.with_menu(el, key, MenuKind::MailRow(thread), cx).into_any_element()
+    }
+
+    /// Over the date while the pointer is on a row: archive, delete, flag and read, with their keys.
+    fn quick_actions(&self, index: usize, thread: ThreadId, row: &Row, h: f32, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let n = index as u64;
+        let button = |name: &'static str, glyph: &'static str, tip: &'static str, action: Box<dyn gpui::Action>, enabled: bool, run: fn(&mut Self, ThreadId, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
+            let el = self.pressable((name, n), Look::Icon(glyph), enabled, paper, cx).on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                run(this, thread, window, cx);
+            }));
+            self.tip(el, tip, Some(action))
+        };
+        let archive = self.archive_of(row.account).is_some();
+        div()
+            .absolute()
+            .top(px(4.))
+            .right(px(8.))
+            .flex()
+            .gap(px(1.))
+            .p(px(2.))
+            .rounded(r(8.))
+            .bg(mix(surface::bg().into(), paper.hover, h))
+            .opacity(h)
+            .child(button("mail-quick-archive", "archive", "Archive", Box::new(actions::ArchiveMessage), archive, |b, t, w, cx| b.act_on_thread(t, Action::Archive, w, cx), cx))
+            .child(button("mail-quick-delete", "trash-2", "Delete", Box::new(actions::DeleteMessage), true, |b, t, w, cx| b.act_on_thread(t, Action::Delete, w, cx), cx))
+            .child(button("mail-quick-flag", "flag", if row.flagged { "Unflag" } else { "Flag" }, Box::new(actions::ToggleFlag), true, |b, t, w, cx| b.toggle_flag(t, w, cx), cx))
+            .child(button("mail-quick-read", if row.unread { "mail-open" } else { "mail" }, if row.unread { "Mark as Read" } else { "Mark as Unread" }, Box::new(actions::ToggleRead), true, |b, t, w, cx| b.toggle_read(t, w, cx), cx))
+    }
+
+    /// What a swipe will do, under the row as it moves aside: past the commit point it fills in.
+    fn swipe_reveal(&self, thread: ThreadId, account: AccountId, offset: f32, theme: &Theme) -> Option<impl IntoElement> {
+        if offset.abs() < 0.5 {
+            return None;
+        }
+        let ready = offset.abs() >= SWIPE_COMMIT;
+        let unread = self.mail.as_ref().is_some_and(|m| m.mail.conversation(thread).iter().any(|m| m.unread));
+        let (glyph, word, tone): (&str, &str, Hsla) = match (offset > 0., self.archive_of(account).is_some()) {
+            (true, _) => (if unread { "mail-open" } else { "mail" }, if unread { "Read" } else { "Unread" }, theme.accent),
+            (false, true) => ("archive", "Archive", gpui::hsla(0.38, 0.55, 0.42, 1.)),
+            (false, false) => ("trash-2", "Delete", surface::warn().into()),
+        };
+        let ink = if ready { gpui::white() } else { tone };
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(6.))
+                .right(px(6.))
+                .px(px(18.))
+                .flex()
+                .items_center()
+                .when(offset < 0., |d| d.justify_end())
+                .rounded(r(8.))
+                .bg(fade(tone, if ready { 0.9 } else { 0.18 }))
+                .text_size(px(12.))
+                .text_color(ink)
+                .child(if ascii() { div().child(word).into_any_element() } else { icon(glyph, 16., ink).into_any_element() }),
+        )
+    }
+
+    /// Esc in the search field with text, and the empty search's Clear Search.
+    fn clear_search(&mut self, cx: &mut Context<Self>) {
+        let Some(ui) = &mut self.mail else { return };
+        ui.search = TextField::default();
+        ui.state.scroll = 0;
+        ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        cx.notify();
     }
 
     /// A key in the search field; `before` is its text before the key.
@@ -399,13 +510,14 @@ impl<H: WebHost> Browser<H> {
                 ui.state.scroll = 0;
                 ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
             }
-            Key::Cancel => {
-                ui.search = TextField::default();
-                ui.state.scroll = 0;
-                ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+            Key::Cancel if !ui.search.text.is_empty() => self.clear_search(cx),
+            Key::Cancel => self.leave_mail_field(window, cx),
+            Key::Submit | Key::Down => {
                 self.leave_mail_field(window, cx);
+                if self.mail.as_ref().is_some_and(|m| m.state.selected.is_none()) {
+                    self.step_selection(1, window, cx);
+                }
             }
-            Key::Submit | Key::Down => self.leave_mail_field(window, cx),
             _ => {}
         }
     }

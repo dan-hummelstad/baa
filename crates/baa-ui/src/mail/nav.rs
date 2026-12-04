@@ -1,18 +1,18 @@
 //! The Fold's Mail section: every account with its folders. The mail itself stays in the
 //! mail view; picking a folder here opens it there.
 
-use baa_mail::{AccountId, Filter, Folder, FolderId, Role, View};
+use baa_mail::{AccountId, Filter, Folder, FolderId, Role, SyncState, View};
 use baa_model::SpaceId;
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, SharedString, Window};
+use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, Hsla, SharedString, Transformation, Window};
 
 use super::{list::account_colour, Field};
 use crate::{
-    browser::{feel, menus::MenuEntry, Browser, MenuKind},
+    browser::{drop_in, menus::MenuEntry, Browser, MenuKind},
     controls::{on_accent, Look},
     icons::icon,
     library::{fold_rule, fold_search, ink_soft, plural},
-    motion::{Feel, Key},
+    motion::Key,
     theme::{ascii, fade, mix, r, Theme},
 };
 
@@ -46,9 +46,104 @@ struct NavRow {
     selected: bool,
     indent: bool,
     unread: bool,
+    menu: Option<MenuKind>,
 }
 
 impl<H: WebHost> Browser<H> {
+    pub(crate) fn mail_account_menu(&self, account: AccountId) -> Vec<MenuEntry<H>> {
+        let (Some(ui), Some((mail, space))) = (&self.mail, self.mail_space()) else { return Vec::new() };
+        let folders = mail.folders(space);
+        let inboxes: Vec<FolderId> = folders.iter().filter(|f| f.account == account && f.role == Role::Inbox).map(|f| f.id).collect();
+        let unread = inbox_unread(&folders, Some(account)) > 0;
+        let view = View { space, folder: None, account: Some(account), filter: Filter::All, search: String::new() };
+        let folded = ui.folded.contains(&account);
+        vec![
+            item("Check for New Mail", true, move |this, _, _| this.check_folders(&inboxes)),
+            item("Mark All as Read", unread, move |this, _, _| this.read_all(&view)),
+            MenuEntry::Separator,
+            item(if folded { "Expand" } else { "Collapse" }, true, move |this, _, cx| this.toggle_fold(account, cx)),
+            MenuEntry::Separator,
+            item("Account Settings…", true, |this, _, cx| this.open_mail_settings(cx)),
+        ]
+    }
+
+    pub(crate) fn mail_folder_menu(&self, folder: FolderId) -> Vec<MenuEntry<H>> {
+        let Some((mail, space)) = self.mail_space() else { return Vec::new() };
+        let unread = mail.folders(space).iter().any(|f| f.id == folder && f.unread > 0);
+        let view = View { space, folder: Some(folder), account: None, filter: Filter::All, search: String::new() };
+        vec![
+            item("Open", true, move |this, _, cx| this.open_nav_folder(folder, cx)),
+            item("Mark All as Read", unread, move |this, _, _| this.read_all(&view)),
+            item("Check for New Mail", true, move |this, _, _| this.check_folders(&[folder])),
+        ]
+    }
+
+    fn check_folders(&self, folders: &[FolderId]) {
+        if let Some(ui) = &self.mail {
+            folders.iter().for_each(|f| ui.mail.check_folder(*f));
+        }
+    }
+
+    fn read_all(&self, view: &View) {
+        if let Some(ui) = &self.mail {
+            ui.mail.read_all(view);
+        }
+    }
+
+    fn toggle_fold(&mut self, account: AccountId, cx: &mut Context<Self>) {
+        if let Some(ui) = &mut self.mail {
+            if !ui.folded.remove(&account) {
+                ui.folded.insert(account);
+            }
+        }
+        cx.notify();
+    }
+
+    fn open_nav_folder(&mut self, folder: FolderId, cx: &mut Context<Self>) {
+        self.check_folders(&[folder]);
+        self.open_folder(Some(folder), cx)
+    }
+
+    /// What an account's header says about its sync, after the provider name.
+    fn account_status(&self, id: AccountId, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let state = *self.mail.as_ref()?.status.get(&id)?;
+        let soft = ink_soft(theme);
+        let glyph = |name: &'static str, tone: Hsla, text: &'static str, tip: &'static str| {
+            let el = div().id(("nav-status", id.0)).flex_none().text_size(px(10.5)).text_color(tone);
+            let el = if ascii() { el.child(text) } else { el.child(icon(name, 12., tone)) };
+            self.tip(el, tip, None).into_any_element()
+        };
+        match state {
+            SyncState::Synced => None,
+            SyncState::Syncing if ascii() => Some(glyph("", soft, "…", "Checking for mail…")),
+            SyncState::Syncing => Some(
+                self.tip(
+                    div().id(("nav-status", id.0)).flex_none().child(icon("loader-circle", 12., soft).with_animation(
+                        ("nav-spin", id.0),
+                        Animation::new(std::time::Duration::from_millis(900)).repeat(),
+                        |i, t| i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU))),
+                    )),
+                    "Checking for mail…",
+                    None,
+                )
+                .into_any_element(),
+            ),
+            SyncState::Offline => Some(glyph("cloud-off", soft, "offline", "Offline")),
+            SyncState::SignInAgain => {
+                let warn = crate::theme::surface::warn().into();
+                let sign_in = self
+                    .pressable(("nav-sign-in", id.0), Look::Text, true, theme, cx)
+                    .child(if ascii() { "! sign in" } else { "Sign In…" })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_mail_settings(cx);
+                    }));
+                let mark = (!ascii()).then(|| glyph("triangle-alert", warn, "", "Sign in again"));
+                Some(div().flex_none().flex().items_center().gap(px(4.)).children(mark).child(sign_in).into_any_element())
+            }
+        }
+    }
+
     pub(crate) fn render_nav(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let root = div().size_full().debug_selector(|| "mail-nav".into());
         let (Some(ui), Some((mail, space))) = (&self.mail, self.mail_space()) else { return root.into_any_element() };
@@ -106,6 +201,7 @@ impl<H: WebHost> Browser<H> {
                 selected: in_folder(None) && scope.is_none(),
                 indent: false,
                 unread: true,
+                menu: None,
             };
             list = list.child(self.nav_row(theme, all, cx, |this, _, cx| this.open_folder(None, cx)));
             for (n, (filter, name, glyph)) in [(Filter::Unread, "Unread", "circle-dot"), (Filter::Flagged, "Flagged", "flag")].into_iter().enumerate() {
@@ -117,6 +213,7 @@ impl<H: WebHost> Browser<H> {
                     selected: ui.filter == filter && ui.state.folder.is_none(),
                     indent: false,
                     unread: false,
+                    menu: None,
                 };
                 list = list.child(self.nav_row(theme, row, cx, move |this, _, cx| this.open_list(None, filter, cx)));
             }
@@ -126,7 +223,8 @@ impl<H: WebHost> Browser<H> {
                 let id = account.id;
                 let folded = ui.folded.contains(&id);
                 let key = ("nav-account", id.0);
-                let h = self.motion.get(key, Feel::Hover);
+                let (h, p) = self.touch(key, true);
+                let open = self.follow(("nav-fold", id.0), !folded, cx);
                 let own_unread = inbox_unread(&folders, Some(id));
                 let header = div()
                     .id(key)
@@ -139,23 +237,19 @@ impl<H: WebHost> Browser<H> {
                     .items_center()
                     .gap(px(8.))
                     .rounded(r(8.))
-                    .bg(fade(theme.hover, h * 0.5))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(ui) = &mut this.mail {
-                            if !ui.folded.remove(&id) {
-                                ui.folded.insert(id);
-                            }
-                        }
-                        cx.notify();
-                    }))
-                    .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 12., ink_soft(theme)))
+                    .bg(fade(theme.hover, (h * 0.5 + p * 0.25).min(1.)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(id, cx)))
+                    .child(icon("chevron-down", 12., ink_soft(theme)).with_transformation(Transformation::rotate(gpui::radians(-(1. - open) * std::f32::consts::FRAC_PI_2))))
                     .child(div().flex_none().size(px(8.)).rounded_full().bg(account_colour(i)))
                     .child(div().min_w_0().truncate().text_size(px(12.)).font_weight(gpui::FontWeight::BOLD).text_color(ink).child(account.address.clone()))
-                    .child(div().flex_1().text_size(px(10.5)).text_color(ink_soft(theme)).child(crate::settings::mail::provider_name(account.provider)))
+                    .child(div().flex_none().text_size(px(10.5)).text_color(ink_soft(theme)).child(crate::settings::mail::provider_name(account.provider)))
+                    .children(self.account_status(id, theme, cx))
+                    .child(div().flex_1())
                     .when(folded && own_unread > 0, |d| {
-                        d.child(div().text_size(px(11.)).font_weight(gpui::FontWeight::BOLD).text_color(theme.accent).child(own_unread.to_string()))
+                        d.child(count_label(format!("nav-count-{}-{}-{own_unread}", key.0, key.1), own_unread as usize, theme.accent, true))
                     });
-                list = list.child(feel(header, key, cx).cursor_pointer());
+                let header = self.tip(self.with_menu(self.wire(header, key, true, cx), key, MenuKind::MailAccount(id), cx), account.address.clone(), None);
+                list = list.child(header);
                 if folded {
                     continue;
                 }
@@ -173,13 +267,9 @@ impl<H: WebHost> Browser<H> {
                         selected: in_folder(Some(folder)) || (inbox && in_folder(None) && scope == Some(id)),
                         indent: true,
                         unread: inbox,
+                        menu: Some(MenuKind::MailFolder(folder)),
                     };
-                    list = list.child(self.nav_row(theme, row, cx, move |this, _, cx| {
-                        if let Some(mail) = &this.mail {
-                            mail.mail.check_folder(folder);
-                        }
-                        this.open_folder(Some(folder), cx)
-                    }));
+                    list = list.child(self.nav_row(theme, row, cx, move |this, _, cx| this.open_nav_folder(folder, cx)));
                 }
             }
         }
@@ -261,20 +351,28 @@ impl<H: WebHost> Browser<H> {
                 .child(icon(row.icon, 14., if row.selected { theme.accent } else { theme.ink_muted }))
         };
         let count_tone = if row.unread { theme.accent } else { ink_soft(theme) };
-        feel(
-            el.child(div().flex_1().min_w_0().truncate().child(row.label)).when(row.count > 0, |d| {
-                d.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(count_tone)
-                        .when(row.unread, |d| d.font_weight(gpui::FontWeight::BOLD))
-                        .child(row.count.to_string()),
-                )
-            }),
-            row.key,
-            cx,
-        )
-        .cursor_pointer()
+        let el = el.child(div().flex_1().min_w_0().truncate().child(row.label)).when(row.count > 0, |d| {
+            d.child(count_label(format!("nav-count-{name}-{n}-{}", row.count), row.count, count_tone, row.unread))
+        });
+        let el = self.wire(el, row.key, true, cx);
+        match row.menu {
+            Some(kind) => self.with_menu(el, row.key, kind, cx),
+            None => el,
+        }
         .into_any_element()
+    }
+}
+
+pub(crate) fn item<H: WebHost>(label: &str, enabled: bool, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
+    MenuEntry::Item { label: label.into(), checked: false, enabled, run: Box::new(run) }
+}
+
+/// An unread count; a new number fades in rather than cutting.
+fn count_label(id: String, count: usize, tone: Hsla, bold: bool) -> AnyElement {
+    let el = div().flex_none().text_size(px(11.)).text_color(tone).when(bold, |d| d.font_weight(gpui::FontWeight::BOLD)).child(count.to_string());
+    if ascii() {
+        el.into_any_element()
+    } else {
+        drop_in(el, gpui::ElementId::Name(id.into())).into_any_element()
     }
 }

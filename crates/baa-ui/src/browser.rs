@@ -137,6 +137,16 @@ pub(crate) enum MenuKind {
     MailFrom(baa_mail::DraftId),
     /// Right-clicks in the mail reading pane.
     MailReader(crate::mail::reader::ReaderMenu),
+    /// A conversation in the message list.
+    MailRow(baa_mail::ThreadId),
+    /// The message list's empty area.
+    MailList,
+    /// An account's header in the mail nav.
+    MailAccount(baa_mail::AccountId),
+    /// A folder in the mail nav.
+    MailFolder(baa_mail::FolderId),
+    /// A tab of the mail view's tab strip.
+    MailTab(baa_mail::Tab),
 }
 
 pub struct Browser<H: WebHost> {

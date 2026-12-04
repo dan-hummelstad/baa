@@ -265,6 +265,11 @@ impl<H: WebHost> Browser<H> {
             MenuKind::MailFrom(draft) => return self.mail_from_menu(draft),
             MenuKind::MailReader(ref menu) => return self.reader_menu(menu),
             MenuKind::Chat(m) => return self.chat_menu(m),
+            MenuKind::MailRow(thread) => return self.mail_row_menu(thread),
+            MenuKind::MailList => return self.mail_list_menu(),
+            MenuKind::MailAccount(account) => return self.mail_account_menu(account),
+            MenuKind::MailFolder(folder) => return self.mail_folder_menu(folder),
+            MenuKind::MailTab(tab) => return self.mail_tab_menu(tab),
             MenuKind::ChatContext => {
                 let shown = self.chat_context();
                 let space = self.active_space().map(|s| s.id);

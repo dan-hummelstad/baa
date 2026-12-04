@@ -340,3 +340,60 @@ fn a_tabs_x_closes_it_without_choosing_it(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     assert_eq!((tab(&b, cx), preview(&b, cx)), (Tab::List, Preview::Closed));
 }
+
+fn drafts(b: &B, cx: &mut VisualTestContext) -> Vec<baa_mail::DraftId> {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().drafts.iter().map(|d| d.id).collect())
+}
+
+fn new_draft(b: &B, cx: &mut VisualTestContext) -> baa_mail::DraftId {
+    b.update_in(cx, |b, window, cx| b.new_message(window, cx));
+    cx.run_until_parked();
+    *drafts(b, cx).last().expect("a draft")
+}
+
+#[gpui::test]
+fn a_middle_click_on_a_draft_tab_closes_it(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _, _) = narrow(cx);
+    let draft = new_draft(&b, cx);
+    let at = cx.debug_bounds(Box::leak(format!("mail-draft-tab-{}", draft.0).into_boxed_str())).unwrap().center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Middle, gpui::Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Middle, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(drafts(&b, cx).is_empty());
+}
+
+fn tab_menu(b: &B, cx: &mut VisualTestContext, tab: Tab) -> Vec<(String, bool)> {
+    b.read_with(cx, |b, _| {
+        b.mail_tab_menu(tab)
+            .into_iter()
+            .map(|e| match e {
+                crate::browser::menus::MenuEntry::Item { label, enabled, .. } => (label, enabled),
+                _ => ("---".into(), false),
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn close_other_tabs_on_a_draft_closes_the_preview_and_the_other_drafts(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, _) = narrow(cx);
+    let t = thread(&mail, &b, cx, 0);
+    select(&b, cx, t);
+    let (first, second) = (new_draft(&b, cx), new_draft(&b, cx));
+    assert_eq!(tab_menu(&b, cx, Tab::Draft(first)), [("Close Tab".to_string(), true), ("Close Other Tabs".to_string(), true)]);
+    b.update_in(cx, |b, window, cx| {
+        let Some(crate::browser::menus::MenuEntry::Item { run, .. }) = b.mail_tab_menu(Tab::Draft(first)).into_iter().nth(1) else { panic!() };
+        run(b, window, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(drafts(&b, cx), [first], "{second:?} closed");
+    assert_eq!((tab(&b, cx), preview(&b, cx)), (Tab::Draft(first), Preview::Closed));
+}
+
+#[gpui::test]
+fn the_list_tab_s_close_other_tabs_waits_for_another_tab(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _, _) = narrow(cx);
+    assert_eq!(tab_menu(&b, cx, Tab::List).last(), Some(&("Close Other Tabs".to_string(), false)));
+    new_draft(&b, cx);
+    assert_eq!(tab_menu(&b, cx, Tab::List).last(), Some(&("Close Other Tabs".to_string(), true)));
+}

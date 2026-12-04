@@ -15,7 +15,7 @@ use crate::{
 /// How long a toast stays before it fades.
 const TOAST_FOR: std::time::Duration = std::time::Duration::from_millis(2600);
 /// A toast with Undo stays longer, so there is time to reach it.
-const UNDO_FOR: std::time::Duration = std::time::Duration::from_secs(6);
+pub(crate) const UNDO_FOR: std::time::Duration = std::time::Duration::from_secs(6);
 pub(crate) const IMPORT_PRIVATE: &str = "Import from a normal window";
 
 /// The page's main text in a clean column; run again (or reload) to go back.

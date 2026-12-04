@@ -287,3 +287,218 @@ fn an_empty_list_on_a_first_sync_is_loading_and_after_it_is_empty(cx: &mut TestA
     });
     assert!(drawn(cx, "view-empty") && !drawn(cx, "view-loading"));
 }
+
+// nav
+
+fn right_click(cx: &mut gpui::VisualTestContext, at: &'static str) {
+    let p = cx.debug_bounds(at).unwrap().center();
+    cx.simulate_mouse_down(p, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.simulate_mouse_up(p, gpui::MouseButton::Right, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn last_menu(b: &B, cx: &mut gpui::VisualTestContext) -> Vec<(String, bool)> {
+    b.read_with(cx, |b, _| {
+        b.host
+            .menus
+            .borrow()
+            .last()
+            .unwrap()
+            .iter()
+            .map(|i| match i {
+                baa_web::MenuItem::Action { label, enabled, .. } => (label.clone(), *enabled),
+                _ => ("---".into(), false),
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn right_clicking_an_account_header_offers_mark_all_as_read_and_it_reads_the_inbox(cx: &mut TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let space = mail_space(&b, cx);
+    mail.seed_message(folders[0], "1", &mail_in(1_700_000_000, "a@x.example", "One"), Flags::default(), false);
+    b.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!(inbox_unread(&mail.folders(space), Some(AccountId(1))), 1);
+    right_click(cx, "nav-account-1");
+    let menu = last_menu(&b, cx);
+    assert_eq!(menu[1], ("Mark All as Read".to_string(), true));
+    assert!(menu.iter().any(|(l, _)| l == "Account Settings…"));
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(1)));
+    right_click(cx, "nav-account-1");
+    assert_eq!(inbox_unread(&mail.folders(space), Some(AccountId(1))), 0);
+}
+
+#[gpui::test]
+fn a_folder_row_without_unread_mail_has_mark_all_as_read_disabled(cx: &mut TestAppContext) {
+    let (b, cx, _, folders) = with_account(cx);
+    right_click(cx, format!("nav-folder-{}", folders[2].0).leak());
+    let menu = last_menu(&b, cx);
+    assert_eq!(menu[0].0, "Open");
+    assert_eq!(menu[1], ("Mark All as Read".to_string(), false));
+}
+
+#[gpui::test]
+fn an_account_that_needs_signing_in_again_shows_sign_in_on_its_header(cx: &mut TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    assert!(!drawn(cx, "nav-sign-in-1"));
+    mail.seed_status(AccountId(1), baa_mail::SyncState::SignInAgain);
+    b.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(drawn(cx, "nav-sign-in-1"));
+}
+
+// list
+
+/// Three conversations in the inbox, newest first: "Three", "Two", "One".
+fn three(cx: &mut TestAppContext) -> (B, &mut gpui::VisualTestContext, std::sync::Arc<baa_mail::Mail>, Vec<baa_mail::FolderId>, Vec<baa_mail::ThreadId>) {
+    let (b, cx, mail, folders) = with_account(cx);
+    for (uid, subject) in ["One", "Two", "Three"].iter().enumerate() {
+        mail.seed_message(folders[0], &uid.to_string(), &mail_in(1_700_000_000 + uid as u64, "ola@x.example", subject), Flags::default(), false);
+    }
+    cx.run_until_parked();
+    let space = mail_space(&b, cx);
+    let threads = mail.rows(&view_of(&b, cx, space), 0..3).iter().map(|r| r.thread).collect();
+    (b, cx, mail, folders, threads)
+}
+
+fn subjects(b: &B, cx: &mut gpui::VisualTestContext, mail: &baa_mail::Mail) -> Vec<String> {
+    let space = mail_space(b, cx);
+    mail.rows(&view_of(b, cx, space), 0..10).into_iter().map(|r| r.subject).collect()
+}
+
+fn selected(b: &B, cx: &mut gpui::VisualTestContext) -> Option<baa_mail::ThreadId> {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().state.selected)
+}
+
+#[gpui::test]
+fn a_deleted_conversation_leaves_the_list_at_once_and_reaches_mail_once_its_undo_has_gone(cx: &mut TestAppContext) {
+    let (b, cx, mail, _, t) = three(cx);
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[0], Action::Delete, w, cx));
+    assert_eq!(subjects(&b, cx, &mail), ["Two", "One"]);
+    b.read_with(cx, |b, _| assert_eq!(b.toast.as_deref(), Some("Moved to Trash")));
+    assert!(!mail.conversation(t[0]).is_empty(), "not yet");
+    cx.executor().advance_clock(crate::tools::UNDO_FOR);
+    cx.run_until_parked();
+    assert!(mail.conversation(t[0]).is_empty(), "on its way to the Trash");
+    assert_eq!(subjects(&b, cx, &mail), ["Two", "One"]);
+}
+
+#[gpui::test]
+fn undo_puts_an_archived_conversation_back_selected_and_nothing_reaches_mail(cx: &mut TestAppContext) {
+    let (b, cx, mail, folders, t) = three(cx);
+    b.update_in(cx, |b, w, cx| b.select_thread(t[1], w, cx));
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[1], Action::Archive, w, cx));
+    assert_eq!(subjects(&b, cx, &mail), ["Three", "One"]);
+    assert_eq!(selected(&b, cx), Some(t[2]), "the next one takes its place");
+    b.update_in(cx, |b, w, cx| b.run_toast_action(w, cx));
+    assert_eq!(subjects(&b, cx, &mail), ["Three", "Two", "One"]);
+    assert_eq!(selected(&b, cx), Some(t[1]));
+    cx.executor().advance_clock(crate::tools::UNDO_FOR);
+    cx.run_until_parked();
+    let space = mail_space(&b, cx);
+    let archive = View { folder: Some(folders[3]), ..view_of(&b, cx, space) };
+    assert_eq!((mail.count(&archive), subjects(&b, cx, &mail).len()), (0, 3));
+}
+
+#[gpui::test]
+fn the_arrow_keys_and_j_and_k_walk_the_list_and_stop_at_its_ends(cx: &mut TestAppContext) {
+    let (b, cx, _mail, _, t) = three(cx);
+    b.update_in(cx, |b, w, cx| w.focus(&b.mail.as_ref().unwrap().focus, cx));
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(&b, cx), Some(t[0]), "from nothing, the first");
+    cx.simulate_keystrokes("j down down");
+    assert_eq!(selected(&b, cx), Some(t[2]), "and no further than the last");
+    cx.simulate_keystrokes("k");
+    assert_eq!(selected(&b, cx), Some(t[1]));
+    b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().reader.as_ref().is_some_and(|r| r.thread == t[1]), "wide: it shows beside the list"));
+}
+
+#[gpui::test]
+fn e_archives_u_marks_unread_and_backspace_deletes_the_selected_conversation(cx: &mut TestAppContext) {
+    let (b, cx, mail, _, t) = three(cx);
+    b.update_in(cx, |b, w, cx| b.select_thread(t[0], w, cx));
+    b.update_in(cx, |b, w, cx| w.focus(&b.mail.as_ref().unwrap().focus, cx));
+    cx.simulate_keystrokes("u");
+    assert!(mail.conversation(t[0])[0].unread);
+    cx.simulate_keystrokes("e");
+    assert_eq!(subjects(&b, cx, &mail), ["Two", "One"]);
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(subjects(&b, cx, &mail), ["One"]);
+}
+
+#[gpui::test]
+fn a_row_s_menu_acts_on_its_own_conversation_and_copies_the_sender(cx: &mut TestAppContext) {
+    let (b, cx, mail, _, t) = three(cx);
+    right_click(cx, "mail-row-1");
+    let menu = last_menu(&b, cx);
+    let labels: Vec<&str> = menu.iter().map(|(l, _)| l.as_str()).collect();
+    assert_eq!(labels[..6], ["Reply", "Reply All", "Forward", "---", "Mark as Read", "Flag"]);
+    // Reply, Reply All, Forward, Mark as Read, then Flag.
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(4)));
+    right_click(cx, "mail-row-1");
+    assert!(mail.conversation(t[1])[0].flagged && !mail.conversation(t[0])[0].flagged);
+    b.update_in(cx, |b, w, cx| {
+        let Some(MenuEntry::Item { run, .. }) = b.mail_row_menu(t[1]).into_iter().last() else { panic!("copy") };
+        run(b, w, cx);
+    });
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("ola@x.example"));
+}
+
+#[gpui::test]
+fn esc_in_the_search_field_clears_it_first_and_then_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let (b, cx, _mail, _, _) = three(cx);
+    b.update_in(cx, |b, w, cx| b.focus_mail_field(Field::Search, w, cx));
+    cx.simulate_keystrokes("x y z");
+    assert!(drawn(cx, "mail-clear-search-0"), "no match offers Clear Search");
+    cx.simulate_keystrokes("escape");
+    b.update_in(cx, |b, w, _| {
+        let ui = b.mail.as_ref().unwrap();
+        assert!(ui.search.text.is_empty() && ui.field_focus.is_focused(w), "cleared, still typing");
+    });
+    cx.simulate_keystrokes("escape");
+    b.update_in(cx, |b, w, _| assert!(!b.mail.as_ref().unwrap().field_focus.is_focused(w)));
+}
+
+fn row_swipe(b: &B, cx: &mut gpui::VisualTestContext, thread: baa_mail::ThreadId, dx: f32, dy: f32) {
+    use gpui::TouchPhase::{Ended, Moved, Started};
+    b.update_in(cx, |b, window, cx| {
+        for (phase, dx, dy) in [(Started, 0., 0.), (Moved, dx, dy), (Moved, dx, dy), (Ended, 0., 0.)] {
+            let event = gpui::ScrollWheelEvent {
+                position: gpui::point(gpui::px(300.), gpui::px(200.)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(dx), gpui::px(dy))),
+                modifiers: gpui::Modifiers::none(),
+                touch_phase: phase,
+            };
+            b.on_row_scroll(thread, &event, window, cx);
+        }
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_swipe_left_on_a_row_archives_it_a_swipe_right_marks_it_unread_and_a_short_or_vertical_one_does_nothing(cx: &mut TestAppContext) {
+    let (b, cx, mail, _, t) = three(cx);
+    row_swipe(&b, cx, t[0], -20., 0.);
+    row_swipe(&b, cx, t[0], -5., -60.);
+    assert_eq!(subjects(&b, cx, &mail).len(), 3, "too short, and a vertical scroll");
+    mail.act(&[mail.conversation(t[1])[0].id], Action::Read(true));
+    row_swipe(&b, cx, t[1], 60., 0.);
+    assert!(mail.conversation(t[1])[0].unread, "fingers right");
+    row_swipe(&b, cx, t[0], -60., 0.);
+    assert_eq!(subjects(&b, cx, &mail), ["Two", "One"], "fingers left");
+    b.read_with(cx, |b, _| assert_eq!(b.toast.as_deref(), Some("Archived")));
+}
+
+#[gpui::test]
+fn the_unread_dot_toggles_read(cx: &mut TestAppContext) {
+    let (_b, cx, mail, _, t) = three(cx);
+    let at = cx.debug_bounds("mail-dot-0").unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(!mail.conversation(t[0])[0].unread);
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(mail.conversation(t[0])[0].unread);
+}
