@@ -190,7 +190,7 @@ impl<H: WebHost> Browser<H> {
                     .drag_over::<DraggedThread>(move |s, _, _, _| s.border_1().border_color(accent))
                     .on_drop(cx.listener(move |this, d: &DraggedThread, _, cx| this.move_to_category(d.thread, category, cx)));
             }
-            row = row.child(pill);
+            row = row.child(if on || ascii() { pill } else { self.tip(pill, name, None) });
         }
         Some(row.into_any_element())
     }

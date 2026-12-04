@@ -214,20 +214,22 @@ fn esc_in_a_text_field_or_the_message_page_does_not_go_back(cx: &mut gpui::TestA
 }
 
 #[gpui::test]
-fn delete_archive_and_move_from_the_preview_return_to_the_list(cx: &mut gpui::TestAppContext) {
+fn delete_archive_and_move_from_the_preview_show_the_next_and_after_the_last_the_list(cx: &mut gpui::TestAppContext) {
     let (b, cx, mail, folders) = narrow(cx);
     deliver(&mail, folders[0], 5, "Three", "<p>three</p>");
     cx.run_until_parked();
+    let first = thread(&mail, &b, cx, 0);
+    select(&b, cx, first);
     for action in [Action::Delete, Action::Archive, Action::Move(folders[3])] {
-        let t = thread(&mail, &b, cx, 0);
-        select(&b, cx, t);
+        let t = selected(&b, cx).expect("a conversation in the preview");
         assert_eq!(tab(&b, cx), Tab::Preview);
-        b.update(cx, |b, cx| b.act_on_selected(action, cx));
+        b.update_in(cx, |b, w, cx| b.act_on_thread(t, action, w, cx));
+        cx.executor().advance_clock(crate::tools::UNDO_FOR);
         cx.run_until_parked();
-        assert_eq!((tab(&b, cx), preview(&b, cx), selected(&b, cx)), (Tab::List, Preview::Closed, None), "{action:?}");
         assert!(mail.conversation(t).is_empty(), "{action:?} reached mail");
-        assert!(drawn(cx, "mail-tab-list") && !drawn(cx, "mail-tab-preview"));
     }
+    assert_eq!((tab(&b, cx), preview(&b, cx), selected(&b, cx)), (Tab::List, Preview::Closed, None));
+    assert!(drawn(cx, "mail-tab-list") && !drawn(cx, "mail-tab-preview"));
 }
 
 #[gpui::test]
