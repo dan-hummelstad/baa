@@ -2,7 +2,7 @@
 //! buttons, its menu, a swipe, the command row or the keys. Archive, Move and Delete wait out
 //! their toast's Undo, with the conversation held out of every list meanwhile.
 
-use baa_mail::{AccountId, Action, FolderId, MessageId, Role, Tab, ThreadId};
+use baa_mail::{AccountId, Action, FolderId, Hold, MessageId, Role, Tab, ThreadId};
 use baa_web::WebHost;
 use gpui::{ClipboardItem, Context, ScrollWheelEvent, TouchPhase, Window};
 
@@ -94,15 +94,15 @@ impl<H: WebHost> Browser<H> {
             return self.show_toast("This account has no Archive folder", cx);
         }
         let text = self.removed_text(account, action);
-        self.remove_thread(thread, window, cx);
+        let Some(hold) = self.remove_thread(thread, window, cx) else { return };
         mail_changed(account, cx);
         let Some(mail) = self.mail.as_ref().map(|m| m.mail.clone()) else { return };
-        self.show_toast_action(text, "Undo", move |this, window, cx| this.undo_remove(thread, account, window, cx), cx);
+        self.show_toast_action(text, "Undo", move |this, window, cx| this.undo_remove(thread, hold, account, window, cx), cx);
         // On the executor, not the window, so it happens even if the window closes first.
         // ponytail: quitting within the Undo time leaves the conversation where it was.
         cx.spawn(async move |_, cx| {
             cx.background_executor().timer(UNDO_FOR).await;
-            if mail.release(&[thread]) {
+            if mail.release(&[thread], hold) {
                 mail.act(&ids, action);
             }
             cx.update(|cx| mail_changed(account, cx));
@@ -123,11 +123,11 @@ impl<H: WebHost> Browser<H> {
 
     /// Holds the conversation out of the list, which closes up over its row; if it was the
     /// selected one, the next takes its place.
-    fn remove_thread(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ui) = &mut self.mail else { return };
+    fn remove_thread(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) -> Option<Hold> {
+        let ui = self.mail.as_mut()?;
         let view = ui.view();
         let at = view.as_ref().and_then(|v| ui.mail.position(v, thread));
-        ui.mail.hold(&[thread]);
+        let hold = ui.mail.hold(&[thread]);
         if let Some(at) = at {
             ui.closing = at;
         }
@@ -147,6 +147,7 @@ impl<H: WebHost> Browser<H> {
             self.select_quietly(next, window, cx);
         }
         cx.notify();
+        Some(hold)
     }
 
     /// Selects `thread` the way the list is showing: in the reading pane or the open preview,
@@ -167,9 +168,9 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    fn undo_remove(&mut self, thread: ThreadId, account: AccountId, window: &mut Window, cx: &mut Context<Self>) {
+    fn undo_remove(&mut self, thread: ThreadId, hold: Hold, account: AccountId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
-        if !ui.mail.release(&[thread]) {
+        if !ui.mail.release(&[thread], hold) {
             return;
         }
         mail_changed(account, cx);

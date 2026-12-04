@@ -18,7 +18,7 @@ pub mod testing;
 mod thread;
 
 use std::{
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{hash_map::Entry, HashMap},
     ops::Range,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, Mutex, OnceLock},
@@ -56,6 +56,10 @@ pub struct ThreadId(pub u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DraftId(pub u64);
+
+/// One [`Mail::hold`], for its [`Mail::release`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hold(u64);
 
 /// Why a mail call failed. The kinds are the cases the UI tells apart; `Display` is the words
 /// it shows. Never holds a secret.
@@ -398,8 +402,9 @@ pub struct Mail {
     /// [`Mail::check_folder`].
     checked: Mutex<HashMap<AccountId, Instant>>,
     folders_checked: Mutex<HashMap<FolderId, Instant>>,
-    /// Conversations taken out of every list while an action on them can still be undone.
-    held: Mutex<HashSet<ThreadId>>,
+    /// Conversations taken out of every list while an action on them can still be undone, each
+    /// with the hold that took it; and the last hold's number.
+    held: Mutex<(HashMap<ThreadId, Hold>, u64)>,
 }
 
 impl Mail {
@@ -581,27 +586,30 @@ impl Mail {
 
     fn listed(&self, view: &View) -> Arc<Vec<Row>> {
         let rows = self.read(|s| s.listed(view));
-        let held = self.held.lock().unwrap();
+        let held = &self.held.lock().unwrap().0;
         if held.is_empty() {
             return rows;
         }
-        Arc::new(rows.iter().filter(|r| !held.contains(&r.thread)).cloned().collect())
+        Arc::new(rows.iter().filter(|r| !held.contains_key(&r.thread)).cloned().collect())
     }
 
     /// Takes the conversations out of every list until [`Mail::release`], so an action on
     /// them can wait for its Undo. The folders' unread counts still count them.
-    pub fn hold(&self, threads: &[ThreadId]) {
-        self.held.lock().unwrap().extend(threads);
+    pub fn hold(&self, threads: &[ThreadId]) -> Hold {
+        let (held, last) = &mut *self.held.lock().unwrap();
+        *last += 1;
+        let hold = Hold(*last);
+        held.extend(threads.iter().map(|&t| (t, hold)));
+        hold
     }
 
-    /// Puts held conversations back; true if any was still held, so of an Undo and the
-    /// action it would cancel, the first to release wins.
-    pub fn release(&self, threads: &[ThreadId]) -> bool {
-        let mut held = self.held.lock().unwrap();
+    /// Puts back the conversations `hold` still holds; true if any was, so of an Undo and the
+    /// action it would cancel, the first to release wins. A later hold of the same conversation
+    /// is not this one's to release.
+    pub fn release(&self, threads: &[ThreadId], hold: Hold) -> bool {
+        let held = &mut self.held.lock().unwrap().0;
         let before = held.len();
-        threads.iter().for_each(|t| {
-            held.remove(t);
-        });
+        held.retain(|t, h| *h != hold || !threads.contains(t));
         held.len() < before
     }
 

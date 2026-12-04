@@ -403,6 +403,23 @@ fn undo_puts_an_archived_conversation_back_selected_and_nothing_reaches_mail(cx:
 }
 
 #[gpui::test]
+fn a_conversation_deleted_again_after_undo_waits_for_its_own_undo(cx: &mut TestAppContext) {
+    let (b, cx, mail, _, t) = three(cx);
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[0], Action::Delete, w, cx));
+    b.update_in(cx, |b, w, cx| b.run_toast_action(w, cx));
+    cx.executor().advance_clock(crate::tools::UNDO_FOR / 2);
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[0], Action::Delete, w, cx));
+    cx.executor().advance_clock(crate::tools::UNDO_FOR / 2);
+    cx.run_until_parked();
+    assert!(!mail.conversation(t[0]).is_empty(), "the first timer is not the second delete's");
+    b.update_in(cx, |b, w, cx| b.run_toast_action(w, cx));
+    assert_eq!(subjects(&b, cx, &mail), ["Three", "Two", "One"], "the second Undo still puts it back");
+    cx.executor().advance_clock(crate::tools::UNDO_FOR);
+    cx.run_until_parked();
+    assert!(!mail.conversation(t[0]).is_empty());
+}
+
+#[gpui::test]
 fn the_arrow_keys_and_j_and_k_walk_the_list_and_stop_at_its_ends(cx: &mut TestAppContext) {
     let (b, cx, _mail, _, t) = three(cx);
     b.update_in(cx, |b, w, cx| w.focus(&b.mail.as_ref().unwrap().focus, cx));

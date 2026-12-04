@@ -373,13 +373,26 @@ fn two_in_the_inbox() -> (Mail, View) {
 fn a_held_conversation_leaves_every_list_until_released_and_only_the_first_release_counts() {
     let (mail, view) = two_in_the_inbox();
     let rows = mail.rows(&view, 0..2);
-    mail.hold(&[rows[0].thread]);
+    let hold = mail.hold(&[rows[0].thread]);
     assert_eq!((mail.count(&view), mail.unread(&view)), (1, 1));
     assert_eq!((mail.position(&view, rows[0].thread), mail.position(&view, rows[1].thread)), (None, Some(0)));
     assert_eq!(mail.rows(&view, 0..2), vec![rows[1].clone()]);
-    assert!(mail.release(&[rows[0].thread]), "an Undo puts it back");
-    assert!(!mail.release(&[rows[0].thread]), "the action it cancelled finds it gone");
+    assert!(mail.release(&[rows[0].thread], hold), "an Undo puts it back");
+    assert!(!mail.release(&[rows[0].thread], hold), "the action it cancelled finds it gone");
     assert_eq!(mail.rows(&view, 0..2), rows);
+}
+
+#[test]
+fn a_release_is_only_for_its_own_hold() {
+    let (mail, view) = two_in_the_inbox();
+    let thread = mail.rows(&view, 0..1)[0].thread;
+    let first = mail.hold(&[thread]);
+    assert!(mail.release(&[thread], first), "Undo");
+    let second = mail.hold(&[thread]);
+    assert!(!mail.release(&[thread], first), "the first action's timer finds its hold gone");
+    assert_eq!(mail.count(&view), 1, "and leaves the second hold alone");
+    assert!(mail.release(&[thread], second));
+    assert_eq!(mail.count(&view), 2);
 }
 
 #[test]
