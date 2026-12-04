@@ -230,7 +230,11 @@ fn the_commands_reach_mail(cx: &mut gpui::TestAppContext) {
     deliver(&mail, folders[0], "1", "ola@example.com", "<p>one</p>", true);
     let thread = thread_of(&mail, &b, cx);
     select(&b, cx, thread);
-    let act = |b: &B, cx: &mut VisualTestContext, action| b.update(cx, |b, cx| b.act_on_selected(action, cx));
+    let act = |b: &B, cx: &mut VisualTestContext, action| {
+        b.update_in(cx, |b, window, cx| b.act_on_selected_thread(action, window, cx));
+        cx.executor().advance_clock(crate::tools::UNDO_FOR);
+        cx.run_until_parked();
+    };
     act(&b, cx, Action::Flag(true));
     assert!(mail.conversation(thread)[0].flagged);
     act(&b, cx, Action::Read(false));

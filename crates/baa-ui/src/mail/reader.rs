@@ -491,30 +491,6 @@ impl<H: WebHost> Browser<H> {
         self.focus_mail_field(Field::Subject, window, cx);
     }
 
-    /// ⌫ and the command row's Delete, Archive, Move, Flag and Read act on the whole conversation.
-    /// One that takes it out of the list closes its preview tab, which shows the list again.
-    pub(crate) fn act_on_selected(&mut self, action: Action, cx: &mut Context<Self>) {
-        let Some(mail) = &mut self.mail else { return };
-        let Some(reader) = &mail.reader else { return };
-        let ids: Vec<MessageId> = reader.messages.iter().map(|m| m.id).collect();
-        mail.mail.act(&ids, action);
-        if matches!(action, Action::Read(_) | Action::Flag(_)) {
-            let thread = reader.thread;
-            if let Some(reader) = &mut mail.reader {
-                reader.messages = mail.mail.conversation(thread);
-            }
-        } else {
-            mail.drop_reader();
-            mail.save_view();
-            self.show_mail_documents(cx);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn delete_selected(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.act_on_selected(Action::Delete, cx);
-    }
-
     pub(crate) fn reader_menu(&self, menu: &ReaderMenu) -> Vec<MenuEntry<H>> {
         let Some(reader) = self.mail.as_ref().and_then(|m| m.reader.as_ref()) else { return Vec::new() };
         let Some(message) = reader.message() else { return Vec::new() };
