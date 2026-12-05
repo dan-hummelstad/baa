@@ -11,7 +11,7 @@ use baa_model::{now, DevToolsDock, DownloadRecord, FolderId, PageScheme, Pane, S
 use baa_web::{PageEvent, PageHandle, WebHost};
 use gpui::{
     anchored, deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px,
-    relative, rgb, AnyElement, AnyWindowHandle, WindowHandle, BoxShadow, ClipboardItem, Context, Entity,
+    relative, rgb, AnyElement, AnyWindowHandle, WindowHandle, BoxShadow, Context, Entity,
     Animation, AnimationExt, Div, ElementId, Transformation, FocusHandle, Hsla, KeyDownEvent, MouseButton, Pixels, Point, Rgba,
     SharedString, Stateful, Subscription, Window, WindowAppearance,
 };
@@ -236,8 +236,6 @@ pub struct Browser<H: WebHost> {
     on_screen: Vec<TabId>,
     /// Tabs baa sent to PiP; coming back on screen closes it.
     pub(crate) pipped: HashSet<TabId>,
-    /// Copies of the URL so far, so only the latest one's check goes away.
-    copies: u64,
     /// Moves and resizes of the window so far, so only the last of a run is saved.
     window_moves: u64,
     /// The command bar on its way out.
@@ -513,7 +511,6 @@ impl<H: WebHost> Browser<H> {
             on_screen: Vec::new(),
             pipped: HashSet::new(),
             closing_bar: None,
-            copies: 0,
             window_moves: 0,
             favicons,
             extensions: Vec::new(),
@@ -1153,22 +1150,8 @@ impl<H: WebHost> Browser<H> {
         let Some(tab) = self.active_tab().and_then(|id| self.session.tab(id)) else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(tab.url.clone()));
-        self.copies += 1;
-        let copy = self.copies;
-        self.motion.from(("copied", 0), Feel::Glide, 0.0, 1.0);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            let _ = this.update(cx, |this, cx| {
-                // A later copy restarts the moment instead.
-                if this.copies == copy {
-                    this.motion.to(("copied", 0), Feel::Glide, 0.0);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        let url = tab.url.clone();
+        self.copy_text(("copy-link", 0), url, cx);
     }
 
     pub(crate) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1362,7 +1345,7 @@ pub(crate) fn appear<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl In
     el.with_animation(id, Animation::new(std::time::Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()), move |el, t| el.opacity(t).mt(px(-rise * (1. - t))))
 }
 
-/// How long the header shows the check after copying the URL.
+/// How long a copy button shows its check.
 pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
 /// A moved or resized window is saved once it has stayed put this long.
 pub(crate) const FRAME_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);

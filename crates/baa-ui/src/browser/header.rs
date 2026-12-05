@@ -167,7 +167,7 @@ impl<H: WebHost> Browser<H> {
         let key = ("address", 0);
         let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
         // The link icon copies the URL; on a copy it flips to a check that pops in.
-        let copied = self.motion.get(("copied", 0), Feel::Glide);
+        let copied = self.follow(("copied", 0), self.copied.is_some_and(|(k, _)| k == ("copy-link", 0)), cx);
         let c = copied.clamp(0.0, 1.0);
         let link_key = ("link", 0);
         let (lh, lp) = (self.motion.get(link_key, Feel::Hover), self.motion.get(link_key, Feel::Press));
