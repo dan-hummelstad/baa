@@ -54,6 +54,11 @@ fn archived<'a>(cx: &'a mut TestAppContext, urls: &[&str]) -> (B, &'a mut Visual
     (b, cx, ids)
 }
 
+/// A finished download's row, by its path.
+fn row(path: &str) -> &'static str {
+    Box::leak(format!("library-download-{}", crate::library::saved_key(path)).into_boxed_str())
+}
+
 fn saved(b: &B, cx: &mut VisualTestContext) -> Vec<String> {
     b.read_with(cx, |b, _| b.saved_downloads.iter().map(|d| d.path.clone()).collect())
 }
@@ -205,14 +210,15 @@ fn opening_the_fold_gives_the_list_the_keyboard_and_typing_there_searches(cx: &m
 fn typing_on_the_list_starts_the_search_at_the_top(cx: &mut TestAppContext) {
     let paths: Vec<String> = (0..30).map(|i| format!("/tmp/f{i}.zip")).collect();
     let (b, cx) = downloads(cx, &paths.iter().map(String::as_str).collect::<Vec<_>>());
-    let top = cx.debug_bounds("library-download-0").expect("the first row is drawn").top();
+    let first = row("/tmp/f0.zip");
+    let top = cx.debug_bounds(first).expect("the first row is drawn").top();
     cx.simulate_keystrokes("up");
     cx.run_until_parked();
-    assert!(cx.debug_bounds("library-download-0").is_none_or(|r| r.top() < top), "the last row scrolled into sight");
+    assert!(cx.debug_bounds(first).is_none_or(|r| r.top() < top), "the last row scrolled into sight");
     cx.simulate_keystrokes("t");
     cx.run_until_parked();
     // scroll_to_item(0) lines up the group header, not its margin.
-    let back = cx.debug_bounds("library-download-0").expect("the first row is back in sight").top();
+    let back = cx.debug_bounds(first).expect("the first row is back in sight").top();
     assert!(top - back <= gpui::px(8.), "{back:?} {top:?}");
     b.read_with(cx, |b, _| assert_eq!(b.library.as_ref().unwrap().highlight, Some(0)));
 }
@@ -223,6 +229,26 @@ fn backspace_on_the_list_removes_the_highlighted_download(cx: &mut TestAppContex
     cx.simulate_keystrokes("down down backspace");
     assert_eq!(saved(&b, cx), ["/tmp/a.zip"]);
     b.read_with(cx, |b, _| assert_eq!(b.library.as_ref().unwrap().highlight, Some(0), "the highlight stays on the list"));
+}
+
+#[gpui::test]
+fn the_row_after_a_removed_one_keeps_its_own_highlight(cx: &mut TestAppContext) {
+    let (b, cx) = downloads(cx, &["/tmp/a.zip", "/tmp/b.zip"]);
+    cx.simulate_keystrokes("down");
+    for _ in 0..60 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let hl = |path: &str| ("library-hl-download", crate::library::saved_key(path));
+    b.read_with(cx, |b, _| assert!(b.motion.get(hl("/tmp/a.zip"), crate::motion::Feel::Glide) > 0.99, "a is highlighted"));
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| {
+        let glide = crate::motion::Feel::Glide;
+        assert_eq!(b.motion.target(hl("/tmp/b.zip"), glide), Some(1.), "the highlight moved on to b");
+        assert!(b.motion.get(hl("/tmp/b.zip"), glide) < 0.5, "and slides in rather than taking over a's");
+    });
 }
 
 #[gpui::test]
@@ -282,7 +308,7 @@ fn a_finished_download_drags_out(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    let at = cx.debug_bounds("library-download-0").expect("the row is drawn").center();
+    let at = cx.debug_bounds(row(&path)).expect("the row is drawn").center();
     cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(at + gpui::point(gpui::px(30.), gpui::px(10.)), Some(MouseButton::Left), Modifiers::none());
     assert!(cx.update(|_, cx| cx.has_active_drag()), "a drag starts");

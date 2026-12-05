@@ -146,9 +146,18 @@ struct Leaving {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Item {
     Running(u64),
-    /// An index into `saved_downloads`.
-    Saved(usize),
+    /// By [`saved_key`].
+    Saved(u64),
     Archived(TabId),
+}
+
+/// A finished download's identity in the list and in its springs: its path, which the store
+/// keys it by. An index would hand a removed row's hover and highlight to the next.
+pub(crate) fn saved_key(path: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    path.hash(&mut h);
+    h.finish()
 }
 
 /// A finished download dragged out of the Fold: to Finder, the Desktop or another app.
@@ -477,30 +486,41 @@ impl<H: WebHost> Browser<H> {
         self.sync(window, cx);
     }
 
-    /// The finished downloads the search and the filter keep, as indexes into `saved_downloads`.
-    fn saved_shown(&self) -> Vec<usize> {
+    /// The running downloads the search and the filter keep.
+    fn running_shown(&self, cx: &App) -> Vec<baa_web::Download> {
         let Some(library) = &self.library else { return Vec::new() };
         let query = library.search.text.trim();
-        (0..self.saved_downloads.len())
-            .filter(|&i| {
-                let d = &self.saved_downloads[i];
-                keeps(library.filter, query, &d.path, &d.url)
-            })
-            .collect()
+        let list = self.host.downloads().read(cx);
+        list.items.iter().filter(|d| d.state == DownloadState::InProgress && keeps(library.filter, query, &d.path, &d.url)).cloned().collect()
+    }
+
+    /// The finished downloads the search and the filter keep.
+    fn saved_shown(&self) -> Vec<&DownloadRecord> {
+        let Some(library) = &self.library else { return Vec::new() };
+        let query = library.search.text.trim();
+        self.saved_downloads.iter().filter(|d| keeps(library.filter, query, &d.path, &d.url)).collect()
+    }
+
+    fn archived_shown(&self) -> Vec<&baa_model::Tab> {
+        let Some(library) = &self.library else { return Vec::new() };
+        let query = library.search.text.trim();
+        self.session.archived().iter().filter(|t| matches(query, &[tab_title(t), &t.url])).collect()
     }
 
     /// The rows of the open list, in order.
     pub(crate) fn fold_items(&self, cx: &App) -> Vec<Item> {
-        let Some(library) = &self.library else { return Vec::new() };
-        let query = library.search.text.trim();
-        match library.section {
-            Section::Downloads => {
-                let running = self.host.downloads().read(cx).items.iter().filter(|d| d.state == DownloadState::InProgress && keeps(library.filter, query, &d.path, &d.url)).map(|d| Item::Running(d.id)).collect::<Vec<_>>();
-                running.into_iter().chain(self.saved_shown().into_iter().map(Item::Saved)).collect()
+        match self.library.as_ref().map(|l| l.section) {
+            Some(Section::Downloads) => {
+                let running = self.running_shown(cx).into_iter().map(|d| Item::Running(d.id));
+                running.chain(self.saved_shown().into_iter().map(|d| Item::Saved(saved_key(&d.path)))).collect()
             }
-            Section::Archive => self.session.archived().iter().filter(|t| matches(query, &[tab_title(t), &t.url])).map(|t| Item::Archived(t.id)).collect(),
-            Section::Mail | Section::Chat => Vec::new(),
+            Some(Section::Archive) => self.archived_shown().into_iter().map(|t| Item::Archived(t.id)).collect(),
+            _ => Vec::new(),
         }
+    }
+
+    fn saved_path(&self, key: u64) -> Option<String> {
+        self.saved_downloads.iter().find(|d| saved_key(&d.path) == key).map(|d| d.path.clone())
     }
 
     fn move_highlight(&mut self, down: bool, cx: &mut Context<Self>) {
@@ -542,8 +562,8 @@ impl<H: WebHost> Browser<H> {
             searching.then(|| self.fold_items(cx).first().copied()).flatten()
         });
         match item {
-            Some(Item::Saved(i)) => {
-                if let Some(path) = self.saved_downloads.get(i).map(|d| d.path.clone()) {
+            Some(Item::Saved(key)) => {
+                if let Some(path) = self.saved_path(key) {
                     self.open_download(&path, cx);
                 }
             }
@@ -556,8 +576,8 @@ impl<H: WebHost> Browser<H> {
     /// ⌫ on a finished download takes it off the list. A running download is cancelled only by
     /// its ×, never by a stray key.
     fn remove_highlighted(&mut self, cx: &mut Context<Self>) {
-        if let Some(Item::Saved(i)) = self.highlighted(cx) {
-            if let Some(path) = self.saved_downloads.get(i).map(|d| d.path.clone()) {
+        if let Some(Item::Saved(key)) = self.highlighted(cx) {
+            if let Some(path) = self.saved_path(key) {
                 self.remove_downloads(&[path], cx);
             }
         }
@@ -851,7 +871,12 @@ impl<H: WebHost> Browser<H> {
             self.tip(el, "Show only one kind of file", None)
         });
         let focused = self.library_focus.is_focused(window) || library.list_focus.is_focused(window);
-        let rows = if downloads { self.download_rows(library, focused, theme, cx) } else { self.archive_rows(library, focused, theme, cx) };
+        let (rows, shown) = if downloads {
+            let saved = self.saved_shown();
+            (self.download_rows(library, &self.running_shown(cx), &saved, focused, theme, cx), saved.len())
+        } else {
+            (self.archive_rows(library, &self.archived_shown(), focused, theme, cx), 0)
+        };
         let counted = rows.iter().filter(|r| r.counted).count();
         let banner = (!downloads && self.settings.archive_after_hours > 0).then(|| self.archive_banner(theme, cx));
         let (children, hl) = self.grouped(rows, downloads, theme, cx);
@@ -869,7 +894,6 @@ impl<H: WebHost> Browser<H> {
                     .on_click(cx.listener(|this, _, _, cx| this.clear_downloads(cx)))
                     .into_any_element()
             });
-            let shown = self.saved_shown().len();
             (if searching { format!("{shown} of {}", plural(n, "file")) } else { plural(n, "file") }, clear)
         } else {
             let n = self.session.archived().len();
@@ -1038,27 +1062,24 @@ impl<H: WebHost> Browser<H> {
             .collect()
     }
 
-    fn download_rows(&self, library: &Library, focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
-        let items = self.fold_items(cx);
-        let hl = |i: usize| focused && library.highlight == Some(i);
+    /// `running` and `saved` as the rows of [`Browser::fold_items`], in its order.
+    #[allow(clippy::too_many_arguments)]
+    fn download_rows(&self, library: &Library, running: &[baa_web::Download], saved: &[&DownloadRecord], focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
+        let hl = |n: usize| focused && library.highlight == Some(n);
         let mut rows = Vec::new();
-        let list = self.host.downloads().read(cx).items.clone();
-        for (n, item) in items.iter().enumerate() {
-            let Item::Running(id) = *item else { continue };
-            let Some(d) = list.iter().find(|d| d.id == id) else { continue };
+        for (n, d) in running.iter().enumerate() {
             rows.push(Row { group: DOWNLOADING.into(), el: self.running_row(d, hl(n), theme, cx), counted: true, hl: hl(n) });
         }
         let now = now() as i64;
-        let mut saved: Vec<(i64, Row)> = Vec::new();
-        for (n, item) in items.iter().enumerate() {
-            let Item::Saved(i) = *item else { continue };
-            let d = &self.saved_downloads[i];
-            let el = self.saved_row(i, *item, d, library.opened, hl(n), theme, cx);
-            saved.push((d.finished_at, Row { group: ago(now, d.finished_at), el, counted: true, hl: hl(n) }));
+        let mut done: Vec<(i64, Row)> = Vec::new();
+        for (n, d) in saved.iter().enumerate() {
+            let hl = hl(running.len() + n);
+            let el = self.saved_row(d, library.opened, hl, theme, cx);
+            done.push((d.finished_at, Row { group: ago(now, d.finished_at), el, counted: true, hl }));
         }
-        saved.extend(self.leaving_rows(library, now, theme));
-        saved.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        rows.extend(saved.into_iter().map(|(_, r)| r));
+        done.extend(self.leaving_rows(library, now, theme));
+        done.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        rows.extend(done.into_iter().map(|(_, r)| r));
         rows
     }
 
@@ -1109,8 +1130,9 @@ impl<H: WebHost> Browser<H> {
     /// A finished download. A click opens it (a double-click still opens it once), the
     /// pointer reveals Show in Finder and "…", and it drags out to Finder. A file moved or
     /// deleted since is faint and says so.
-    #[allow(clippy::too_many_arguments)]
-    fn saved_row(&self, i: usize, item: Item, d: &DownloadRecord, opened: i64, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn saved_row(&self, d: &DownloadRecord, opened: i64, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let id = saved_key(&d.path);
+        let item = Item::Saved(id);
         let path = PathBuf::from(&d.path);
         let present = path.exists();
         let (kind, _, icon_name) = file_kind(&d.path);
@@ -1126,8 +1148,8 @@ impl<H: WebHost> Browser<H> {
             icon(icon_name, 19., muted).into_any_element()
         };
         let detail = if present { detail(&d.path, &d.url) } else { "Moved or deleted".into() };
-        let key = ("library-download", i as u64);
-        let sel = self.follow(("library-hl-download", i as u64), hl, cx);
+        let key = ("library-download", id);
+        let sel = self.follow(("library-hl-download", id), hl, cx);
         let shown = self.lit(key).max(sel);
         let kind_menu = MenuKind::Download { path: d.path.clone(), url: d.url.clone() };
         let open = d.path.clone();
@@ -1143,7 +1165,7 @@ impl<H: WebHost> Browser<H> {
             }));
         let row = if present {
             let reveal = path.clone();
-            let finder = self.pressable(("library-reveal", i as u64), Look::Icon("folder-open"), true, theme, cx).opacity(shown).on_click(cx.listener(
+            let finder = self.pressable(("library-reveal", id), Look::Icon("folder-open"), true, theme, cx).opacity(shown).on_click(cx.listener(
                 move |_, _, _, cx| {
                     cx.stop_propagation();
                     cx.reveal_path(&reveal);
@@ -1155,7 +1177,7 @@ impl<H: WebHost> Browser<H> {
         } else {
             row
         };
-        let row = row.child(self.more_button(("library-more", i as u64), key, kind_menu.clone(), theme, cx).opacity(shown));
+        let row = row.child(self.more_button(("library-more", id), key, kind_menu.clone(), theme, cx).opacity(shown));
         let row = self.with_menu(row, key, kind_menu, cx).when(!present, |d| d.opacity(0.55));
         if d.finished_at >= opened {
             crate::browser::drop_in(row, ElementId::Name(format!("library-new-{}", d.path).into())).into_any_element()
@@ -1164,12 +1186,11 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    fn archive_rows(&self, library: &Library, focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
+    fn archive_rows(&self, library: &Library, tabs: &[&baa_model::Tab], focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
         let now = now() as i64;
         let mut rows: Vec<(i64, Row)> = Vec::new();
-        for (n, item) in self.fold_items(cx).into_iter().enumerate() {
-            let Item::Archived(id) = item else { continue };
-            let Some(t) = self.session.archived().iter().find(|t| t.id == id) else { continue };
+        for (n, t) in tabs.iter().enumerate() {
+            let id = t.id;
             let at = t.archived_at.unwrap_or(t.last_active) as i64;
             let (title, url, favicon) = (tab_title(t).to_string(), t.url.clone(), t.favicon.clone());
             // The mock's site tile: the favicon on a raised square.
@@ -1230,7 +1251,6 @@ impl<H: WebHost> Browser<H> {
         let paths: Vec<String> = self
             .saved_shown()
             .into_iter()
-            .map(|i| &self.saved_downloads[i])
             .filter(|d| ago(now, d.finished_at) == group)
             .map(|d| d.path.clone())
             .collect();

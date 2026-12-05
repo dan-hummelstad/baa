@@ -54,15 +54,17 @@ fn a_text_action_lights_under_the_pointer_and_does_its_job_on_a_click(cx: &mut T
 fn a_right_click_opens_the_rows_menu_without_pressing_it(cx: &mut TestAppContext) {
     let (b, cx) = downloads(cx);
     let menus = b.read_with(cx, |b, _| b.host.menus.borrow().len());
-    let at = centre(cx, "library-download-0");
+    let id = crate::library::saved_key("/tmp/f.zip");
+    let row: &'static str = Box::leak(format!("library-download-{id}").into_boxed_str());
+    let at = centre(cx, row);
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
-    let at = centre(cx, "library-download-0");
+    let at = centre(cx, row);
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
     b.read_with(cx, |b, _| {
         let shown = b.host.menus.borrow();
         assert_eq!(shown.len(), menus + 1, "one native menu");
         assert!(matches!(&shown[menus][0], baa_web::MenuItem::Action { label, .. } if label == "Open"));
-        assert_eq!(b.motion.target(("library-download", 0), Feel::Press).unwrap_or(0.), 0., "a right-click is not a press");
+        assert_eq!(b.motion.target(("library-download", id), Feel::Press).unwrap_or(0.), 0., "a right-click is not a press");
     });
 }
 
