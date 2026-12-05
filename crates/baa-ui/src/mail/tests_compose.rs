@@ -132,6 +132,16 @@ fn closing_a_changed_draft_asks_first(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn the_format_buttons_are_under_the_subject_not_above_from(cx: &mut gpui::TestAppContext) {
+    cx.executor().allow_parking();
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    let top = |cx: &mut VisualTestContext, at: &'static str| cx.debug_bounds(at).unwrap_or_else(|| panic!("{at} is drawn")).top();
+    let (from, subject, bold) = (top(cx, "mail-from-0"), top(cx, "mail-field-4"), top(cx, "mail-format-0"));
+    assert!(from < subject && subject < bold, "From {from:?}, Subject {subject:?}, Bold {bold:?}");
+}
+
+#[gpui::test]
 fn the_from_field_offers_only_the_spaces_accounts(cx: &mut gpui::TestAppContext) {
     cx.executor().allow_parking();
     let (b, cx, mail, _) = with_account(cx);
