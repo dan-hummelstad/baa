@@ -1,0 +1,276 @@
+//! The controls the tabs are built from: switches, segments, buttons, fields and rows.
+
+use super::*;
+
+impl<H: WebHost> SettingsView<H> {
+    /// Hover and press feel for anything the pointer touches here.
+    pub(crate) fn feel(&self, el: gpui::Stateful<gpui::Div>, key: crate::motion::Key, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let (down, up) = (
+            cx.listener(move |this, _: &gpui::MouseDownEvent, _, cx| {
+                this.motion.to(key, Feel::Press, 1.);
+                cx.notify();
+            }),
+            cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| {
+                this.motion.to(key, Feel::Press, 0.);
+                cx.notify();
+            }),
+        );
+        el.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            this.motion.to(key, Feel::Hover, *hovered as u8 as f32);
+            cx.notify();
+        }))
+        .capture_any_mouse_down(move |e, w, cx| down(e, w, cx))
+        .capture_any_mouse_up(move |e, w, cx| up(e, w, cx))
+    }
+
+    /// The look of a switch; the caller adds the click.
+    pub(crate) fn switch(&self, id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
+        let base = div().id(id).debug_selector(|| id.to_string()).flex_none();
+        if ascii() {
+            return base.text_color(if on { self.theme.accent } else { surface::icon().into() }).child(if on { "[x]" } else { "[ ]" });
+        }
+        // The knob springs once it has been flipped; before that it just sits.
+        let t = match self.motion.target((id, 0), Feel::Glide) {
+            Some(target) if (target > 0.5) == on => self.motion.get((id, 0), Feel::Glide),
+            _ => on as u8 as f32,
+        };
+        base.w(px(36.))
+            .h(px(22.))
+            .p(px(2.))
+            .rounded(r(11.))
+            .bg(mix(surface::line().into(), self.theme.accent, t.clamp(0., 1.)))
+            .child(
+                div()
+                    .size(px(18.))
+                    .ml(px(14. * t))
+                    .rounded(r(9.))
+                    .bg(gpui::white())
+                    .shadow(vec![shadow(gpui::rgba(0x00000033).into(), 1., 3.)]),
+            )
+    }
+
+    pub(crate) fn toggle(&self, id: &'static str, on: bool, set: fn(&mut Settings, bool), cx: &mut Context<Self>) -> AnyElement {
+        self.switch(id, on)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.motion.from((id, 0), Feel::Glide, on as u8 as f32, !on as u8 as f32);
+                this.change(cx, |s| set(s, !on));
+            }))
+            .into_any_element()
+    }
+
+    /// A segmented control; `on` picks the highlighted segment.
+    pub(crate) fn segments<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: Vec<(T, SharedString)>,
+        on: T,
+        set: impl Fn(T, &mut Settings) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.segments_with(id, options, on, move |this, v, cx| {
+            let set = set.clone();
+            this.change(cx, move |s| set(v, s))
+        }, cx)
+    }
+
+    /// Segments whose click does something other than write a setting.
+    pub(crate) fn segments_with<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: Vec<(T, SharedString)>,
+        on: T,
+        pick: impl Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .p(px(2.))
+            .flex()
+            .flex_wrap()
+            .gap(px(2.))
+            .rounded(r(8.))
+            .when(!ascii(), |d| d.bg(surface::key()))
+            .children(options.into_iter().enumerate().map(|(i, (value, label))| {
+                let selected = value == on;
+                let key = (id, i as u64);
+                let h = self.motion.get(key, Feel::Hover);
+                let pick = pick.clone();
+                let el = div()
+                    .id((id, i))
+                    .debug_selector(|| format!("{id}:{i}"))
+                    .h(px(24.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded(r(6.))
+                    .text_size(px(12.))
+                    .when(selected, |d| d.bg(surface::raised()).shadow(vec![shadow(gpui::rgba(0x0000001F).into(), 1., 2.)]))
+                    .when(!selected, |d| d.bg(fade(surface::raised().into(), 0.5 * h)))
+                    .text_color(if selected { surface::ink() } else { surface::muted() })
+                    .when(ascii() && selected, |d| d.bg(surface::key()).text_color(self.theme.accent))
+                    .when(!selected, |d| d.cursor_pointer())
+                    .on_click(cx.listener(move |this, _, _, cx| pick(this, value, cx)))
+                    .child(if ascii() {
+                        SharedString::from(format!("[{} {label} ]", if selected { "◉" } else { " " }))
+                    } else {
+                        label
+                    });
+                self.feel(el, key, cx)
+            }))
+            .into_any_element()
+    }
+
+    pub(crate) fn button(&self, id: &'static str, label: impl Into<SharedString>, strong: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        self.button_with(id, label, strong, true, cx)
+    }
+
+    /// Disabled, a button is faint and swallows its clicks.
+    pub(crate) fn button_with(&self, id: &'static str, label: impl Into<SharedString>, strong: bool, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let key = (id, 0);
+        let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
+        let el = div()
+            .id(id)
+            .debug_selector(|| id.to_string())
+            .h(px(26.))
+            .px(px(11.))
+            .mx(px(1.5 * p))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(r(7.))
+            .text_size(px(12.5))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .bg(if strong {
+                mix(self.theme.accent, gpui::black(), 0.12 * h)
+            } else {
+                mix(surface::key().into(), surface::line().into(), h)
+            })
+            .text_color(if strong { gpui::white() } else { surface::ink().into() })
+            .child(label.into());
+        if !enabled {
+            return el.opacity(0.45).capture_any_mouse_down(|_, _, cx| cx.stop_propagation());
+        }
+        self.feel(el.cursor_pointer(), key, cx)
+    }
+
+    /// A one-line text box; clicking it sends the keys there.
+    pub(crate) fn field(&self, field: Field, id: &'static str, placeholder: &'static str, w: f32, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.active == field;
+        let at_fault = matches!(field, Field::Mail(m) if self.mail_setup.fault == Some(m));
+        let empty = self.text(field).is_empty();
+        let accent = self.theme.accent;
+        let shown: AnyElement = match self.fields.get(&field) {
+            Some(f) if active => f.render(true, placeholder, surface::ink().into(), surface::muted().into(), Hsla { a: 0.25, ..accent }).into_any_element(),
+            Some(f) if !empty && f.masked => div().truncate().child("\u{2022}".repeat(f.text.chars().count())).into_any_element(),
+            Some(f) if !empty => div().truncate().child(SharedString::from(f.text.clone())).into_any_element(),
+            _ if active => TextField::default().render(true, placeholder, surface::ink().into(), surface::muted().into(), accent).into_any_element(),
+            _ => div().truncate().text_color(surface::muted()).child(placeholder).into_any_element(),
+        };
+        div()
+            .id(id)
+            .debug_selector(|| id.to_string())
+            .w(px(w))
+            .h(px(26.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .rounded(r(7.))
+            .border_1()
+            .border_color(if at_fault { surface::warn().into() } else if active { accent } else { surface::border().into() })
+            .bg(surface::key())
+            .text_size(px(12.5))
+            .cursor_text()
+            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.focus_field(field, cx)))
+            .child(shown)
+            .into_any_element()
+    }
+
+    pub(crate) fn section(&self, title: &'static str) -> Item {
+        let el = if ascii() {
+            crate::theme::ascii::rule_label(title, surface::icon().into()).pt(px(16.)).pb(px(2.))
+        } else {
+            div()
+                .pt(px(18.))
+                .pb(px(2.))
+                .px(px(10.))
+                .text_size(px(11.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(surface::muted())
+                .child(title.to_uppercase())
+        };
+        (None, el.into_any_element())
+    }
+
+    /// One setting: its label from the index, a hint, and the control.
+    pub(crate) fn row(&self, id: &'static str, detail: &str, control: AnyElement) -> Item {
+        debug_assert!(rows::find(id).is_some(), "{id} is not in ROWS");
+        let flash = if self.flash == Some(id) { self.motion.get(("settings-flash", 0), Feel::Glide) } else { 0. };
+        let detail = (!detail.is_empty()).then(|| SharedString::from(detail.to_string()));
+        let el = div()
+            .id(("row", rows::ROWS.iter().position(|r| r.id == id).unwrap_or(0)))
+            .debug_selector(|| format!("row:{id}"))
+            .py(px(9.))
+            .px(px(10.))
+            .rounded(r(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(16.))
+            .bg(fade(self.theme.accent, 0.16 * flash.clamp(0., 1.)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_size(px(13.)).child(rows::label(id)))
+                    .children(detail.map(|d| div().text_size(px(11.5)).text_color(surface::muted()).child(d))),
+            )
+            .child(div().flex_none().max_w(px(430.)).flex().justify_end().child(control));
+        (Some(id), el.into_any_element())
+    }
+
+    /// A line under a row (an exception, a shortcut); not in the index.
+    pub(crate) fn sub_row(&self, selector: String, left: AnyElement, right: AnyElement) -> Item {
+        let el = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .py(px(5.))
+            .pl(px(26.))
+            .pr(px(10.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(left))
+            .child(div().flex_none().flex().items_center().gap(px(8.)).child(right));
+        (None, el.into_any_element())
+    }
+
+    pub(crate) fn note(&self, text: impl Into<SharedString>) -> Item {
+        (None, div().py(px(14.)).px(px(10.)).text_size(px(12.5)).text_color(surface::muted()).child(text.into()).into_any_element())
+    }
+
+    /// The Spaces of the per-Space tabs, to pick from.
+    pub(crate) fn space_picker(&self, cx: &mut Context<Self>) -> Item {
+        let b = self.browser.read(cx);
+        let options: Vec<(SpaceId, SharedString)> = b
+            .session
+            .spaces()
+            .iter()
+            .filter(|s| !s.ephemeral)
+            .map(|s| (s.id, SharedString::from(format!("{} {}", s.icon, s.name))))
+            .collect();
+        let el = div()
+            .py(px(8.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(div().text_size(px(12.5)).text_color(surface::muted()).child("Space"))
+            .child(self.segments_with("space-picker", options, self.space, |this, id, cx| this.pick_space(id, cx), cx));
+        (None, el.into_any_element())
+    }
+}
