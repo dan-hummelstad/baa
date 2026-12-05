@@ -9,7 +9,6 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, MouseButton, Window};
 use crate::{
     browser::{drop_in, menus::MenuEntry, Browser, MenuKind},
     controls::{lean, Look},
-    icons::icon,
     motion::Key,
     theme::{ascii, fade, mix, r, surface, Theme},
 };
@@ -119,7 +118,7 @@ impl<H: WebHost> Browser<H> {
             let subject = reader.message().map(|m| m.subject.trim()).filter(|s| !s.is_empty()).unwrap_or("(no subject)").to_owned();
             let key = ("mail-tab-preview", 0);
             let shown = self.lit(key) > 0.01 || front == Tab::Preview;
-            let close = self.close_button(("mail-tab-preview-x", 0), dim, shown, cx, |this, cx| this.close_preview(cx));
+            let close = self.close_button(("mail-tab-preview-x", 0), shown, &paper, cx, |this, cx| this.close_preview(cx));
             // Italic, as an editor marks its preview tab: the next conversation opened replaces it.
             let el = tab(key, Tab::Preview, cx)
                 .debug_selector(|| "mail-tab-preview".into())
@@ -139,7 +138,7 @@ impl<H: WebHost> Browser<H> {
             };
             let key = ("mail-draft-tab", id.0);
             let hovered = self.lit(key) > 0.01;
-            let close = self.close_button(("mail-draft-tab-x", id.0), dim, hovered || front == Tab::Draft(id), cx, move |this, cx| this.request_close_draft(id, cx));
+            let close = self.close_button(("mail-draft-tab-x", id.0), hovered || front == Tab::Draft(id), &paper, cx, move |this, cx| this.request_close_draft(id, cx));
             // A draft with changes shows its dot where the × is until the pointer is on the tab.
             let dot = draft.dirty && !hovered;
             let el = tab(key, Tab::Draft(id), cx)
@@ -178,24 +177,11 @@ impl<H: WebHost> Browser<H> {
 impl<H: WebHost> Browser<H> {
     /// A tab's ×: a click closes it without also choosing it. Faint unless its tab is in front
     /// or under the pointer, as a browser tab's.
-    fn close_button(&self, key: Key, dim: Hsla, shown: bool, cx: &mut Context<Self>, run: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
-        let (h, _) = self.touch(key, true);
-        let tone = mix(dim, surface::ink().into(), h);
-        let el = div()
-            .id(key)
-            .debug_selector(move || format!("{}-{}", key.0, key.1))
-            .flex_none()
-            .size(px(16.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(r(4.))
-            .bg(fade(surface::key().into(), h))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                run(this, cx)
-            }))
-            .child(icon("x", 11., if shown { tone } else { fade(tone, 0.35) }));
-        self.tip(self.wire(el, key, true, cx), "Close Tab", Some(Box::new(crate::actions::CloseTab)))
+    fn close_button(&self, key: Key, shown: bool, paper: &Theme, cx: &mut Context<Self>, run: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
+        let el = self.pressable(key, Look::Close(shown), true, paper, cx).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            run(this, cx)
+        }));
+        self.tip(el, "Close Tab", Some(Box::new(crate::actions::CloseTab)))
     }
 }

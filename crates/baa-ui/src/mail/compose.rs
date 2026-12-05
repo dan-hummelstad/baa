@@ -14,8 +14,8 @@ use gpui::{
 
 use super::{address_text, display_name, Field};
 use crate::{
-    browser::{drop_in, feel, menus::MenuEntry, shadow, Browser, MenuKind, Tip},
-    controls::{lean, on_accent, spinner, Look},
+    browser::{drop_in, menus::MenuEntry, shadow, Browser, MenuKind, Tip},
+    controls::{on_accent, spinner, Look},
     icons::icon,
     input::{Key, TextField},
     theme::{ascii, fade, r, surface, Theme},
@@ -898,52 +898,30 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// A chip's small ×: its click removes and goes no further.
-    fn chip_x(&self, key: crate::motion::Key, dim: Hsla, on_remove: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (h, _) = self.touch(key, true);
-        let (name, n) = key;
-        let x = div()
-            .id(key)
-            .debug_selector(move || format!("{name}-{n}"))
-            .flex_none()
-            .px(px(3.))
-            .mr(px(-3.))
-            .rounded(r(4.))
-            .bg(fade(surface::line().into(), h))
-            .text_color(crate::theme::mix(dim, surface::ink().into(), h))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                on_remove(this, window, cx)
-            }))
-            .child("×");
-        self.wire(x, key, true, cx)
+    fn chip_x(&self, key: crate::motion::Key, theme: &Theme, on_remove: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.pressable(key, Look::Close(true), true, theme, cx).mr(px(-3.)).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            on_remove(this, cx)
+        }))
     }
 
     /// A recipient: its name (or address), hover and press, picked by a click, back to text on
     /// a double-click, a right-click menu, and a drag to another of To, Cc and Bcc.
     #[allow(clippy::too_many_arguments)]
-    fn recipient_chip(&self, id: DraftId, field: Field, i: usize, a: &Address, picked: bool, dim: Hsla, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recipient_chip(&self, id: DraftId, field: Field, i: usize, a: &Address, picked: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let n = ((field as u64) << 8) | i as u64;
         let key = ("mail-chip", n);
-        let (h, p) = self.touch(key, true);
-        let accent = self.theme().accent;
+        let paper = self.theme().paper();
+        let accent = paper.accent;
+        let x_theme = if picked { Theme { ink: on_accent(), ink_muted: on_accent(), ..paper } } else { paper };
         let label: SharedString = display_name(a).to_owned().into();
-        let el = div()
-            .id(key)
-            .debug_selector(move || format!("mail-chip-{n}"))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .h(px(22.))
-            .px(px(8.))
-            .text_size(px(12.))
+        let el = self
+            .pressable(key, Look::Tag, true, &paper, cx)
             .max_w(px(280.))
-            .when(ascii(), |d| d.border_1().border_color(if picked { accent } else { surface::border().into() }).when(picked, |d| d.text_color(accent)))
-            .when(!ascii(), |d| {
-                d.rounded(r(11.)).bg(if picked { accent } else { lean(surface::key().into(), surface::muted().into(), h, p) }).when(picked, |d| d.text_color(on_accent()))
-            })
+            .when(picked && ascii(), |d| d.border_color(accent).text_color(accent))
+            .when(picked && !ascii(), |d| d.bg(accent).text_color(on_accent()))
             .child(div().min_w_0().truncate().child(label.clone()))
-            .child(self.chip_x(("mail-chip-x", n), if picked { on_accent() } else { dim }, move |this, _, cx| this.remove_chip(id, field, i, cx), cx))
+            .child(self.chip_x(("mail-chip-x", n), &x_theme, move |this, cx| this.remove_chip(id, field, i, cx), cx))
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 if e.click_count() > 1 {
                     return this.edit_chip(id, field, i, window, cx);
@@ -954,7 +932,7 @@ impl<H: WebHost> Browser<H> {
                 }
             }))
             .on_drag(DraggedChip { draft: id, field, index: i, label }, |d, _, _, cx| cx.new(|_| d.clone()));
-        let el = self.with_menu(self.wire(el, key, true, cx), key, MenuKind::MailChip(id, field, i), cx);
+        let el = self.with_menu(el, key, MenuKind::MailChip(id, field, i), cx);
         self.tip(el, address_text(a), None)
     }
 
@@ -963,31 +941,25 @@ impl<H: WebHost> Browser<H> {
     #[allow(clippy::too_many_arguments)]
     fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, cx: &mut Context<Self>) -> impl IntoElement {
         let key = ("mail-file", i as u64);
-        let (h, p) = self.touch(key, true);
+        let paper = self.theme().paper();
         let name = file_name(path);
         let glyph = if size.is_none() { "triangle-alert" } else { crate::library::file_kind(&path.to_string_lossy()).2 };
         let warn: Hsla = surface::warn().into();
-        let el = div()
-            .id(key)
-            .debug_selector(move || format!("mail-file-{i}"))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
+        let el = self
+            .pressable(key, Look::Tag, true, &paper, cx)
             .h(px(24.))
             .px(px(7.))
             .max_w(px(300.))
-            .text_size(px(12.))
-            .when(ascii(), |d| d.border_1().border_color(if size.is_none() { warn } else { surface::border().into() }))
-            .when(!ascii(), |d| d.rounded(r(7.)).bg(lean(surface::key().into(), surface::muted().into(), h, p)))
+            .when(ascii() && size.is_none(), |d| d.border_color(warn))
+            .when(!ascii(), |d| d.rounded(r(7.)))
             .child(icon(glyph, 13., if size.is_none() { warn } else { surface::icon().into() }))
             .child(div().min_w_0().truncate().child(name.clone()))
             .child(div().flex_none().text_color(if size.is_none() { warn } else { dim }).child(match size {
                 Some(size) => crate::prompts::bytes(size as i64),
                 None => "can't be read".into(),
             }))
-            .child(self.chip_x(("mail-file-x", i as u64), dim, move |this, _, cx| this.remove_attachment(id, i, cx), cx));
-        let el = self.with_menu(feel(el, key, cx), key, MenuKind::MailAttachment(id, i), cx);
+            .child(self.chip_x(("mail-file-x", i as u64), &paper, move |this, cx| this.remove_attachment(id, i, cx), cx));
+        let el = self.with_menu(el, key, MenuKind::MailAttachment(id, i), cx);
         let tip = match size {
             Some(_) => name,
             None => format!("“{name}” can no longer be read. Remove it to send."),
@@ -1080,7 +1052,7 @@ impl<H: WebHost> Browser<H> {
 
         let accent = paper.accent;
         let recipient_row = |field: Field, name: &'static str, cx: &mut Context<Self>| {
-            let chips = c.chips(field).iter().enumerate().map(|(i, a)| self.recipient_chip(id, field, i, a, c.picked == Some((field, i)), dim, cx)).collect::<Vec<_>>();
+            let chips = c.chips(field).iter().enumerate().map(|(i, a)| self.recipient_chip(id, field, i, a, c.picked == Some((field, i)), cx)).collect::<Vec<_>>();
             let more = (field == Field::To && !c.cc_open()).then(|| {
                 let el = self.pressable(("mail-cc-toggle", 0), Look::Text, true, &paper, cx).on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(c) = this.composer_mut(id) {

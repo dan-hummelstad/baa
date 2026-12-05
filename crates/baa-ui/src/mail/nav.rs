@@ -4,7 +4,7 @@
 use baa_mail::{AccountId, Filter, Folder, FolderId, Role, SyncState, View};
 use baa_model::SpaceId;
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, Hsla, SharedString, Transformation, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, SharedString, Transformation, Window};
 
 use super::{list::account_colour, Field};
 use crate::{
@@ -118,11 +118,7 @@ impl<H: WebHost> Browser<H> {
             SyncState::Syncing if ascii() => Some(glyph("", soft, "…", "Checking for mail…")),
             SyncState::Syncing => Some(
                 self.tip(
-                    div().id(("nav-status", id.0)).flex_none().child(icon("loader-circle", 12., soft).with_animation(
-                        ("nav-spin", id.0),
-                        Animation::new(std::time::Duration::from_millis(900)).repeat(),
-                        |i, t| i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU))),
-                    )),
+                    div().id(("nav-status", id.0)).flex_none().child(crate::controls::spinner(12., soft)),
                     "Checking for mail…",
                     None,
                 )

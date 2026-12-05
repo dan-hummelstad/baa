@@ -8,10 +8,8 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Window};
 use crate::{
     actions,
     browser::{menus::MenuEntry, Browser, MenuKind},
-    controls::lean,
-    icons::icon,
-    motion::Key,
-    theme::{ascii, fade, r, surface, Theme},
+    controls::Look,
+    theme::{ascii, surface, Theme},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,6 +90,7 @@ impl<H: WebHost> Browser<H> {
         let list_only = !preview && !ui.wide();
         let (flagged, unread) = (message.flagged, message.unread);
         let can_archive = self.archive_of(message.account).is_some();
+        let paper = self.theme().paper();
         let items = COMMANDS.iter().filter(|(command, ..)| !list_only || !matches!(command, Command::Reply | Command::ReplyAll | Command::Forward)).map(|&(command, glyph, label, ascii_label)| {
             let label = match command {
                 Command::Flag if flagged => if ascii() { "⚑ Unflag" } else { "Unflag" },
@@ -101,7 +100,8 @@ impl<H: WebHost> Browser<H> {
             };
             let enabled = command != Command::Archive || can_archive;
             let el = self
-                .command_button(("mail-command", command as u64), Some(glyph), enabled, cx)
+                .pressable(("mail-command", command as u64), Look::Bare(Some(glyph)), enabled, &paper, cx)
+                .occlude()
                 .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.run_mail_command(command, e.position(), window, cx)))
                 .child(label);
             let action: Option<Box<dyn gpui::Action>> = match command {
@@ -119,7 +119,8 @@ impl<H: WebHost> Browser<H> {
         }).collect::<Vec<_>>();
         let back = preview.then(|| {
             let title = self.list_title().0;
-            self.command_button(("mail-back", 0), None, true, cx)
+            self.pressable(("mail-back", 0), Look::Bare(None), true, &paper, cx)
+                .occlude()
                 .debug_selector(|| "mail-back".into())
                 .mr(px(6.))
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -132,19 +133,4 @@ impl<H: WebHost> Browser<H> {
         Some(row.debug_selector(|| "mail-commands".into()).children(items).into_any_element())
     }
 
-    fn command_button(&self, key: Key, glyph: Option<&'static str>, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let (h, p) = self.touch(key, enabled);
-        let el = div()
-            .id(key)
-            .occlude()
-            .h(px(26.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .text_size(px(12.))
-            .bg(lean(fade(surface::key().into(), h), surface::muted().into(), 0., p))
-            .when(!ascii(), |d| d.rounded(r(7.)).children(glyph.map(|g| icon(g, 13., surface::ink().into()))));
-        self.wire(el, key, enabled, cx)
-    }
 }
