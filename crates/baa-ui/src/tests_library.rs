@@ -115,7 +115,7 @@ fn undoing_a_removal_in_an_incognito_window_writes_nothing(cx: &mut TestAppConte
 
 #[gpui::test]
 fn a_moved_files_menu_cannot_open_or_show_it(cx: &mut TestAppContext) {
-    let file = std::env::temp_dir().join("baa-fold-menu-test.txt");
+    let file = std::env::temp_dir().join(format!("baa-fold-menu-test-{}.txt", std::process::id()));
     std::fs::write(&file, "x").unwrap();
     let (b, cx) = downloads(cx, &[]);
     let here = file.display().to_string();
@@ -257,7 +257,7 @@ fn switching_sections_starts_with_an_empty_search(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_finished_download_drags_out(cx: &mut TestAppContext) {
-    let file = std::env::temp_dir().join("baa-fold-drag-test.zip");
+    let file = std::env::temp_dir().join(format!("baa-fold-drag-test-{}.zip", std::process::id()));
     std::fs::write(&file, "x").unwrap();
     let (b, cx) = downloads(cx, &[]);
     let path = file.display().to_string();
