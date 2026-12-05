@@ -15,6 +15,18 @@ pub(crate) enum Token<'a> {
 }
 
 /// Their content is text up to the matching end tag, as in a browser with scripting on.
+const MAX_ATTRS: usize = 64;
+
+/// What a numeric reference to 0x80..=0x9F means: the windows-1252 character, as browsers read it
+/// (mail written in Word says `&#146;` for an apostrophe).
+#[rustfmt::skip]
+const WINDOWS_1252: [char; 32] = [
+    '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}', '\u{8F}',
+    '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}', '\u{178}',
+];
+
 const RAW_TEXT: &[&str] = &["script", "style", "xmp", "iframe", "noembed", "noframes", "noscript", "textarea", "title", "plaintext"];
 
 pub(crate) fn tokens(html: &str) -> Tokens<'_> {
@@ -162,7 +174,9 @@ impl<'a> Tokens<'a> {
                     }
                 }
             }
-            if !attrs.iter().any(|(n, _)| *n == attr) {
+            // The first of a name wins, as in a browser. The cap keeps that scan linear over a
+            // tag with hundreds of thousands of attributes; the ones past it are lost.
+            if attrs.len() < MAX_ATTRS && !attrs.iter().any(|(n, _)| *n == attr) {
                 attrs.push((attr, value.into_owned()));
             }
         }
@@ -249,7 +263,11 @@ fn reference(s: &str, attribute: bool) -> Option<(char, usize)> {
         let radix = if hex { 16 } else { 10 };
         let value = s[start..start + digits].chars().fold(0u32, |n, c| n.saturating_mul(radix).saturating_add(c.to_digit(16).unwrap_or(0)));
         let used = start + digits + usize::from(b.get(start + digits) == Some(&b';'));
-        let c = if value == 0 { None } else { char::from_u32(value) };
+        let c = match value {
+            0 => None,
+            0x80..=0x9F => Some(WINDOWS_1252[(value - 0x80) as usize]),
+            _ => char::from_u32(value),
+        };
         return Some((c.unwrap_or('\u{FFFD}'), used));
     }
     let len = b.iter().take(32).take_while(|c| c.is_ascii_alphanumeric()).count();
@@ -342,6 +360,7 @@ mod tests {
         assert_eq!(decode("&#106;&#x6A;&#X6a;&#0000106avascript&colon;", true), "jjjjavascript:");
         assert_eq!(decode("&#0;&#x110000;&#99999999999999;\0", false), "\u{FFFD}\u{FFFD}\u{FFFD}\u{FFFD}");
         assert_eq!(decode("&amp &ampx &unknown; &; &# &nbsp;", false), "& &x &unknown; &; &# \u{a0}");
+        assert_eq!(decode("it&#146;s &#150; &#x80;5 &#129;", false), "it\u{2019}s \u{2013} \u{20AC}5 \u{81}");
         assert_eq!(decode("?a=1&amp=2&ampx", true), "?a=1&amp=2&ampx");
     }
 }

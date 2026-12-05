@@ -656,8 +656,8 @@ fn a_google_sign_in_again_must_be_the_accounts_own_address() {
     let google = |email: Option<&str>| NewSignIn::Google(crate::oauth::Tokens { refresh: "new-token".into(), email: email.map(String::from) });
     let again = |sign_in| rig.mail.sign_in_again(rig.space, AccountId(1), None, sign_in);
 
-    assert_eq!(again(google(Some("ola@gmail.com"))), Err(Error::WrongAccount("ola@gmail.com".into())));
-    assert_eq!(again(google(None)), Err(Error::WrongAccount(String::new())));
+    assert_eq!(again(google(Some("ola@gmail.com"))), Err(Error::WrongAccount(Some("ola@gmail.com".into()))));
+    assert_eq!(again(google(None)), Err(Error::WrongAccount(None)));
     assert!(again(NewSignIn::Password("pw".into())).is_err(), "a Google account takes no password");
     assert_eq!(net.connects.load(SeqCst), 0, "none is tried");
     assert_eq!((rig.secrets.get(AccountId(1), Secret::RefreshToken), rig.secrets.get(AccountId(1), Secret::Password)), (None, None));

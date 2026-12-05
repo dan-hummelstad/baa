@@ -3,6 +3,14 @@ use crate::html::{tokens, Token};
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+/// The draft's HTML cleaned, its pictures still `data:`.
+fn clean(html: &str) -> String {
+    rewrite(html, |src| match picture(src) {
+        Some(_) => Some(src.trim_matches(|c: char| c <= ' ').to_owned()),
+        None => url(src, IMAGE_SCHEMES),
+    })
+}
+
 fn png() -> String {
     format!("data:image/png;base64,{PNG}")
 }
@@ -118,8 +126,8 @@ fn script_and_its_relatives_go_with_their_content() {
     assert_eq!(clean("<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>"), "&quot;&gt;");
     assert_eq!(clean("<!--><script>alert(1)</script>-->"), "--&gt;");
     assert_eq!(clean("<style>p{color:red}"), "");
-    assert_eq!(clean("<html><head><title>t</title><body><p>kept</p></body></html>"), "<p>kept</p>", "an unclosed head ends at the body");
-    assert_eq!(clean("<head><script>alert(1)</script><body>kept"), "kept");
+    assert_eq!(clean("<html><head><title>t</title><body><p>kept</p></body></html>"), "<p>kept</p>", "an unclosed head loses nothing after it");
+    assert_eq!(clean("<head><script>alert(1)</script><meta charset=utf-8><p>kept"), "<p>kept</p>");
     assert_eq!(clean("<plaintext><b>all of this</b>"), "");
     assert_eq!(clean("<xmp><script>alert(1)</script></xmp>x"), "x");
     assert_eq!(clean("<select><option>x</option></select><textarea>t</textarea><button>b</button>kept"), "kept");
@@ -265,6 +273,10 @@ fn five_megabytes_clean_in_linear_time() {
     let started = std::time::Instant::now();
     let _ = clean(&unclosed);
     let _ = clean(&format!("<style>{}", "</styl".repeat(500_000)));
+    let attributes: String = (0..200_000).map(|n| format!(" a{n}")).collect();
+    assert_eq!(clean(&format!("<p{attributes} dir=rtl>x</p>")), "<p>x</p>", "attributes past the cap are lost");
+    let deep = "<blockquote><ul><li>".repeat(300) + &"<br>x".repeat(20_000);
+    assert!(crate::plain::text(&clean(&deep)).len() < 4 << 20, "nesting does not multiply every line");
     assert!(started.elapsed() < std::time::Duration::from_secs(if cfg!(debug_assertions) { 20 } else { 3 }), "{:?}", started.elapsed());
 }
 

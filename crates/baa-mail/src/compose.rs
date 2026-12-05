@@ -160,8 +160,8 @@ fn attachment_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| "attachment".into(), |n| n.to_string_lossy().into_owned())
 }
 
-/// What [`rfc822`] gives for `draft`, from above: every body part as base64 with its line
-/// breaks, which is never smaller than what mail-builder picks, plus room for the headers.
+/// About what [`rfc822`] gives for `draft`, without building it: every body part as base64 with
+/// its line breaks, plus room for the headers. It is for the size line, not a limit.
 pub(crate) fn size(draft: &Draft) -> Result<u64> {
     const HEADERS: u64 = 4096;
     const PART: u64 = 512;

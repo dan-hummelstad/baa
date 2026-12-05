@@ -24,7 +24,7 @@ const MAX_DEPTH: usize = 256;
 /// Dropped with everything inside them.
 const DROP: &[&str] = &[
     "script", "style", "template", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext", "object",
-    "applet", "svg", "math", "head", "select", "button", "option", "optgroup", "datalist", "frameset", "audio", "video", "canvas",
+    "applet", "svg", "math", "select", "button", "option", "optgroup", "datalist", "frameset", "audio", "video", "canvas",
     "map",
 ];
 
@@ -82,8 +82,6 @@ fn rewrite(html: &str, mut src: impl FnMut(&str) -> Option<String>) -> String {
     for token in tokens(html) {
         if let Some((name, depth)) = &mut skip {
             match &token {
-                // A browser ends a `<head>` that was never closed where the body starts.
-                Token::Start { name: n, .. } if name == "head" && n == "body" => skip = None,
                 Token::Start { name: n, self_closing, .. } if n == name && !self_closing => *depth += 1,
                 Token::End(n) if n == name => {
                     *depth -= 1;
@@ -267,15 +265,6 @@ fn picture(value: &str) -> Option<(&'static str, Vec<u8>)> {
 }
 
 const IMAGE_SCHEMES: &[&str] = &["http", "https", "cid"];
-
-/// The draft's HTML cleaned, its pictures still `data:`.
-#[cfg(test)]
-pub(crate) fn clean(html: &str) -> String {
-    rewrite(html, |src| match picture(src) {
-        Some(_) => Some(src.trim_matches(|c: char| c <= ' ').to_owned()),
-        None => url(src, IMAGE_SCHEMES),
-    })
-}
 
 pub(crate) struct Picture {
     pub cid: String,

@@ -38,6 +38,10 @@ pub(crate) fn text(html: &str) -> String {
 }
 
 /// Set apart from what is around them by a blank line.
+/// The deepest quote or list a line is marked for. A stranger's message can nest hundreds, and
+/// every line would then carry them all.
+const MAX_PREFIX: usize = 16;
+
 const PARAGRAPHS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "p", "table", "dl", "address", "center"];
 
 #[derive(Default)]
@@ -76,15 +80,15 @@ impl Writer {
         }
         for i in 0..self.newlines {
             if i > 0 {
-                self.out.push_str(&">".repeat(self.break_quote));
+                self.out.push_str(&">".repeat(self.break_quote.min(MAX_PREFIX)));
             }
             self.out.push('\n');
             self.line_start = true;
         }
         self.newlines = 0;
         if self.line_start {
-            self.out.push_str(&"> ".repeat(self.quote));
-            let depth = self.lists.len();
+            self.out.push_str(&"> ".repeat(self.quote.min(MAX_PREFIX)));
+            let depth = self.lists.len().min(MAX_PREFIX);
             match self.marker.take() {
                 Some(marker) => {
                     self.out.push_str(&"  ".repeat(depth.saturating_sub(1)));

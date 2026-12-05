@@ -536,7 +536,7 @@ fn a_google_account_signs_in_again_only_as_its_own_address(cx: &mut TestAppConte
         wait_until(s, "the sign-in ended", |s| !setup(h, s, |f| f.busy));
     };
     google(&mut s, "ola@gmail.com");
-    assert_eq!(setup(h, &mut s, |f| f.error.clone()), Some(Error::WrongAccount("ola@gmail.com".into()).to_string()));
+    assert_eq!(setup(h, &mut s, |f| f.error.clone()), Some(Error::WrongAccount(Some("ola@gmail.com".into())).to_string()));
     assert_eq!(again(h, &mut s), Some(AccountId(1)));
     assert_eq!(status(&b, &mut s), Some(SyncState::SignInAgain), "another mailbox's token was not kept");
 
