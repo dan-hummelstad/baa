@@ -57,6 +57,36 @@ fn the_fold_lists_each_accounts_folders_a_folder_opens_in_the_mail_view_and_an_a
 }
 
 #[gpui::test]
+fn an_open_folder_is_the_selected_row_and_its_account_is_the_chip_that_is_on(cx: &mut TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    let space = mail_space(&b, cx);
+    let second = mail.seed_account(&testing::account(2, Some(space), "dan@work.example"));
+    b.update(cx, |_, cx| cx.notify());
+    let rows = [None, Some(folders[0]), Some(second[0]), Some(second[2])];
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        b.read_with(cx, |b, _| {
+            let ui = b.mail.as_ref().unwrap();
+            (ui.scope(&mail.folders(space)), rows.map(|f| ui.in_folder(f)), ui.filter)
+        })
+    };
+    let click = |cx: &mut gpui::VisualTestContext, folder: baa_mail::FolderId| {
+        let at = cx.debug_bounds(format!("nav-folder-{}", folder.0).leak()).unwrap().center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let primary = Filter::Category(Category::Primary);
+    assert_eq!(shown(cx), (None, [true, false, false, false], primary), "All inboxes, on its Primary pill");
+
+    click(cx, second[0]);
+    assert_eq!(shown(cx), (Some(AccountId(2)), [false, false, true, false], primary), "an inbox on its Primary pill is still that inbox");
+    click(cx, second[2]);
+    assert_eq!(shown(cx), (Some(AccountId(2)), [false, false, false, true], Filter::All));
+
+    b.update(cx, |b, cx| b.set_scope(Some(AccountId(1)), cx));
+    assert_eq!(shown(cx), (Some(AccountId(1)), [true, false, false, false], primary), "a chip is that account's inbox, so it leaves the folder");
+}
+
+#[gpui::test]
 fn the_unread_count_follows_a_read(cx: &mut TestAppContext) {
     let (b, cx, mail, folders) = with_account(cx);
     let space = mail_space(&b, cx);

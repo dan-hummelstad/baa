@@ -28,7 +28,7 @@ mod tests_tabs;
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-use baa_mail::{AccountId, Address, DraftId, Event, Filter, Mail, MailSpace, SyncState, Tab, ThreadId, View, ViewState};
+use baa_mail::{AccountId, Address, DraftId, Event, Filter, Folder, FolderId, Mail, MailSpace, SyncState, Tab, ThreadId, View, ViewState};
 use baa_model::{Pane, Showing, SpaceId};
 use baa_web::{PageHandle, WebHost};
 use futures::StreamExt;
@@ -153,6 +153,17 @@ pub(crate) struct MailUi<H: WebHost> {
 }
 
 impl<H: WebHost> MailUi<H> {
+    /// The list shows `folder` (`None`: the inboxes) itself, on any pill, rather than Unread
+    /// or Flagged.
+    pub(crate) fn in_folder(&self, folder: Option<FolderId>) -> bool {
+        self.state.folder == folder && matches!(self.filter, Filter::All | Filter::Category(_))
+    }
+
+    /// The account the list is limited to: the open folder's, else the scope chip's.
+    pub(crate) fn scope(&self, folders: &[Folder]) -> Option<AccountId> {
+        self.state.folder.and_then(|id| folders.iter().find(|f| f.id == id)).map_or(self.state.account, |f| Some(f.account))
+    }
+
     pub(crate) fn view(&self) -> Option<View> {
         Some(View {
             space: self.space?,

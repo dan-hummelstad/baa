@@ -204,10 +204,15 @@ impl<H: WebHost> Browser<H> {
         Some(row.into_any_element())
     }
 
-    /// A scope chip or the account picker: one account's mail, or all of them (`None`).
+    /// A scope chip or the account picker: one account's mail, or all of them (`None`). From a
+    /// folder it goes to the inbox: a folder is one account's, so a scope beside it shows nothing.
     pub(crate) fn set_scope(&mut self, account: Option<AccountId>, cx: &mut Context<Self>) {
+        let categories = self.settings.mail.categories;
         let Some(ui) = &mut self.mail else { return };
         ui.state.account = account;
+        if ui.state.folder.take().is_some() {
+            ui.filter = inbox_filter(categories);
+        }
         ui.scroll_to_top();
         self.show_tab(Tab::List, cx);
     }
@@ -255,9 +260,10 @@ impl<H: WebHost> Browser<H> {
             .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
             .children(pill.map(|p| div().flex_none().px(px(7.)).py(px(1.)).rounded(r(8.)).text_size(px(11.)).bg(surface::key()).text_color(theme.accent).child(p)));
 
+        let scope = ui.scope(&folders);
         let chips = (accounts.len() > 1).then(|| {
             let chip = |key: u64, label: String, dot: Option<Hsla>, n: u32, account: Option<AccountId>, cx: &mut Context<Self>| {
-                let on = view.account == account;
+                let on = scope == account;
                 self.pressable(("mail-chip", key), Look::Chip(on), true, paper, cx)
                     .h(px(22.))
                     .px(px(8.))

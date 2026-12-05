@@ -145,7 +145,6 @@ impl<H: WebHost> Browser<H> {
         let accounts = mail.accounts(space);
         let folders = mail.folders(space);
         let scope = ui.state.account;
-        let in_folder = |id: Option<FolderId>| ui.state.folder == id && ui.filter == Filter::All;
         let counted = |filter| mail.count(&View { space, folder: None, account: scope, filter, search: String::new() });
         let (ink, muted) = (theme.ink, theme.ink_muted);
         let unread = inbox_unread(&folders, None);
@@ -193,7 +192,7 @@ impl<H: WebHost> Browser<H> {
                 icon: "inbox",
                 label: "All inboxes".into(),
                 count: unread as usize,
-                selected: in_folder(None) && scope.is_none(),
+                selected: ui.in_folder(None) && scope.is_none(),
                 indent: false,
                 unread: true,
                 menu: None,
@@ -259,7 +258,7 @@ impl<H: WebHost> Browser<H> {
                         label: f.name.clone().into(),
                         count: f.unread as usize,
                         // A scope chip in the mail view on this account's mail is its inbox.
-                        selected: in_folder(Some(folder)) || (inbox && in_folder(None) && scope == Some(id)),
+                        selected: ui.in_folder(Some(folder)) || (inbox && ui.in_folder(None) && scope == Some(id)),
                         indent: true,
                         unread: inbox,
                         menu: Some(MenuKind::MailFolder(folder)),
@@ -297,7 +296,7 @@ impl<H: WebHost> Browser<H> {
 
     pub(crate) fn mail_scope_menu(&self) -> Vec<MenuEntry<H>> {
         let Some((mail, space)) = self.mail_space() else { return Vec::new() };
-        let scope = self.mail.as_ref().and_then(|m| m.state.account);
+        let scope = self.mail.as_ref().and_then(|m| m.scope(&mail.folders(space)));
         let pick = |label: String, account: Option<AccountId>| MenuEntry::check(label, scope == account, move |this, _, cx| this.set_scope(account, cx));
         let mut items = vec![pick("All inboxes".into(), None)];
         items.extend(mail.accounts(space).into_iter().map(|a| pick(a.address, Some(a.id))));
