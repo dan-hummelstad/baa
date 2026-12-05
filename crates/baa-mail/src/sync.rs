@@ -380,6 +380,11 @@ fn fetch_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<()
     if !t.shared.bodies.is_wanted(id) {
         return Ok(());
     }
+    // Mail::body may have asked again just after this thread stored it.
+    if t.store.raw(id)?.is_some() {
+        t.shared.bodies.finish(id, Ok(()));
+        return Ok(());
+    }
     let outcome = match store_body(t, backend, id) {
         Ok(()) => Ok(()),
         Err(Error::Offline) => {

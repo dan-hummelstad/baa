@@ -401,6 +401,23 @@ fn bodies_asked_for_offline_end_the_back_off_once_not_once_each() {
 }
 
 #[test]
+fn a_body_asked_for_again_just_after_it_was_stored_is_not_downloaded_again() {
+    let rig = Rig::standard();
+    rig.net.deliver("one");
+    rig.start_default();
+    rig.synced();
+    let id = rig.message(Role::Inbox, "one");
+    rig.mail.body(id);
+    eventually("the body", || rig.store_has_body(id) && !rig.mail.shared.bodies.is_wanted(id));
+
+    // As Mail::body does when the thread stores the body between its two looks.
+    assert_eq!(rig.mail.shared.bodies.want(id, AccountId(1)), Ok(true));
+    rig.mail.job(AccountId(1), crate::sync::Job::Body(id));
+    eventually("the request let go", || !rig.mail.shared.bodies.is_wanted(id));
+    assert_eq!(rig.net.bodies_asked.load(SeqCst), 1);
+}
+
+#[test]
 fn a_connection_lost_while_fetching_a_body_fetches_it_after_reconnecting_and_fails_it_after_three() {
     let rig = Rig::standard();
     rig.net.deliver("one");
