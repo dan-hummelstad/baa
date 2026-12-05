@@ -130,13 +130,13 @@
     }
   },
   {
-    "context": "Mail && !MailField",
+    "context": "Mail && !MailField && !EditorBar",
     "bindings": {
       "backspace": "baa::DeleteMessage"
     }
   },
   {
-    "context": "Mail && !MailField && !Webview",
+    "context": "Mail && !MailField && !EditorBar && !Webview",
     "bindings": {
       "escape": "baa::BackToList",
       "down": "baa::NextMessage",
@@ -147,6 +147,32 @@
       "e": "baa::ArchiveMessage",
       "u": "baa::ToggleRead",
       "/": "baa::SearchMail"
+    }
+  },
+  {
+    "context": "RichText",
+    "bindings": {
+      "cmd-b": ["baa::Format", "bold"],
+      "cmd-i": ["baa::Format", "italic"],
+      "cmd-u": ["baa::Format", "underline"],
+      "cmd-shift-x": ["baa::Format", "strike"],
+      "cmd->": ["baa::Format", "grow"],
+      "cmd-<": ["baa::Format", "shrink"],
+      "cmd-\\": ["baa::Format", "clear"],
+      "cmd-k": ["baa::Format", "link"],
+      "cmd-&": ["baa::Format", "numbers"],
+      "cmd-*": ["baa::Format", "bullets"],
+      "cmd-]": ["baa::Format", "indent"],
+      "cmd-[": ["baa::Format", "outdent"],
+      "cmd-shift-l": ["baa::Format", "left"],
+      "cmd-shift-e": ["baa::Format", "center"],
+      "cmd-shift-r": ["baa::Format", "right"],
+      "cmd-shift-j": ["baa::Format", "justify"],
+      "cmd-alt-0": ["baa::Format", "normal"],
+      "cmd-alt-1": ["baa::Format", "h1"],
+      "cmd-alt-2": ["baa::Format", "h2"],
+      "cmd-alt-3": ["baa::Format", "h3"],
+      "cmd-alt-shift-v": ["baa::Format", "paste_plain"]
     }
   },
   {

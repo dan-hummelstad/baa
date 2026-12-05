@@ -139,6 +139,7 @@ pub(crate) enum MenuKind {
     MailTab(baa_mail::Tab),
     MailChip(baa_mail::DraftId, crate::mail::Field, usize),
     MailAttachment(baa_mail::DraftId, usize),
+    Editor(crate::editor::EditorId, crate::editor::EditorMenu),
 }
 
 pub struct Browser<H: WebHost> {

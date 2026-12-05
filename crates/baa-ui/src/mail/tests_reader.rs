@@ -319,7 +319,7 @@ fn expanding_the_quick_reply_opens_the_composer_with_the_text(cx: &mut gpui::Tes
         let ui = b.mail.as_ref().unwrap();
         let c = ui.front_draft().expect("the reply is in front");
         assert_eq!(c.subject.text, "Re: Plans");
-        let set = c.page.as_ref().unwrap().read(cx).set_documents.borrow();
+        let set = c.editor.page.read(cx).set_documents.borrow();
         assert!(set[0].starts_with("<div>Sounds good</div>"), "{}", set[0]);
         assert_eq!(ui.reader.as_ref().unwrap().reply.text, "");
     });

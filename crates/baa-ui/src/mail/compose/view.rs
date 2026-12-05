@@ -1,5 +1,5 @@
 use baa_mail::{Account, Address, DraftId};
-use baa_web::{PageHandle, WebHost, EDITOR_DOCUMENT};
+use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, Hsla, KeyDownEvent, MouseButton, Stateful, Window};
 
 use super::{recipients::DraggedChip, RECIPIENTS};
@@ -16,15 +16,6 @@ const LARGE: u64 = 25 * 1024 * 1024;
 
 fn account_label(account: &Account) -> String {
     address_text(&Address { name: account.name.clone(), email: account.address.clone() })
-}
-
-/// The script for Link: the selection becomes a link to its own text when that is an
-/// http(s) URL, else nothing happens.
-fn link_script() -> String {
-    format!(
-        "(() => {{ const d = {EDITOR_DOCUMENT}; try {{ const u = new URL(d.getSelection().toString().trim()); \
-         if (u.protocol === 'http:' || u.protocol === 'https:') d.execCommand('createLink', false, u.href); }} catch (e) {{}} }})()"
-    )
 }
 
 impl<H: WebHost> Browser<H> {
@@ -87,42 +78,9 @@ impl<H: WebHost> Browser<H> {
                 Some(Box::new(crate::actions::CloseTab)),
             ));
 
-        let mut format = div().flex().flex_wrap().items_center().gap(px(4.)).px(px(16.)).py(px(6.)).border_b_1().border_color(surface::line());
-        let commands = [
-            ("B", "bold", "Bold", "⌘B"),
-            ("I", "italic", "Italic", "⌘I"),
-            ("U", "underline", "Underline", "⌘U"),
-            ("•", "insertUnorderedList", "Bulleted List", ""),
-            ("1.", "insertOrderedList", "Numbered List", ""),
-        ];
-        for (n, (text, command, name, keys)) in commands.into_iter().enumerate() {
-            let script = format!("{EDITOR_DOCUMENT}.execCommand('{command}')");
-            let el = self
-                .mail_button("mail-format", n as u64, false, paper, cx)
-                .min_w(px(28.))
-                .when(n == 0, |d| d.font_weight(gpui::FontWeight::BOLD))
-                .when(n == 1, |d| d.italic())
-                .when(n == 2, |d| d.underline())
-                .on_click(cx.listener(move |this, _, window, cx| this.format(id, script.clone(), window, cx)))
-                .child(text);
-            format = format.child(if keys.is_empty() { self.tip(el, name, None) } else { self.key_tip(el, name, keys) });
-        }
-        // ponytail: the toolbar does not show the selection's state — the ceiling is a page-to-host channel, which ABI 17 could carry
-        let link = self
-            .mail_button("mail-format", 5, false, paper, cx)
-            .on_click(cx.listener(move |this, _, window, cx| this.format(id, link_script(), window, cx)))
-            .child(if ascii() { "↗Link".into_any_element() } else { icon("link", 12., surface::icon().into()).into_any_element() })
-            .when(!ascii(), |d| d.child("Link"));
         let attach = self.pressable(("mail-attach", 0), Look::Icon("paperclip"), true, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.attach_files(id, cx)));
-        format = format
-            .child(self.tip(link, "Link: select a web address in the message, then click", None))
-            .child(div().flex_1())
-            .child(self.tip(attach, "Attach Files… (or drop them on the message)", None));
-        let format = if ascii() {
-            div().child(div().px(px(16.)).pt(px(6.)).child(ascii::rule_label("MESSAGE", dim))).child(format)
-        } else {
-            div().child(format)
-        };
+        let attach = self.tip(attach, "Attach Files… (or drop them on the message)", None).into_any_element();
+        let format = self.render_editor_toolbar(&c.editor, Some(attach), paper, window, cx);
 
         let from_key = ("mail-from", 0);
         let from_button = self
@@ -184,9 +142,9 @@ impl<H: WebHost> Browser<H> {
         let subject_row = row().child(label("Subject")).child(self.render_mail_field(Field::Subject, "Subject", ink, dim, window, cx));
 
         let dropping = c.drop_over && cx.has_active_drag();
-        let attachments = (!c.attachments.is_empty() || dropping).then(|| {
+        let total = c.outgoing;
+        let attachments = (!c.attachments.is_empty() || dropping || total > LARGE).then(|| {
             let chips = c.attachments.iter().enumerate().map(|(i, (path, size))| self.attachment_chip(id, i, path, *size, dim, paper, cx).into_any_element()).collect::<Vec<_>>();
-            let total: u64 = c.attachments.iter().filter_map(|(_, s)| *s).sum();
             let large = (total > LARGE).then(|| {
                 div()
                     .text_size(px(11.5))
@@ -213,7 +171,7 @@ impl<H: WebHost> Browser<H> {
             row().child(label("Attach")).child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(4.)).children(chips).children(target).children(large))
         });
 
-        let body = div().flex_1().min_h_0().children(c.page.as_ref().map(|page| page.update(cx, |p, cx| p.render(window, cx))));
+        let body = div().flex_1().min_h_0().child(self.render_editor_page(&c.editor, window, cx));
 
         let notice = c.error.clone().map(|text| {
             let line = div()
@@ -311,7 +269,7 @@ impl<H: WebHost> Browser<H> {
                     cx.notify();
                 }
             }))
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| this.add_attachments(id, paths.paths().to_vec(), cx)))
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| this.drop_files(id, paths.paths(), window, cx)))
             .child(title)
             .child(from_row)
             .child(to_row)

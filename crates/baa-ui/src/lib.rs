@@ -6,6 +6,7 @@ mod agent_panel;
 mod browser;
 mod command_bar;
 mod controls;
+mod editor;
 #[cfg(test)]
 mod tests_controls;
 #[cfg(test)]

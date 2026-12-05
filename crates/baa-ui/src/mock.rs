@@ -98,6 +98,7 @@ pub struct MockPage {
     pub activations: Cell<u32>,
     /// Each `eval_value` with its `done`, for the test to answer.
     pub evals: RefCell<Vec<(String, EvalDone)>>,
+    pub scripts: RefCell<Vec<String>>,
     pub screenshots: RefCell<Vec<Callback<Result<String, String>>>>,
     /// The other CDP-backed calls, in order: "click 1 2", "insert_text hi",
     /// "press_key Enter", "emulation Some(Phone)", "media Pause", "watch_console".
@@ -149,7 +150,9 @@ impl PageHandle for MockPage {
         (Vec::new(), 0)
     }
     fn go_to_offset(&self, _: i32) {}
-    fn eval(&self, _: &str) {}
+    fn eval(&self, script: &str) {
+        self.scripts.borrow_mut().push(script.into());
+    }
     fn set_zoom(&self, level: f64) {
         self.zoom.set(level);
     }
@@ -270,6 +273,7 @@ impl MockHost {
             focus: cx.focus_handle(),
             activations: Cell::default(),
             evals: RefCell::default(),
+            scripts: RefCell::default(),
             screenshots: RefCell::default(),
             cdp: RefCell::default(),
             document: Cell::default(),

@@ -2,16 +2,18 @@
 
 use std::{
     path::{Path, PathBuf},
+    rc::Rc,
     time::Duration,
 };
 
 use baa_mail::{Account, AccountId, Address, Draft, DraftId, MessageId, Preview, Tab};
-use baa_web::{DocumentKind, PageHandle, WebHost};
-use gpui::{Context, Entity, FocusHandle, Keystroke, Window};
+use baa_web::{PageHandle, WebHost};
+use gpui::{Context, FocusHandle, Keystroke, Window};
 
 use super::Field;
 use crate::{
     browser::Browser,
+    editor::{Editor, OnChange},
     input::{Key, TextField},
 };
 
@@ -26,8 +28,7 @@ const AUTOSAVE: Duration = Duration::from_secs(2);
 /// One open draft: a tab of the strip.
 pub(crate) struct Composer<H: WebHost> {
     pub(crate) id: DraftId,
-    /// The body's editor document.
-    pub(crate) page: Option<Entity<H::Page>>,
+    pub(crate) editor: Editor<H>,
     pub(crate) to: TextField,
     pub(crate) cc: TextField,
     pub(crate) bcc: TextField,
@@ -46,6 +47,8 @@ pub(crate) struct Composer<H: WebHost> {
     /// When it was last saved, on the wall clock: shown as a time of day, which nothing has
     /// to redraw as it ages.
     saved_at: Option<u64>,
+    /// The message's size as it will be sent, pictures included, as of the last save.
+    outgoing: u64,
     /// Counts edits, so only the last one's timer saves.
     edits: u64,
     show_cc: bool,
@@ -66,11 +69,11 @@ fn file_size(path: &Path) -> Option<u64> {
 }
 
 impl<H: WebHost> Composer<H> {
-    fn new(id: DraftId, draft: &Draft, page: Entity<H::Page>, ask_focus: FocusHandle, opened: bool) -> Self {
+    fn new(id: DraftId, draft: &Draft, editor: Editor<H>, ask_focus: FocusHandle, opened: bool) -> Self {
         let field = |text: &str| TextField { text: text.to_owned(), ..Default::default() };
         Composer {
             id,
-            page: Some(page),
+            editor,
             to: field(""),
             cc: field(""),
             bcc: field(""),
@@ -84,6 +87,7 @@ impl<H: WebHost> Composer<H> {
             text: draft.text.clone(),
             dirty: false,
             saved_at: None,
+            outgoing: 0,
             edits: 0,
             show_cc: false,
             ask_close: false,
@@ -202,10 +206,17 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-const BODY_SCRIPT: &str = "(() => { const b = frames[0].document.body; return { html: b.innerHTML, text: b.innerText }; })()";
-
 impl<H: WebHost> Browser<H> {
-    fn composer(&self, id: DraftId) -> Option<&Composer<H>> {
+    // The editors' owners list theirs here; the composer is the only one.
+    pub(crate) fn editors(&self) -> impl Iterator<Item = &Editor<H>> {
+        self.mail.iter().flat_map(|m| m.drafts.iter().map(|d| &d.editor))
+    }
+
+    pub(crate) fn editors_mut(&mut self) -> impl Iterator<Item = &mut Editor<H>> {
+        self.mail.iter_mut().flat_map(|m| m.drafts.iter_mut().map(|d| &mut d.editor))
+    }
+
+    pub(crate) fn composer(&self, id: DraftId) -> Option<&Composer<H>> {
         self.mail.as_ref()?.drafts.iter().find(|d| d.id == id)
     }
 
@@ -215,9 +226,10 @@ impl<H: WebHost> Browser<H> {
 
     fn make_composer(&self, id: DraftId, draft: &Draft, opened: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Composer<H>> {
         let profile = self.mail_space().and(self.active_space())?.profile;
-        let page = self.host.create_document(profile, DocumentKind::Editor, window, cx);
-        page.read(cx).set_document(&draft.html);
-        Some(Composer::new(id, draft, page, cx.focus_handle(), opened))
+        let on_change: OnChange<H> = Rc::new(move |this, cx| this.mark_unsaved(id, cx));
+        let editor = self.new_editor(profile, &draft.html, baa_mail::BODY_STYLE, on_change, window, cx);
+        let outgoing = self.mail.as_ref().and_then(|m| m.mail.outgoing_size(draft).ok()).unwrap_or(0);
+        Some(Composer { outgoing, ..Composer::new(id, draft, editor, cx.focus_handle(), opened) })
     }
 
     /// ⌘N: a new draft from the Space's first account.
@@ -281,9 +293,7 @@ impl<H: WebHost> Browser<H> {
         let Some(ui) = self.mail.as_mut() else { return };
         let mut left = if ui.state.preview == Preview::Closed { Tab::List } else { Tab::Preview };
         if let Some(i) = ui.drafts.iter().position(|d| d.id == id) {
-            if let Some(page) = &ui.drafts[i].page {
-                page.read(cx).set_visible(false);
-            }
+            ui.drafts[i].editor.page.read(cx).set_visible(false);
             if let Some(before) = i.checked_sub(1) {
                 left = Tab::Draft(ui.drafts[before].id);
             }
@@ -320,31 +330,24 @@ impl<H: WebHost> Browser<H> {
         });
     }
 
-    /// Closes the tab at once. The body typed since the last save is read on the way out and
-    /// kept (the editor does not report typing); a new draft nobody touched is deleted.
+    /// Closes the tab at once. The body typed since the editor last reported a change is read
+    /// on the way out and kept; a new draft nobody touched is deleted.
     fn settle_and_close(&mut self, id: DraftId, cx: &mut Context<Self>) {
         let (Some(mail), Some(c)) = (self.mail.as_ref().map(|m| m.mail.clone()), self.composer(id)) else { return };
-        let (mut draft, untouched, saved_html, page) = (c.draft(), c.untouched(), c.html.clone(), c.page.clone());
+        let (mut draft, untouched, saved_html) = (c.draft(), c.untouched(), c.html.clone());
+        c.editor.read(cx, move |body, _| {
+            let Some((html, text)) = body else { return };
+            if untouched && html == saved_html {
+                return mail.discard_draft(id);
+            }
+            if html != saved_html {
+                (draft.html, draft.text) = (html, text);
+                if mail.save_draft(&draft).is_err() {
+                    log::error!("keeping a closed draft's body");
+                }
+            }
+        });
         self.close_composer(id, cx);
-        let Some(page) = page else { return };
-        let keep = page.clone();
-        page.read(cx).eval_value(
-            BODY_SCRIPT,
-            Box::new(move |body, _| {
-                let _keep = keep;
-                let Ok(body) = body else { return };
-                let (Some(html), Some(text)) = (body["html"].as_str(), body["text"].as_str()) else { return };
-                if untouched && html == saved_html {
-                    return mail.discard_draft(id);
-                }
-                if html != saved_html {
-                    (draft.html, draft.text) = (html.to_owned(), text.to_owned());
-                    if mail.save_draft(&draft).is_err() {
-                        log::error!("keeping a closed draft's body");
-                    }
-                }
-            }),
-        );
     }
 
     fn drop_changes(&mut self, id: DraftId, cx: &mut Context<Self>) {
@@ -412,23 +415,17 @@ impl<H: WebHost> Browser<H> {
     /// Reads the editor's body into the composer, then runs `then`. Skipped when the
     /// composer is gone by then.
     fn read_body(&mut self, id: DraftId, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static) {
-        let Some(page) = self.composer(id).and_then(|c| c.page.clone()) else { return then(self, cx) };
+        let Some(c) = self.composer(id) else { return then(self, cx) };
         let this = cx.entity().downgrade();
-        page.read(cx).eval_value(
-            BODY_SCRIPT,
-            Box::new(move |body, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    let Some(c) = this.composer_mut(id) else { return };
-                    if let Ok(body) = body {
-                        if let (Some(html), Some(text)) = (body["html"].as_str(), body["text"].as_str()) {
-                            c.html = html.to_owned();
-                            c.text = text.to_owned();
-                        }
-                    }
-                    then(this, cx);
-                });
-            }),
-        );
+        c.editor.read(cx, move |body, cx| {
+            let _ = this.update(cx, |this, cx| {
+                let Some(c) = this.composer_mut(id) else { return };
+                if let Some((html, text)) = body {
+                    (c.html, c.text) = (html, text);
+                }
+                then(this, cx);
+            });
+        });
     }
 
     fn store_draft(&mut self, id: DraftId, cx: &mut Context<Self>) -> bool {
@@ -441,6 +438,7 @@ impl<H: WebHost> Browser<H> {
         if let Some(c) = self.composer_mut(id) {
             c.dirty = false;
             c.saved_at = Some(super::now_secs());
+            c.outgoing = mail.outgoing_size(&draft).unwrap_or(c.outgoing);
         }
         cx.notify();
         true
@@ -460,8 +458,6 @@ impl<H: WebHost> Browser<H> {
         });
     }
 
-    // ponytail: body edits are saved on the next field edit, on Save draft, on send and on
-    // close, until a page-to-host channel exists: the editor's own typing is not reported to the shell.
     fn mark_unsaved(&mut self, id: DraftId, cx: &mut Context<Self>) {
         let Some(c) = self.composer_mut(id) else { return };
         c.dirty = true;
@@ -546,8 +542,9 @@ impl<H: WebHost> Browser<H> {
     }
 
     fn focus_body(&mut self, id: DraftId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.composer(id).and_then(|c| c.page.clone()) else { return };
-        self.focus_unless_prompt(&page.read(cx).focus_handle(cx), window, cx);
+        if let Some(editor) = self.composer(id).map(|c| c.editor.id) {
+            self.focus_editor(editor, window, cx);
+        }
     }
 
     pub(crate) fn on_compose_key(&mut self, field: Field, key: Key, ks: &Keystroke, before: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -594,10 +591,4 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    pub(super) fn format(&mut self, id: DraftId, script: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.composer(id).and_then(|c| c.page.clone()) else { return };
-        page.read(cx).eval(&script);
-        self.focus_unless_prompt(&page.read(cx).focus_handle(cx), window, cx);
-        self.mark_unsaved(id, cx);
-    }
 }

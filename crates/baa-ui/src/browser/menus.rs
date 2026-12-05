@@ -283,6 +283,7 @@ impl<H: WebHost> Browser<H> {
             MenuKind::MailTab(tab) => return self.mail_tab_menu(tab),
             MenuKind::MailChip(draft, field, i) => return self.mail_chip_menu(draft, field, i),
             MenuKind::MailAttachment(draft, i) => return self.mail_attachment_menu(draft, i),
+            MenuKind::Editor(id, menu) => return self.editor_menu(id, menu),
             MenuKind::ChatContext => {
                 let shown = self.chat_context();
                 let space = self.active_space().map(|s| s.id);

@@ -94,6 +94,14 @@ pub struct GoToTab(pub usize);
 #[action(namespace = baa)]
 pub struct GoToSpace(pub usize);
 
+/// A command of the rich-text editor's table, bound in the `RichText` context.
+#[derive(
+    Clone, PartialEq, Debug, Deserialize, gpui::private::schemars::JsonSchema, gpui::Action,
+)]
+#[schemars(crate = "gpui::private::schemars")]
+#[action(namespace = baa)]
+pub struct Format(pub crate::editor::Cmd);
+
 #[cfg(target_os = "macos")]
 pub const DEFAULT_KEYMAP: &str = include_str!("../keymaps/macos.json");
 #[cfg(not(target_os = "macos"))]

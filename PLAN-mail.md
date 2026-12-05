@@ -65,7 +65,7 @@ showed the browser or mail, and what mail showed.
 | A2/B2 | List: Focused/Other, scope chips, Apple Mail rows (sender and date, subject, two lines of preview; no day groups), unread dot coloured by account | `gpui::uniform_list` (precedent `space_picker.rs:750`) | 1 (Focused/Other, pinned 3) |
 | A2/B2 | Reading pane (beside the list when wide, the preview tab's whole view when narrow, with "← folder" first in its command row): subject, chips, sender, body, attachments, earlier messages, quick reply | GPUI around a message page (§6) | 1 (chips 3) |
 | A3/B3 | Composer in a draft tab, full width: From, To, Cc, Bcc, Subject, options row, attachments, body, footer | GPUI fields (`TextField`) around an editor page (§6) | 1 (options row 3) |
-| A3/B3 | Editor ribbon: Message, Insert, Format text, Options, Review | commands to the editor page | 1 basic set, 3 rest |
+| A3/B3 | Editor ribbon: Message, Insert, Format text, Options, Review | the editor component, one command table (§18) | Message, Insert, Format text built; Options, Review not |
 | A2 | Status line: "imap ✓ synced 40s ago · 12 unread" | mail view footer | 1 |
 
 In the mocks and **not planned**: the Draw tab, Loop cloud attachments, Translate, Read aloud, the
@@ -281,8 +281,10 @@ in history) and never navigates. `set_document` writes it by script from the bro
 policy, so quoted mail is inert in it; the shell's own `eval` is not subject to it. Formatting is
 `document.execCommand` through `PageHandle::eval`; the content is read with `eval_value`
 (`innerHTML` for the HTML part, `innerText` for the plain part). Chromium gives spelling, IME, undo
-and paste for nothing. `ponytail:` the toolbar does not show the selection's state in stage 1; the
-ceiling is a page-to-host channel, which ABI 17 could carry.
+and paste for nothing. The formatting, the toolbar and the selection's state are the editor
+component's (§18). `ponytail:` the shell learns the selection's state and the body's changes by
+reading the page on a 400 ms tick while it has the keyboard; the ceiling is a page-to-host channel,
+which ABI 17 could carry.
 
 **Attachments.** Saving writes to the download folder with the file name reduced to its last
 component, sets the quarantine attribute as a browser download has, and records a
@@ -1028,3 +1030,97 @@ Not seen yet: the pills on a bundled build, in both skins.
   Gmail web app exactly, but the IMAP codec has no Gmail extensions (§16; `X-GM-THRID` goes
   around it, and a search could the same way). For now, the model
   sorts Gmail mail as it sorts other mail.
+
+---
+
+## 18. The rich-text editor (built, 2026-12-05)
+
+The user asked on 2026-12-05 for the composer's formatting to have everything Outlook's Message,
+Insert and Format Text tabs have, pictures in the body included, as a component that can be used
+again. It is `crates/baa-ui/src/editor/`, and the composer is its first owner. Nothing in it knows
+about mail.
+
+**Shape.** An owner keeps an `Editor` (`Browser::new_editor(profile, html, body_style, on_change, …)`) and lists
+it in `Browser::editors` (the composer's drafts are listed in `mail/compose/mod.rs`). It draws
+`render_editor_toolbar(&editor, trailing, …)` where its toolbar goes (mail puts Attach in
+`trailing`), and `render_editor_page(&editor, …)` where the body goes. It reads the content with
+`Editor::read(|html, text| …)`, gives the page the keyboard with `focus_editor`, and puts pictures
+in with `insert_pictures(paths, at)`, which returns the files that are not pictures. `on_change`
+runs after every change the page reports, typing included: the composer marks the draft unsaved
+and autosaves it, so body typing is saved now too. The quick reply in the reader stays plain text.
+
+| File | Holds |
+|---|---|
+| `commands.rs` | the one command table: label, icon, ASCII glyph, what it runs, the state key that lights it; fonts, sizes, colours |
+| `script.rs` | the only script text: `baaEd.<name>(<JSON args>)`; the state and read expressions |
+| `editor.js` | the page side, installed once in the top page's main world (`window.baaEd`) |
+| `mod.rs` | the `Editor`, the state tick, commands, the page element |
+| `toolbar.rs` | the table drawn per skin |
+| `bars.rs` | the link and alt-text bars, the link, picture and table strips |
+| `menus.rs` | the pickers and the "…", link, picture and table menus |
+| `pictures.rs` | reading a picked or dropped picture into a `data:` URL |
+
+**One command table.** Each command is defined once. The toolbar, the native menus and the
+tooltips read it, and its keys are in the keymap (`keymaps/macos.json`, context `RichText`, action
+`baa::Format`), where a tooltip asks for them. ASCII draws Outlook's ribbon with the tabs Message,
+Insert and Format Text. Arc draws pills in groups and moves the groups that do not fit into the
+"…" menu, which also holds every command by section (Insert, Format Text, Paragraph, Edit).
+Pickers (style, font, size, colours, alignment, spacing, case, table size, date) are native menus,
+since nothing GPUI draws can float over the page (§5 "Native views"). What a link, picture or table
+at the caret needs (edit, remove, size, position, alt text, rows and columns, header row, borders,
+cell colour) is a strip under the toolbar with its own right-click menu; the link dialog and alt
+text are bars there with text fields.
+
+**State.** `ponytail:` there is no page-to-host channel (§6), so the shell reads `baaEd.state()` on
+a 400 ms tick while the page has the keyboard, once more after it loses it, and after every
+command. The answer is one small object: what is on at the caret (bold, lists, alignment,
+direction, block style, line and paragraph spacing, the format painter), the font, size and
+colours, the link, picture or table at the caret, the selected text, undo and redo, a one-time note
+for the user, and a stamp (the document's serial and a mutation count). A new stamp is a change.
+The ceiling is the engine channel.
+
+**Keys.** ⌘B ⌘I ⌘U, ⌘⇧X strikethrough, ⌘K link, ⌘⇧7 numbering, ⌘⇧8 bullets, ⌘] ⌘[ indent and
+outdent (Tab and ⇧Tab inside a list, in the page), ⌘⇧L ⌘⇧E ⌘⇧R ⌘⇧J alignment, ⌘⌥1–3 headings and
+⌘⌥0 Normal, ⌘\ clear formatting, ⌘⇧> ⌘⇧< grow and shrink, ⌥⇧⌘V Paste and Match Style (the shell
+reads the clipboard's text and inserts it). While the body has the keyboard these win over the
+browser's ⌘[ ⌘] (Back, Forward; mail's back to the list), ⌘⇧L (flag), ⌘⇧R (Reply All) and ⌘⇧J
+(Downloads). ⌘= ⌘+ ⌘− stay zoom, so grow and shrink are Word's keys. Emoji and symbols are the
+system's palette (⌃⌘Space, and the Insert command opens it).
+
+**HTML it produces.** Inline styles only, no classes, ids or `<style>`. Lines are `<div>`, as
+Apple Mail and Gmail write them, so Return gives a new line with no gap; Heading 1–3 are `<h1>`–`<h3>`,
+Quote is `<blockquote>`, Code is `<pre>`, Title and Subtitle are `<p>` with inline sizes. Bold,
+italic, underline, strikethrough, subscript and superscript are `<b> <i> <u> <s> <sub> <sup>`; font,
+size and colours are `<span style>` with a generic family fallback, sizes in `pt` and colours in hex
+(Blink's `<font>` and `rgb()` are rewritten). Tables have `border`, `cellpadding` and `cellspacing`
+as well as styles. Pictures are `<img src="data:…" alt width height>`; lead B's `baa-mail` turns them
+into `cid:` parts on the way out and cleans the HTML again (its allow-list, `baa-mail/src/rich.rs`,
+keeps all of the above; `what_the_editor_writes_survives_sending` sends the editor's output through
+it). Unformatted text shows in the owner's `body_style`, set on the page's body and not part of the
+content: the composer passes `baa_mail::BODY_STYLE`, the style the outgoing HTML wraps the body in,
+so what the user sees is what is sent. "Default" in the font box means no font is set. The
+composer's 25 MB line compares `Mail::outgoing_size` (pictures included) as of the last save.
+
+**Pictures.** Only from a file the user picked (Pictures…) or dropped on the body (other dropped
+files are attached), or from a paste: read by the shell (or the page, for a paste) and embedded as
+`data:`, PNG, JPEG, GIF or WebP, 10 MB at most each. `ponytail:` HEIC is refused with a message;
+the ceiling is converting it with ImageIO. Nothing is fetched: a pasted remote `<img>` stays as it
+is and the policy does not load it.
+
+**Paste.** Formatting is kept, after the page cleans the HTML: no scripts, styles, frames, forms,
+event handlers, classes, ids, or URLs other than http, https, mailto and `data:` pictures; no CSS
+`url()`. Paste and Match Style pastes plain text.
+
+**Links.** Typed in the link bar; `url::Url` decides; http, https and mailto only. The bar and the
+strip show where a link goes by its host (`host_of`), cut on the left.
+
+**Not built** (the user's list excludes them, or they need a service): signatures, importance and
+read receipts, spelling beyond Chromium's, online pictures, shapes, SmartArt, charts, WordArt,
+equations, mentions, templates, voting buttons, dictation, immersive reader, Outlook's Options and
+Review tabs.
+
+**Checked.** `cargo test -p baa-ui` drives the toolbar, menus, keys, bars, strips and pictures
+against `MockPage`, and sends the editor's output through `baa-mail`. The page script was checked
+command by command in headless Chrome, against a document made by the same script the engine
+harness runs; that harness is not in the repository. Not seen yet: the toolbar on a bundled build,
+in both skins.

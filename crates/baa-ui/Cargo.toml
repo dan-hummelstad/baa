@@ -22,12 +22,16 @@ futures = "0.3"
 image = { version = "0.25", default-features = false }
 # Already in the graph via baa-web: the local time zone for mail times (`localtime_r`).
 libc = "0.2"
+# Already in the graph via baa-mail: pictures put in a draft as data: URLs.
+base64 = "0.22"
 
 [dev-dependencies]
 baa-mail = { workspace = true, features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 # Already in the graph via baa-model: a test writes a value baa.db cannot read back.
 rusqlite.workspace = true
+# Already in the graph via baa-mail: a test reads the message the editor's draft was sent as.
+mail-parser = { version = "1.0", default-features = false, features = ["full_encoding"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Already in the graph via baa-web: the traffic lights' hover areas after a move (browser.rs).

@@ -216,9 +216,7 @@ impl<H: WebHost> MailUi<H> {
     /// The pages of mail: hidden unless mail is on screen, and then only the one in front.
     fn show_documents(&self, on_screen: bool, cx: &App) {
         for draft in &self.drafts {
-            if let Some(page) = &draft.page {
-                page.read(cx).set_visible(on_screen && self.state.front == Some(draft.id));
-            }
+            draft.editor.page.read(cx).set_visible(on_screen && self.state.front == Some(draft.id));
         }
         if let Some(page) = self.reader.as_ref().and_then(|r| r.page.as_ref()) {
             page.read(cx).set_visible(on_screen && self.reader_drawn());

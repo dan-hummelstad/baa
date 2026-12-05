@@ -25,7 +25,7 @@ fn front(b: &B, cx: &mut VisualTestContext) -> Option<DraftId> {
 }
 
 fn editor(b: &B, cx: &mut VisualTestContext) -> gpui::Entity<MockPage> {
-    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().page.clone().unwrap())
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().front_draft().unwrap().editor.page.clone())
 }
 
 /// Answers the body read the composer sent to the editor.
@@ -60,7 +60,7 @@ fn a_reply_is_a_new_tab_with_the_quoted_text_and_the_right_recipients(cx: &mut g
         let to: Vec<_> = c.chips(Field::To).iter().map(|a| a.email.as_str()).collect();
         assert_eq!(to, ["ola@example.com"]);
         assert_eq!(c.subject.text, "Re: Lunch on Friday");
-        let set = c.page.as_ref().unwrap().read(cx).set_documents.borrow();
+        let set = c.editor.page.read(cx).set_documents.borrow();
         assert_eq!(set.len(), 1);
         assert!(set[0].contains("Shall we eat at noon?"), "the quote is in the editor: {}", set[0]);
         assert_eq!(*b.host.documents.borrow().last().map(|(_, k)| k).unwrap(), baa_web::DocumentKind::Editor);
@@ -137,7 +137,7 @@ fn the_format_buttons_are_under_the_subject_not_above_from(cx: &mut gpui::TestAp
     let (b, cx, _mail, _) = with_account(cx);
     new_message(&b, cx);
     let top = |cx: &mut VisualTestContext, at: &'static str| cx.debug_bounds(at).unwrap_or_else(|| panic!("{at} is drawn")).top();
-    let (from, subject, bold) = (top(cx, "mail-from-0"), top(cx, "mail-field-4"), top(cx, "mail-format-0"));
+    let (from, subject, bold) = (top(cx, "mail-from-0"), top(cx, "mail-field-4"), top(cx, "editor-toolbar"));
     assert!(from < subject && subject < bold, "From {from:?}, Subject {subject:?}, Bold {bold:?}");
 }
 
@@ -324,7 +324,8 @@ fn tab_and_the_format_buttons_leave_the_keyboard_on_a_claude_approval_sheet(cx: 
     b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Subject, window, cx));
     cx.simulate_keystrokes("tab");
     assert!(sheet_has_keyboard(cx), "Tab from Subject");
-    b.update_in(cx, |b, window, cx| b.format(id, String::new(), window, cx));
+    let editor = b.read_with(cx, |b, _| b.composer(id).unwrap().editor.id);
+    b.update_in(cx, |b, window, cx| b.editor_command(editor, crate::editor::Cmd::Bold, None, window, cx));
     assert!(sheet_has_keyboard(cx), "a format button");
     b.update(cx, |b, cx| b.request_close_draft(id, cx));
     cx.run_until_parked();
@@ -598,4 +599,63 @@ fn save_draft_says_it_saved(cx: &mut gpui::TestAppContext) {
     cx.simulate_click(at, gpui::Modifiers::none());
     answer_body(&b, cx, "", "");
     b.read_with(cx, |b, _| assert_eq!(b.toast.as_deref(), Some("Draft saved")));
+}
+
+/// What the editor writes for a few of its commands, as the headless-Blink run of `editor.js`
+/// printed it: a heading, an alignment, a colour, a font and size, a quote, a table with a
+/// header row and a cell colour, a picture.
+const EDITOR_FIXTURE: &str = concat!(
+    "<h1>Plan</h1>",
+    "<div style=\"text-align: center;\">centred</div>",
+    "<div><span style=\"color: #ff0000;\">red</span> and <span style=\"font-family: Georgia, serif; font-size: 18pt;\">big</span></div>",
+    "<blockquote style=\"margin: 0px 0px 0px 0.8ex; border-left: 2px solid #cccccc; padding-left: 1ex; color: #555555;\">quoted</blockquote>",
+    "<table border=\"1\" cellpadding=\"6\" cellspacing=\"0\" style=\"border-collapse: collapse; border: 1px solid #999999;\"><tbody>",
+    "<tr><th style=\"padding: 6px; border: 1px solid #999999;\">A</th></tr>",
+    "<tr><td style=\"padding: 6px; border: 1px solid #999999; background-color: #ffff00;\" bgcolor=\"#ffff00\">1</td></tr></tbody></table>",
+    "<div><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\" alt=\"dot\" width=\"1\" height=\"1\"></div>",
+);
+
+#[gpui::test]
+fn what_the_editor_writes_survives_sending(cx: &mut gpui::TestAppContext) {
+    let server = baa_mail::Fake::default();
+    let connected = server.clone();
+    let (_b, cx, mail, _) = account_in(window_on(cx, store_with_mail(true), Box::new(move |_, _| Ok(Box::new(connected.clone())))));
+    let draft = baa_mail::Draft {
+        to: baa_mail::parse_addresses("ola@example.com"),
+        subject: "Formatting".into(),
+        html: EDITOR_FIXTURE.into(),
+        ..baa_mail::Draft::new(baa_mail::AccountId(1))
+    };
+    let id = mail.save_draft(&draft).unwrap();
+    mail.send(id);
+    for _ in 0..200 {
+        if !server.sent().is_empty() {
+            break;
+        }
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let sent = server.sent();
+    let message = mail_parser::MessageParser::new().parse(&sent.first().expect("the message went out").raw).unwrap();
+    let html = message.body_html(0).expect("an HTML part");
+    for kept in [
+        "<h1>Plan</h1>",
+        "text-align: center",
+        "color: #ff0000",
+        "font-family: Georgia, serif",
+        "font-size: 18pt",
+        "border-left: 2px solid #cccccc",
+        "border=\"1\"",
+        "cellpadding=\"6\"",
+        "cellspacing=\"0\"",
+        "bgcolor=\"#ffff00\"",
+        "<th",
+        "alt=\"dot\"",
+        "src=\"cid:",
+    ] {
+        assert!(html.contains(kept), "{kept} was lost on the way out: {html}");
+    }
+    assert!(!html.contains("data:image"), "the picture is a part, not inline data: {html}");
+    let picture = message.parts().find(|p| p.content_type().is_some_and(|t| t.subtype() == Some("png"))).expect("the picture's part");
+    assert!(picture.content_id().is_some_and(|id| html.contains(&format!("cid:{id}"))), "the HTML names the picture's part");
 }

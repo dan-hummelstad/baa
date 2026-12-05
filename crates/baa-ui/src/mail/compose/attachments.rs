@@ -23,6 +23,16 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
+    /// Pictures dropped on the body go into it; every other file is attached.
+    pub(super) fn drop_files(&mut self, id: DraftId, paths: &[PathBuf], window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
+        let rest = match self.composer(id).map(|c| (c.editor.id, c.editor.page_bounds.get())) {
+            Some((editor, body)) if body.contains(&at) => self.insert_pictures(editor, paths, Some(at), window, cx),
+            _ => paths.to_vec(),
+        };
+        self.add_attachments(id, rest, cx);
+    }
+
     pub(crate) fn add_attachments(&mut self, id: DraftId, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some(c) = self.composer_mut(id) else { return };
         let mut folders = false;
