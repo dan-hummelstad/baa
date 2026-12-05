@@ -483,12 +483,18 @@ impl<H: WebHost> Browser<H> {
         let focused = mail.field == field && mail.field_focus.is_focused(window);
         div()
             .id(("mail-field", field as u64))
+            .debug_selector(move || format!("mail-field-{}", field as u64))
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .cursor_text()
-            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| this.focus_mail_field(field, window, cx)))
+            .capture_any_mouse_down(cx.listener(move |this, _, window, cx| {
+                this.focus_mail_field(field, window, cx);
+                // The field's focus is tracked elsewhere (`mail_view`), so a focusable element
+                // around it (the window, the mail view) would take the press back.
+                window.prevent_default();
+            }))
             .child({
                 let pick = fade(mix(ink, gpui::blue(), 0.5), 0.3);
                 // The quick reply takes lines (⇧↩, a paste); the others are one line.

@@ -562,3 +562,173 @@ fn the_unread_dot_toggles_read(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(mail.conversation(t[0])[0].unread);
 }
+
+/// Mail as a user gets to it: a page open, ⌘⇧M, then three conversations.
+fn three_by_hand(cx: &mut TestAppContext) -> (B, &mut gpui::VisualTestContext, std::sync::Arc<baa_mail::Mail>, Vec<baa_mail::ThreadId>) {
+    let (b, cx) = with_mail(cx);
+    open(&b, cx, "https://a.com/");
+    cx.simulate_keystrokes("cmd-shift-m");
+    let mail = mail(&b, cx);
+    let space = mail_space(&b, cx);
+    let folders = mail.seed_account(&testing::account(1, Some(space), "dan@example.com"));
+    for (uid, subject) in ["One", "Two", "Three"].iter().enumerate() {
+        mail.seed_message(folders[0], &uid.to_string(), &mail_in(1_700_000_000 + uid as u64, "ola@x.example", subject), Flags::default(), true);
+    }
+    b.update(cx, |_, cx| cx.notify());
+    assert!(drawn(cx, "mail-view") && drawn(cx, "mail-row-2"));
+    let threads = mail.rows(&view_of(&b, cx, space), 0..3).iter().map(|r| r.thread).collect();
+    (b, cx, mail, threads)
+}
+
+/// Frames only draw when asked under test: a second of them, so the Fold's slides end.
+fn settle(cx: &mut gpui::VisualTestContext) {
+    for _ in 0..30 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+fn click_on(cx: &mut gpui::VisualTestContext, at: &'static str) {
+    let at = cx.debug_bounds(at).unwrap_or_else(|| panic!("{at} drawn")).center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+fn search_text(b: &B, cx: &mut gpui::VisualTestContext) -> String {
+    b.read_with(cx, |b, _| b.mail.as_ref().unwrap().search.text.clone())
+}
+
+#[gpui::test]
+fn a_click_on_the_search_field_lets_it_type_and_the_list_narrows(cx: &mut TestAppContext) {
+    let (b, cx, mail, _) = three_by_hand(cx);
+    click_on(cx, "mail-field-0");
+    assert!(has_keyboard(&b, cx, Field::Search), "the click gives the field the keyboard");
+    cx.simulate_input("two");
+    assert_eq!(search_text(&b, cx), "two");
+    assert_eq!(subjects(&b, cx, &mail), ["Two"]);
+    assert!(drawn(cx, "mail-row-0") && !drawn(cx, "mail-row-1"), "the drawn list narrows");
+}
+
+#[gpui::test]
+fn cmd_f_and_slash_from_the_list_give_the_search_field_the_keyboard(cx: &mut TestAppContext) {
+    let (b, cx, mail, t) = three_by_hand(cx);
+    click_on(cx, "mail-row-1");
+    assert_eq!(selected(&b, cx), Some(t[1]));
+    cx.simulate_keystrokes("cmd-f");
+    assert!(has_keyboard(&b, cx, Field::Search), "⌘F");
+    cx.simulate_input("one");
+    assert_eq!(subjects(&b, cx, &mail), ["One"]);
+    cx.simulate_keystrokes("escape");
+    assert!(search_text(&b, cx).is_empty() && has_keyboard(&b, cx, Field::Search), "Esc clears, the field keeps typing");
+    cx.simulate_keystrokes("escape");
+    assert!(!has_keyboard(&b, cx, Field::Search), "Esc again gives the keyboard back");
+    cx.simulate_keystrokes("/");
+    assert!(has_keyboard(&b, cx, Field::Search), "/");
+    assert_eq!(search_text(&b, cx), "", "the / that opened the field does not type");
+    cx.simulate_input("thr");
+    assert_eq!(subjects(&b, cx, &mail), ["Three"]);
+    cx.simulate_keystrokes("down");
+    assert!(!has_keyboard(&b, cx, Field::Search), "↓ moves to the list");
+    assert_eq!(search_text(&b, cx), "thr", "and the search stays");
+    cx.simulate_keystrokes("/");
+    cx.simulate_keystrokes("enter");
+    assert!(!has_keyboard(&b, cx, Field::Search), "↩ moves to the list");
+}
+
+#[gpui::test]
+fn list_keys_type_in_the_search_field_and_never_act_on_a_conversation(cx: &mut TestAppContext) {
+    let (b, cx, mail, t) = three_by_hand(cx);
+    click_on(cx, "mail-row-0");
+    click_on(cx, "mail-field-0");
+    cx.simulate_input("jkeu/");
+    assert_eq!(search_text(&b, cx), "jkeu/");
+    assert_eq!(selected(&b, cx), Some(t[0]), "j and k walk nothing");
+    assert!(mail.conversation(t[0]).iter().all(|m| !m.unread), "u marks nothing unread");
+    cx.simulate_keystrokes("escape escape");
+    assert_eq!(subjects(&b, cx, &mail), ["Three", "Two", "One"], "e archives nothing");
+}
+
+#[gpui::test]
+fn the_clear_button_empties_the_search_and_the_field_keeps_typing(cx: &mut TestAppContext) {
+    let (b, cx, mail, _) = three_by_hand(cx);
+    click_on(cx, "mail-field-0");
+    cx.simulate_input("two");
+    click_on(cx, "field-clear");
+    assert_eq!(search_text(&b, cx), "");
+    assert!(has_keyboard(&b, cx, Field::Search));
+    cx.simulate_input("one");
+    assert_eq!(subjects(&b, cx, &mail), ["One"]);
+}
+
+fn click_search_and_type(b: &B, cx: &mut gpui::VisualTestContext, mail: &baa_mail::Mail, what: &str) {
+    click_on(cx, "mail-field-0");
+    assert!(has_keyboard(b, cx, Field::Search), "{what}: the click gives the search field the keyboard");
+    cx.simulate_input("two");
+    assert_eq!(search_text(b, cx), "two", "{what}");
+    assert_eq!(subjects(b, cx, mail), ["Two"], "{what}");
+    cx.simulate_keystrokes("escape escape");
+}
+
+#[gpui::test]
+fn a_click_on_the_search_field_takes_the_keyboard_from_the_message_the_quick_reply_and_a_draft(cx: &mut TestAppContext) {
+    let (b, cx, mail, t) = three_by_hand(cx);
+    click_on(cx, "mail-row-0");
+    b.update_in(cx, |b, w, cx| {
+        let page = b.mail.as_ref().unwrap().reader.as_ref().unwrap().page.clone().expect("the message page");
+        w.focus(&baa_web::PageHandle::focus_handle(page.read(cx), cx), cx);
+    });
+    click_search_and_type(&b, cx, &mail, "from the message page");
+    assert_eq!(selected(&b, cx), Some(t[0]));
+    click_on(cx, "mail-field-5");
+    assert!(has_keyboard(&b, cx, Field::Reply));
+    cx.simulate_input("hi");
+    click_search_and_type(&b, cx, &mail, "from the quick reply");
+    b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().reader.as_ref().unwrap().reply.text, "hi", "the reply keeps its text"));
+    cx.simulate_keystrokes("cmd-n");
+    cx.run_until_parked();
+    assert!(has_keyboard(&b, cx, Field::To), "a new message types its To");
+    click_search_and_type(&b, cx, &mail, "from a draft's To");
+}
+
+fn has_keyboard(b: &B, cx: &mut gpui::VisualTestContext, field: Field) -> bool {
+    b.update_in(cx, |b, w, _| {
+        let ui = b.mail.as_ref().unwrap();
+        ui.field == field && ui.field_focus.is_focused(w)
+    })
+}
+
+#[gpui::test]
+fn a_click_on_the_quick_reply_or_a_draft_s_field_types_there(cx: &mut TestAppContext) {
+    let (b, cx, _mail, _) = three_by_hand(cx);
+    click_on(cx, "mail-row-0");
+    click_on(cx, "mail-field-5");
+    assert!(has_keyboard(&b, cx, Field::Reply), "the quick reply");
+    cx.simulate_input("hi");
+    b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().reader.as_ref().unwrap().reply.text, "hi"));
+    cx.simulate_keystrokes("cmd-n");
+    for (field, at) in [(Field::Subject, "mail-field-4"), (Field::To, "mail-field-1")] {
+        click_on(cx, at);
+        assert!(has_keyboard(&b, cx, field), "{field:?}");
+    }
+    click_on(cx, "mail-field-4");
+    cx.simulate_input("Plans");
+    b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().front_draft().unwrap().subject.text, "Plans"));
+}
+
+#[gpui::test]
+fn the_search_field_still_types_after_a_space_switch_and_after_the_fold_closed_and_opened(cx: &mut TestAppContext) {
+    let (b, cx, mail, _) = three_by_hand(cx);
+    let home: SpaceId = b.read_with(cx, |b, _| b.session.active_space().unwrap());
+    leave_for(&b, cx, false);
+    b.update_in(cx, |b, w, cx| b.activate_space(home, w, cx));
+    cx.run_until_parked();
+    settle(cx);
+    assert!(drawn(cx, "mail-nav"), "back on mail");
+    click_search_and_type(&b, cx, &mail, "after a Space switch");
+    cx.simulate_keystrokes("cmd-shift-m");
+    assert!(!drawn(cx, "mail-nav"));
+    cx.simulate_keystrokes("cmd-shift-m");
+    settle(cx);
+    click_search_and_type(&b, cx, &mail, "after the Fold closed and opened");
+}
