@@ -37,11 +37,11 @@ pub(crate) fn text(html: &str) -> String {
     w.out
 }
 
-/// Set apart from what is around them by a blank line.
 /// The deepest quote or list a line is marked for. A stranger's message can nest hundreds, and
 /// every line would then carry them all.
 const MAX_PREFIX: usize = 16;
 
+/// Set apart from what is around them by a blank line.
 const PARAGRAPHS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "p", "table", "dl", "address", "center"];
 
 #[derive(Default)]

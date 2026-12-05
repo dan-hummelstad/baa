@@ -747,9 +747,9 @@ impl Mail {
         self.store()?.save_draft(draft)
     }
 
-    /// About what `draft` will weigh as sent, in bytes, pictures and attachments encoded: a little
-    /// over, never under. Writes nothing, and counts a picture over the inline limit, which only
-    /// sending refuses.
+    /// About what `draft` will weigh as sent, in bytes, pictures and attachments encoded: an
+    /// estimate for the size line. Writes nothing, and counts a picture over the inline limit,
+    /// which only sending refuses.
     pub fn outgoing_size(&self, draft: &Draft) -> Result<u64> {
         compose::size(draft)
     }
