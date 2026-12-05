@@ -36,6 +36,7 @@ pub use backend::{
 };
 pub use categories::{model_status, Category, ModelStatus};
 pub use compose::parse_addresses;
+/// Public for the name a save panel suggests; [`Mail::save_attachment`] applies it itself.
 pub use mime::file_name;
 #[cfg(target_os = "macos")]
 pub use secrets::Keychain;
@@ -794,18 +795,23 @@ impl Mail {
     /// Into `dir`, under the last component of the attachment's name; a file already there
     /// is never replaced. The file is quarantined as a download is. Returns where it is.
     pub fn save_attachment(&self, of: MessageId, part: usize, dir: &Path) -> Result<PathBuf> {
-        let raw = self.read(|s| s.raw(of)).ok_or_else(|| Error::Other("The message is not downloaded yet".into()))?;
-        let (name, bytes) = mime::attachment(&raw, part).ok_or_else(|| Error::Other("The message has no such attachment".into()))?;
-        mime::save(dir, &mime::file_name(&name), &bytes).map_err(|e| Error::Other(format!("The attachment cannot be saved: {e}")))
+        self.save_part(of, part, dir, None)
     }
 
     /// As [`Mail::save_attachment`], at the path the user picked in a save panel. A file there
-    /// already is kept, as it is by `save_attachment`: this saves beside it, numbered.
+    /// already is kept, as it is by `save_attachment`, even when the panel asked to replace it:
+    /// this saves beside it, numbered.
     pub fn save_attachment_as(&self, of: MessageId, part: usize, path: &Path) -> Result<PathBuf> {
+        let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+        self.save_part(of, part, path.parent().unwrap_or(Path::new("/")), Some(&name))
+    }
+
+    /// `name`: `None` takes the sender's.
+    fn save_part(&self, of: MessageId, part: usize, dir: &Path, name: Option<&str>) -> Result<PathBuf> {
         let raw = self.read(|s| s.raw(of)).ok_or_else(|| Error::Other("The message is not downloaded yet".into()))?;
-        let (_, bytes) = mime::attachment(&raw, part).ok_or_else(|| Error::Other("The message has no such attachment".into()))?;
-        let (dir, name) = (path.parent().unwrap_or(Path::new("/")), path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
-        mime::save(dir, &mime::file_name(&name), &bytes).map_err(|e| Error::Other(format!("The attachment cannot be saved: {e}")))
+        let (sender, bytes) = mime::attachment(&raw, part).ok_or_else(|| Error::Other("The message has no such attachment".into()))?;
+        let name = mime::file_name(name.unwrap_or(&sender));
+        mime::save(dir, &name, &bytes).map_err(|e| Error::Other(format!("The attachment cannot be saved: {e}")))
     }
 
     pub fn view_state(&self, space: MailSpace) -> ViewState {
