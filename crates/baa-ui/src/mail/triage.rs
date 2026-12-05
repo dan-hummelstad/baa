@@ -4,9 +4,9 @@
 
 use baa_mail::{AccountId, Action, FolderId, Hold, MailSpace, MessageId, Role, Tab, ThreadId};
 use baa_web::WebHost;
-use gpui::{ClipboardItem, Context, ScrollWheelEvent, TouchPhase, Window};
+use gpui::{Context, ScrollWheelEvent, TouchPhase, Window};
 
-use super::{mail_changed, nav::item};
+use super::mail_changed;
 use crate::{
     browser::{menus::MenuEntry, Browser},
     motion::Feel,
@@ -284,7 +284,6 @@ impl<H: WebHost> Browser<H> {
         let messages = ui.mail.conversation(thread);
         let Some(newest) = messages.last() else { return Vec::new() };
         let (unread, flagged) = (messages.iter().any(|m| m.unread), messages.iter().any(|m| m.flagged));
-        let email = newest.from.email.clone();
         let act = |action: Action| move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.act_on_thread(thread, action, window, cx);
         let answer = |all: Option<bool>| {
             move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
@@ -296,19 +295,19 @@ impl<H: WebHost> Browser<H> {
             }
         };
         vec![
-            item("Reply", true, answer(Some(false))),
-            item("Reply All", true, answer(Some(true))),
-            item("Forward", true, answer(None)),
+            MenuEntry::item("Reply", answer(Some(false))),
+            MenuEntry::item("Reply All", answer(Some(true))),
+            MenuEntry::item("Forward", answer(None)),
             MenuEntry::Separator,
-            item(if unread { "Mark as Read" } else { "Mark as Unread" }, true, act(Action::Read(unread))),
-            item(if flagged { "Unflag" } else { "Flag" }, true, act(Action::Flag(!flagged))),
+            MenuEntry::item(if unread { "Mark as Read" } else { "Mark as Unread" }, act(Action::Read(unread))),
+            MenuEntry::item(if flagged { "Unflag" } else { "Flag" }, act(Action::Flag(!flagged))),
             MenuEntry::Separator,
-            item("Archive", self.archive_of(newest.account).is_some(), act(Action::Archive)),
+            MenuEntry::item("Archive", act(Action::Archive)).enabled(self.archive_of(newest.account).is_some()),
             MenuEntry::Submenu("Move to".into(), self.move_entries(thread, newest.account)),
-            item("Delete", true, act(Action::Delete)),
+            MenuEntry::item("Delete", act(Action::Delete)),
             MenuEntry::Separator,
             // An address is only text on the clipboard: nothing here opens or loads it.
-            item("Copy Sender's Address", !email.is_empty(), move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(email.clone()))),
+            MenuEntry::copy("Copy Sender's Address", newest.from.email.clone()).enabled(!newest.from.email.is_empty()),
         ]
     }
 
@@ -317,18 +316,18 @@ impl<H: WebHost> Browser<H> {
         let Some(view) = ui.view() else { return Vec::new() };
         let unread = mail.unread(&view) > 0;
         vec![
-            item("New Message", true, |this, window, cx| this.new_message(window, cx)),
-            item("Check for New Mail", true, move |this, _, _| {
+            MenuEntry::item("New Message", |this, window, cx| this.new_message(window, cx)),
+            MenuEntry::item("Check for New Mail", move |this, _, _| {
                 if let Some(ui) = &this.mail {
                     ui.mail.check_now(space);
                 }
             }),
-            item("Mark All as Read", unread, move |this, _, cx| {
+            MenuEntry::item("Mark All as Read", move |this, _, cx| {
                 if let Some(ui) = &this.mail {
                     ui.mail.read_all(&view);
                 }
                 cx.notify();
-            }),
+            }).enabled(unread),
         ]
     }
 }

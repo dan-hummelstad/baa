@@ -15,7 +15,7 @@ use std::{
 use baa_model::{now, DownloadRecord, TabId};
 use baa_web::{DownloadState, WebHost};
 use gpui::{
-    div, img, prelude::*, px, relative, Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId,
+    div, img, prelude::*, px, relative, Animation, AnimationExt, AnyElement, App, ClickEvent, Context, ElementId,
     ExternalDragPayload, FileDragPaths, FocusHandle, Hsla, KeyDownEvent, MouseButton, ScrollHandle, Window,
 };
 
@@ -160,14 +160,6 @@ fn slide_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, 
     el.with_animation(id, Animation::new(Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), move |el, t| {
         el.relative().opacity(t).left(px(dx * (1. - t)))
     })
-}
-
-fn entry<H: WebHost>(
-    label: impl Into<String>,
-    enabled: bool,
-    run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static,
-) -> MenuEntry<H> {
-    MenuEntry::Item { label: label.into(), checked: false, enabled, run: Box::new(run) }
 }
 
 /// A list row before it is grouped: `counted` is false for a leaving row, `hl` for the
@@ -1273,26 +1265,25 @@ impl<H: WebHost> Browser<H> {
     /// A finished download's menu. A file moved or deleted since can only be forgotten.
     pub(crate) fn download_menu(&self, path: &str, url: &str) -> Vec<MenuEntry<H>> {
         let present = Path::new(path).exists();
-        let (open, reveal, link, forget) = (path.to_string(), path.to_string(), url.to_string(), path.to_string());
+        let (open, reveal, forget) = (path.to_string(), path.to_string(), path.to_string());
         vec![
-            entry("Open", present, move |_, _, cx| cx.open_with_system(Path::new(&open))),
-            entry("Show in Finder", present, move |_, _, cx| cx.reveal_path(Path::new(&reveal))),
+            MenuEntry::item("Open", move |_, _, cx| cx.open_with_system(Path::new(&open))).enabled(present),
+            MenuEntry::item("Show in Finder", move |_, _, cx| cx.reveal_path(Path::new(&reveal))).enabled(present),
             MenuEntry::Separator,
-            entry("Copy Download Link", true, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(link.clone()))),
+            MenuEntry::copy("Copy Download Link", url.to_string()),
             MenuEntry::Separator,
-            entry("Remove from List", true, move |this, _, cx| this.remove_downloads(std::slice::from_ref(&forget), cx)),
+            MenuEntry::item("Remove from List", move |this, _, cx| this.remove_downloads(std::slice::from_ref(&forget), cx)),
         ]
     }
 
     pub(crate) fn running_download_menu(&self, id: u64, url: &str, waiting: bool) -> Vec<MenuEntry<H>> {
-        let link = url.to_string();
         let mut items = Vec::new();
         if waiting {
-            items.push(entry("Keep or Discard…", true, move |this, window, cx| this.review_download(id, window, cx)));
+            items.push(MenuEntry::item("Keep or Discard…", move |this, window, cx| this.review_download(id, window, cx)));
         }
-        items.push(entry("Cancel Download", true, move |this: &mut Browser<H>, _, _| this.host.cancel_download(id)));
+        items.push(MenuEntry::item("Cancel Download", move |this: &mut Browser<H>, _, _| this.host.cancel_download(id)));
         items.push(MenuEntry::Separator);
-        items.push(entry("Copy Download Link", true, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(link.clone()))));
+        items.push(MenuEntry::copy("Copy Download Link", url.to_string()));
         items
     }
 
@@ -1310,16 +1301,16 @@ impl<H: WebHost> Browser<H> {
             return Vec::new();
         }
         let label = format!("Remove {} from List", plural(paths.len(), "Download"));
-        vec![entry(label, true, move |this, _, cx| this.remove_downloads(&paths, cx))]
+        vec![MenuEntry::item(label, move |this, _, cx| this.remove_downloads(&paths, cx))]
     }
 
     pub(crate) fn archived_tab_menu(&self, id: TabId) -> Vec<MenuEntry<H>> {
         let Some(url) = self.session.archived().iter().find(|t| t.id == id).map(|t| t.url.clone()) else { return Vec::new() };
         vec![
-            entry("Restore", true, move |this, window, cx| this.restore_archived_tab(id, false, window, cx)),
-            entry("Restore in Background", true, move |this, window, cx| this.restore_archived_tab(id, true, window, cx)),
+            MenuEntry::item("Restore", move |this, window, cx| this.restore_archived_tab(id, false, window, cx)),
+            MenuEntry::item("Restore in Background", move |this, window, cx| this.restore_archived_tab(id, true, window, cx)),
             MenuEntry::Separator,
-            entry("Copy Link", true, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(url.clone()))),
+            MenuEntry::copy("Copy Link", url),
         ]
     }
 
@@ -1327,17 +1318,14 @@ impl<H: WebHost> Browser<H> {
         let current = self.library.as_ref().map_or(Kind::All, |l| l.filter);
         KINDS
             .iter()
-            .map(|&(kind, label)| MenuEntry::Item {
-                label: label.into(),
-                checked: kind == current,
-                enabled: true,
-                run: Box::new(move |this: &mut Browser<H>, _: &mut Window, cx: &mut Context<Browser<H>>| {
+            .map(|&(kind, label)| {
+                MenuEntry::check(label, kind == current, move |this, _, cx| {
                     if let Some(library) = &mut this.library {
                         library.filter = kind;
                         library.highlight = None;
                     }
                     cx.notify();
-                }),
+                })
             })
             .collect()
     }

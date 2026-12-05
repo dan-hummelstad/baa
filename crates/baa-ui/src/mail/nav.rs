@@ -58,12 +58,12 @@ impl<H: WebHost> Browser<H> {
         let view = View { space, folder: None, account: Some(account), filter: Filter::All, search: String::new() };
         let folded = ui.folded.contains(&account);
         vec![
-            item("Check for New Mail", true, move |this, _, _| this.check_folders(&inboxes)),
-            item("Mark All as Read", unread, move |this, _, _| this.read_all(&view)),
+            MenuEntry::item("Check for New Mail", move |this, _, _| this.check_folders(&inboxes)),
+            MenuEntry::item("Mark All as Read", move |this, _, _| this.read_all(&view)).enabled(unread),
             MenuEntry::Separator,
-            item(if folded { "Expand" } else { "Collapse" }, true, move |this, _, cx| this.toggle_fold(account, cx)),
+            MenuEntry::item(if folded { "Expand" } else { "Collapse" }, move |this, _, cx| this.toggle_fold(account, cx)),
             MenuEntry::Separator,
-            item("Account Settings…", true, |this, _, cx| this.open_mail_settings(cx)),
+            MenuEntry::item("Account Settings…", |this, _, cx| this.open_mail_settings(cx)),
         ]
     }
 
@@ -72,9 +72,9 @@ impl<H: WebHost> Browser<H> {
         let unread = mail.folders(space).iter().any(|f| f.id == folder && f.unread > 0);
         let view = View { space, folder: Some(folder), account: None, filter: Filter::All, search: String::new() };
         vec![
-            item("Open", true, move |this, _, cx| this.open_nav_folder(folder, cx)),
-            item("Mark All as Read", unread, move |this, _, _| this.read_all(&view)),
-            item("Check for New Mail", true, move |this, _, _| this.check_folders(&[folder])),
+            MenuEntry::item("Open", move |this, _, cx| this.open_nav_folder(folder, cx)),
+            MenuEntry::item("Mark All as Read", move |this, _, _| this.read_all(&view)).enabled(unread),
+            MenuEntry::item("Check for New Mail", move |this, _, _| this.check_folders(&[folder])),
         ]
     }
 
@@ -303,24 +303,14 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn mail_scope_menu(&self) -> Vec<MenuEntry<H>> {
         let Some((mail, space)) = self.mail_space() else { return Vec::new() };
         let scope = self.mail.as_ref().and_then(|m| m.state.account);
-        let pick = |label: String, account: Option<AccountId>| MenuEntry::Item {
-            label,
-            checked: scope == account,
-            enabled: true,
-            run: Box::new(move |this: &mut Browser<H>, _: &mut Window, cx: &mut Context<Browser<H>>| this.set_scope(account, cx)),
-        };
+        let pick = |label: String, account: Option<AccountId>| MenuEntry::check(label, scope == account, move |this, _, cx| this.set_scope(account, cx));
         let mut items = vec![pick("All inboxes".into(), None)];
         items.extend(mail.accounts(space).into_iter().map(|a| pick(a.address, Some(a.id))));
         let others: Vec<(SpaceId, String)> = mail.other_spaces(space).into_iter().filter_map(|(id, _)| Some((id, self.session.space(id)?.name.clone()))).collect();
         if !others.is_empty() {
             items.push(MenuEntry::Separator);
         }
-        items.extend(others.into_iter().map(|(id, name)| MenuEntry::Item {
-            label: format!("Go to {name}"),
-            checked: false,
-            enabled: true,
-            run: Box::new(move |this: &mut Browser<H>, window: &mut Window, cx: &mut Context<Browser<H>>| this.show_mail_of(id, window, cx)),
-        }));
+        items.extend(others.into_iter().map(|(id, name)| MenuEntry::item(format!("Go to {name}"), move |this, window, cx| this.show_mail_of(id, window, cx))));
         items
     }
 
@@ -361,10 +351,6 @@ impl<H: WebHost> Browser<H> {
         }
         .into_any_element()
     }
-}
-
-pub(crate) fn item<H: WebHost>(label: &str, enabled: bool, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
-    MenuEntry::Item { label: label.into(), checked: false, enabled, run: Box::new(run) }
 }
 
 /// An unread count; a new number fades in rather than cutting.

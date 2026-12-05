@@ -11,7 +11,7 @@ use std::{
 use baa_mail::{AccountId, Action, Address, Attachment, BodyState, Draft, Message, MessageId, SyncState, Tab, ThreadId};
 use baa_model::{now, DownloadRecord, RemoteImages};
 use baa_web::{DocumentKind, PageEvent, PageHandle, WebHost};
-use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, ClipboardItem, Context, Div, Entity, Hsla, SharedString, Subscription, Transformation, Window};
+use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, Div, Entity, Hsla, SharedString, Subscription, Transformation, Window};
 
 use super::Field;
 use crate::{
@@ -132,14 +132,6 @@ fn attachment_icon(a: &Attachment) -> &'static str {
         (_, "pdf", _) | ("text", ..) => "file-text",
         _ => "file",
     }
-}
-
-fn entry<H: WebHost>(label: impl Into<String>, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
-    MenuEntry::Item { label: label.into(), checked: false, enabled: true, run: Box::new(run) }
-}
-
-fn copy<H: WebHost>(label: &str, text: String) -> MenuEntry<H> {
-    entry(label, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
 }
 
 impl<H: WebHost> Browser<H> {
@@ -501,41 +493,37 @@ impl<H: WebHost> Browser<H> {
         let Some(message) = reader.message() else { return Vec::new() };
         match menu {
             ReaderMenu::Person(a) => {
-                let mut items = vec![copy("Copy Address", a.email.clone())];
+                let mut items = vec![MenuEntry::copy("Copy Address", a.email.clone())];
                 if !a.name.is_empty() {
-                    items.push(copy("Copy Name and Address", format!("{} <{}>", a.name, a.email)));
+                    items.push(MenuEntry::copy("Copy Name and Address", format!("{} <{}>", a.name, a.email)));
                 }
                 let (to, from) = (a.clone(), message.account);
                 items.push(MenuEntry::Separator);
-                items.push(entry(format!("New Message to {}", a.email), move |this, window, cx| this.new_message_to(to.clone(), from, window, cx)));
+                items.push(MenuEntry::item(format!("New Message to {}", a.email), move |this, window, cx| this.new_message_to(to.clone(), from, window, cx)));
                 items
             }
-            ReaderMenu::Subject => vec![copy("Copy Subject", message.subject.clone())],
+            ReaderMenu::Subject => vec![MenuEntry::copy("Copy Subject", message.subject.clone())],
             &ReaderMenu::Attachment(part) => {
                 let Some(att) = reader.attachment(part) else { return Vec::new() };
                 let mut items = Vec::new();
                 match reader.saved_at(part).cloned() {
-                    Some(path) => items.push(entry("Show in Finder", move |_, _, cx| cx.reveal_path(&path))),
+                    Some(path) => items.push(MenuEntry::item("Show in Finder", move |_, _, cx| cx.reveal_path(&path))),
                     None => {
                         let armed = reader.save_anyway.is_some_and(|(p, _)| p == part);
-                        items.push(entry(if armed { "Save Anyway" } else { "Save" }, move |this, window, cx| this.save_attachment(part, window, cx)));
+                        items.push(MenuEntry::item(if armed { "Save Anyway" } else { "Save" }, move |this, window, cx| this.save_attachment(part, window, cx)));
                         if !att.dangerous {
-                            items.push(entry("Save As…", move |this, _, cx| this.save_attachment_as(part, cx)));
+                            items.push(MenuEntry::item("Save As…", move |this, _, cx| this.save_attachment_as(part, cx)));
                         }
                     }
                 }
                 items.push(MenuEntry::Separator);
-                items.push(copy("Copy Name", plain_text(&att.name)));
+                items.push(MenuEntry::copy("Copy Name", plain_text(&att.name)));
                 items
             }
             &ReaderMenu::Message(id) => {
                 let Some(m) = reader.messages.iter().find(|m| m.id == id) else { return Vec::new() };
-                let show = entry("Show Message", move |this, window, cx| this.show_message(id, false, None, window, cx));
-                let show = match show {
-                    MenuEntry::Item { label, run, .. } => MenuEntry::Item { label, checked: false, enabled: id != reader.shown, run },
-                    other => other,
-                };
-                vec![show, copy("Copy Sender Address", m.from.email.clone())]
+                let show = MenuEntry::item("Show Message", move |this, window, cx| this.show_message(id, false, None, window, cx)).enabled(id != reader.shown);
+                vec![show, MenuEntry::copy("Copy Sender Address", m.from.email.clone())]
             }
         }
     }

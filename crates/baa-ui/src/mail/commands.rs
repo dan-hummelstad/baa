@@ -69,19 +69,13 @@ impl<H: WebHost> Browser<H> {
             .filter(|f| f.account == account && f.role != Role::Drafts && Some(f.id) != shown)
             .map(|f| {
                 let id = f.id;
-                MenuEntry::Item {
-                    label: f.name,
-                    checked: false,
-                    enabled: true,
-                    run: Box::new(move |this: &mut Browser<H>, window: &mut Window, cx: &mut Context<Browser<H>>| this.act_on_thread(thread, Action::Move(id), window, cx)),
-                }
+                MenuEntry::item(f.name, move |this, window, cx| this.act_on_thread(thread, Action::Move(id), window, cx))
             })
             .collect();
         if self.settings.mail.categories {
             entries.push(MenuEntry::Separator);
             for (category, label) in [(Category::Primary, "Primary"), (Category::Social, "Social"), (Category::Promotions, "Promotions")] {
-                let run = Box::new(move |this: &mut Browser<H>, _: &mut Window, cx: &mut Context<Browser<H>>| this.move_to_category(thread, category, cx));
-                entries.push(MenuEntry::Item { label: label.into(), checked: false, enabled: true, run });
+                entries.push(MenuEntry::item(label, move |this, _, cx| this.move_to_category(thread, category, cx)));
             }
         }
         entries

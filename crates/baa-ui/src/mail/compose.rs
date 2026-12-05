@@ -238,10 +238,6 @@ fn split_addresses(text: &str) -> (Vec<Address>, String) {
     (found, rest.join(", "))
 }
 
-fn menu_item<H: WebHost>(label: &str, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
-    MenuEntry::Item { label: label.into(), checked: false, enabled: true, run: Box::new(run) }
-}
-
 /// A recipient chip on its way to another of To, Cc and Bcc.
 #[derive(Clone)]
 pub(crate) struct DraggedChip {
@@ -827,17 +823,12 @@ impl<H: WebHost> Browser<H> {
             .iter()
             .map(|a| {
                 let from = a.id;
-                MenuEntry::Item {
-                    label: account_label(a),
-                    checked: from == current,
-                    enabled: true,
-                    run: Box::new(move |this: &mut Browser<H>, _: &mut Window, cx: &mut Context<Browser<H>>| {
-                        if let Some(c) = this.composer_mut(id) {
-                            c.from = from;
-                        }
-                        this.mark_unsaved(id, cx);
-                    }),
-                }
+                MenuEntry::check(account_label(a), from == current, move |this, _, cx| {
+                    if let Some(c) = this.composer_mut(id) {
+                        c.from = from;
+                    }
+                    this.mark_unsaved(id, cx);
+                })
             })
             .collect()
     }
@@ -879,18 +870,19 @@ impl<H: WebHost> Browser<H> {
 
     /// A recipient chip's right-click.
     pub(crate) fn mail_chip_menu(&self, id: DraftId, field: Field, i: usize) -> Vec<MenuEntry<H>> {
+        let Some(chip) = self.chip(id, field, i) else { return Vec::new() };
         let mut items = vec![
-            menu_item("Copy Address", Box::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.copy_chip(id, field, i, cx))),
-            menu_item("Edit Address", Box::new(move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.edit_chip(id, field, i, window, cx))),
+            MenuEntry::copy("Copy Address", address_text(&chip)),
+            MenuEntry::item("Edit Address", move |this, window, cx| this.edit_chip(id, field, i, window, cx)),
             MenuEntry::Separator,
         ];
         for (to, label) in [(Field::To, "Move to To"), (Field::Cc, "Move to Cc"), (Field::Bcc, "Move to Bcc")] {
             if to != field {
-                items.push(menu_item(label, Box::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.move_chip(id, field, i, to, cx))));
+                items.push(MenuEntry::item(label, move |this, _, cx| this.move_chip(id, field, i, to, cx)));
             }
         }
         items.push(MenuEntry::Separator);
-        items.push(menu_item("Remove", Box::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.remove_chip(id, field, i, cx))));
+        items.push(MenuEntry::item("Remove", move |this, _, cx| this.remove_chip(id, field, i, cx)));
         items
     }
 
@@ -898,14 +890,9 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn mail_attachment_menu(&self, id: DraftId, i: usize) -> Vec<MenuEntry<H>> {
         let Some((path, size)) = self.composer(id).and_then(|c| c.attachments.get(i).cloned()) else { return Vec::new() };
         vec![
-            MenuEntry::Item {
-                label: "Show in Finder".into(),
-                checked: false,
-                enabled: size.is_some(),
-                run: Box::new(move |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| cx.reveal_path(&path)),
-            },
+            MenuEntry::item("Show in Finder", move |_, _, cx| cx.reveal_path(&path)).enabled(size.is_some()),
             MenuEntry::Separator,
-            menu_item("Remove", Box::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.remove_attachment(id, i, cx))),
+            MenuEntry::item("Remove", move |this, _, cx| this.remove_attachment(id, i, cx)),
         ]
     }
 

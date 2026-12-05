@@ -247,10 +247,6 @@ fn transcript_markdown(t: &[Entry]) -> String {
     parts.join("\n\n")
 }
 
-fn item<H: WebHost>(label: &str, run: impl Fn(&mut Browser<H>, &mut Window, &mut Context<Browser<H>>) + 'static) -> MenuEntry<H> {
-    MenuEntry::Item { label: label.into(), checked: false, enabled: true, run: Box::new(run) }
-}
-
 /// One stream-json line from the child as transcript entries; anything unknown is nothing.
 fn parse_line(line: &str) -> Vec<Entry> {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return Vec::new() };
@@ -833,13 +829,13 @@ impl<H: WebHost> Browser<H> {
         let p = &self.agent.panel;
         let has_chat = p.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
         let whole = |items: &mut Vec<MenuEntry<H>>| {
-            items.push(item("New Chat", |this, _, cx| this.new_chat(cx)));
+            items.push(MenuEntry::item("New Chat", |this, _, cx| this.new_chat(cx)));
             if has_chat {
-                items.push(item("Copy Chat", |this, _, cx| {
+                items.push(MenuEntry::item("Copy Chat", |this, _, cx| {
                     let text = transcript_markdown(&this.agent.panel.chat.transcript);
                     this.copy_text(("chat-copy-all", 0), text, cx)
                 }));
-                items.push(item("Delete Chat", |this, _, cx| this.delete_chat(None, cx)));
+                items.push(MenuEntry::item("Delete Chat", |this, _, cx| this.delete_chat(None, cx)));
             }
         };
         let mut items = Vec::new();
@@ -855,14 +851,14 @@ impl<H: WebHost> Browser<H> {
                 if let Entry::Assistant(t) = e {
                     let plain = markdown::plain(&markdown::parse(t));
                     let md = text.clone();
-                    items.push(item("Copy", move |this, _, cx| this.copy_text(key, md.clone(), cx)));
-                    items.push(item("Copy as Plain Text", move |this, _, cx| this.copy_text(key, plain.clone(), cx)));
+                    items.push(MenuEntry::item("Copy", move |this, _, cx| this.copy_text(key, md.clone(), cx)));
+                    items.push(MenuEntry::item("Copy as Plain Text", move |this, _, cx| this.copy_text(key, plain.clone(), cx)));
                 } else {
                     let copy = text.clone();
-                    items.push(item("Copy", move |this, _, cx| this.copy_text(key, copy.clone(), cx)));
+                    items.push(MenuEntry::item("Copy", move |this, _, cx| this.copy_text(key, copy.clone(), cx)));
                 }
                 if let Entry::User(_) = e {
-                    items.push(item("Edit as New Message", move |this, window, cx| {
+                    items.push(MenuEntry::item("Edit as New Message", move |this, window, cx| {
                         let p = &mut this.agent.panel;
                         p.field = TextField { text: text.clone(), ..Default::default() };
                         if let Some(f) = p.focus.clone() {
@@ -877,24 +873,24 @@ impl<H: WebHost> Browser<H> {
             ChatMenu::Code(i, n) => {
                 let Some(Entry::Assistant(t)) = p.chat.transcript.get(i) else { return items };
                 let Some(code) = markdown::codes(&markdown::parse(t)).get(n).map(|c| c.to_string()) else { return items };
-                items.push(item("Copy Code", move |this, _, cx| this.copy_text(("chat-code", code_key(i, n)), code.clone(), cx)));
+                items.push(MenuEntry::item("Copy Code", move |this, _, cx| this.copy_text(("chat-code", code_key(i, n)), code.clone(), cx)));
             }
             ChatMenu::Chat(i) => {
                 if let Some(i) = i {
-                    items.push(item("Open Chat", move |this, _, cx| this.switch_chat(Some(i), cx)));
+                    items.push(MenuEntry::item("Open Chat", move |this, _, cx| this.switch_chat(Some(i), cx)));
                 }
                 let chat = i.map_or(Some(&p.chat), |i| p.chats.get(i));
                 if let Some(text) = chat.map(|c| transcript_markdown(&c.transcript)) {
-                    items.push(item("Copy Chat", move |this, _, cx| this.copy_text(("chat-copy-all", 0), text.clone(), cx)));
+                    items.push(MenuEntry::item("Copy Chat", move |this, _, cx| this.copy_text(("chat-copy-all", 0), text.clone(), cx)));
                 }
                 items.push(MenuEntry::Separator);
-                items.push(item("Delete Chat", move |this, _, cx| this.delete_chat(i, cx)));
+                items.push(MenuEntry::item("Delete Chat", move |this, _, cx| this.delete_chat(i, cx)));
             }
             ChatMenu::Chip(id) => {
                 if self.active_tab() != Some(id) {
-                    items.push(item("Go to Tab", move |this, window, cx| this.activate_tab(id, window, cx)));
+                    items.push(MenuEntry::item("Go to Tab", move |this, window, cx| this.activate_tab(id, window, cx)));
                 }
-                items.push(item("Remove from Context", move |this, _, cx| this.remove_chat_context(id, cx)));
+                items.push(MenuEntry::item("Remove from Context", move |this, _, cx| this.remove_chat_context(id, cx)));
             }
             ChatMenu::Transcript => whole(&mut items),
         }

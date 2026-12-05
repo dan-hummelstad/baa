@@ -6,7 +6,6 @@ use baa_mail::{DraftId, Preview, Tab};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, MouseButton, Window};
 
-use super::nav::item;
 use crate::{
     browser::{drop_in, menus::MenuEntry, Browser, MenuKind},
     controls::{lean, Look},
@@ -22,10 +21,10 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn mail_tab_menu(&self, tab: Tab) -> Vec<MenuEntry<H>> {
         let Some(ui) = &self.mail else { return Vec::new() };
         let others = ui.drafts.iter().any(|d| tab != Tab::Draft(d.id)) || (tab != Tab::Preview && ui.state.preview != Preview::Closed);
-        let close_others = item("Close Other Tabs", others, move |this, _, cx| this.close_other_mail_tabs(tab, cx));
+        let close_others = MenuEntry::item("Close Other Tabs", move |this, _, cx| this.close_other_mail_tabs(tab, cx)).enabled(others);
         match tab {
-            Tab::List => vec![item("New Message", true, |this, window, cx| this.new_message(window, cx)), MenuEntry::Separator, close_others],
-            _ => vec![item("Close Tab", true, move |this, _, cx| this.close_mail_tab_of(tab, cx)), close_others],
+            Tab::List => vec![MenuEntry::item("New Message", |this, window, cx| this.new_message(window, cx)), MenuEntry::Separator, close_others],
+            _ => vec![MenuEntry::item("Close Tab", move |this, _, cx| this.close_mail_tab_of(tab, cx)), close_others],
         }
     }
 
