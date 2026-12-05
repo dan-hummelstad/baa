@@ -47,6 +47,9 @@ pub(crate) enum Look {
     Close(bool),
     /// A chip on paper: a recipient, an attached file.
     Tag,
+    /// A control raised off the glass, as the chat's title and its jump to latest. Give it its
+    /// size and corners.
+    Raised,
 }
 
 /// A fill under the pointer: hover leans it toward `toward`, a press further.
@@ -178,6 +181,7 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
             .text_color(if on { t.ink } else { mix(t.ink_muted, t.ink, h) })
             .when(on, |d| d.font_weight(gpui::FontWeight::SEMIBOLD).bg(t.glass_strong))
             .when(!on, |d| d.bg(mix(fade(t.hover, h), t.glass_strong, 0.5 * p))),
+        Look::Raised => raised(el, t).flex().items_center().justify_center().bg(lean(t.glass_strong, t.ink_muted, h, p)),
         Look::Segment(name, on) => {
             let scale = 1. - 0.12 * p;
             el.h(px(34.))

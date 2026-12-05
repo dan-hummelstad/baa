@@ -939,19 +939,18 @@ impl<H: WebHost> Browser<H> {
             .child({
                 let key = ("chat-title", 0);
                 let (h, pr) = self.touch(key, true);
-                let title = raised(div().id(key).debug_selector(|| "chat-title-0".into()), theme)
+                let title = self
+                    .pressable(key, Look::Raised, true, theme, cx)
                     .max_w(px(170.))
                     .h(px(29.))
                     .px(px(11.))
-                    .flex()
-                    .items_center()
                     .gap(px(6.))
                     .rounded(r(9.))
+                    // Lit while the switcher it opens shows.
                     .bg(lean(theme.glass_strong, theme.ink_muted, h.max(shown), pr))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_switcher(cx)))
                     .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).child(title_of(&p.chat.transcript)))
                     .child(icon("chevron-down", 14., theme.ink_muted).with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI * shown))));
-                let title = self.wire(title, key, true, cx);
                 if p.picks().contains(&Pick::Current) { self.with_menu(title, key, MenuKind::Chat(ChatMenu::Chat(None)), cx) } else { title }
             })
             .child(
@@ -1206,17 +1205,8 @@ impl<H: WebHost> Browser<H> {
         let transcript = if ready && !empty { self.with_menu(transcript, ("agent-transcript", 0), MenuKind::Chat(ChatMenu::Transcript), cx) } else { transcript };
         let jump = (latest > 0.01).then(|| {
             let key = ("chat-latest", 0);
-            let (h, pr) = self.touch(key, true);
-            let el = raised(div().id(key).debug_selector(|| "chat-latest-0".into()), theme)
-                .size(px(28.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(r(14.))
-                .bg(lean(theme.glass_strong, theme.ink_muted, h, pr))
-                .opacity(latest)
-                .child(icon("arrow-down", 14., theme.ink));
-            let el = self.tip(self.wire(el, key, true, cx), "Jump to latest", None).on_click(cx.listener(|this, _, _, cx| {
+            let el = self.pressable(key, Look::Raised, true, theme, cx).size(px(28.)).rounded(r(14.)).opacity(latest).child(icon("arrow-down", 14., theme.ink));
+            let el = self.tip(el, "Jump to latest", None).on_click(cx.listener(|this, _, _, cx| {
                 this.agent.panel.scroll.scroll_to_bottom();
                 cx.notify();
             }));
