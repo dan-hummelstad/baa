@@ -2,7 +2,7 @@
 //! buttons, its menu, a swipe, the command row or the keys. Archive, Move and Delete wait out
 //! their toast's Undo, with the conversation held out of every list meanwhile.
 
-use baa_mail::{AccountId, Action, FolderId, Hold, MessageId, Role, Tab, ThreadId};
+use baa_mail::{AccountId, Action, FolderId, Hold, MailSpace, MessageId, Role, Tab, ThreadId};
 use baa_web::WebHost;
 use gpui::{ClipboardItem, Context, ScrollWheelEvent, TouchPhase, Window};
 
@@ -96,8 +96,8 @@ impl<H: WebHost> Browser<H> {
         let text = self.removed_text(account, action);
         let Some(hold) = self.remove_thread(thread, window, cx) else { return };
         mail_changed(account, cx);
-        let Some(mail) = self.mail.as_ref().map(|m| m.mail.clone()) else { return };
-        self.show_toast_action(text, "Undo", move |this, window, cx| this.undo_remove(thread, hold, account, window, cx), cx);
+        let (Some(mail), Some((_, space))) = (self.mail.as_ref().map(|m| m.mail.clone()), self.mail_space()) else { return };
+        self.show_toast_action(text, "Undo", move |this, window, cx| this.undo_remove(thread, hold, account, space, window, cx), cx);
         // On the executor, not the window, so it happens even if the window closes first.
         // ponytail: quitting within the Undo time leaves the conversation where it was.
         cx.spawn(async move |_, cx| {
@@ -168,12 +168,17 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    fn undo_remove(&mut self, thread: ThreadId, hold: Hold, account: AccountId, window: &mut Window, cx: &mut Context<Self>) {
+    /// The conversation is back in its list; it is selected again only in the Space it left
+    /// from, since another Space may not own its account, and an incognito one has no mail.
+    fn undo_remove(&mut self, thread: ThreadId, hold: Hold, account: AccountId, space: MailSpace, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
         if !ui.mail.release(&[thread], hold) {
             return;
         }
         mail_changed(account, cx);
+        if self.mail_space().map(|(_, s)| s) != Some(space) {
+            return;
+        }
         self.select_quietly(Some(thread), window, cx);
         self.scroll_to_selected(cx);
     }

@@ -158,6 +158,9 @@ impl<H: WebHost> Browser<H> {
 
     /// The conversation, its newest message in a new page, and what was unread in it read now.
     pub(crate) fn show_thread(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mail_space().is_none() {
+            return;
+        }
         let Some(mail) = &mut self.mail else { return };
         let messages = mail.mail.conversation(thread);
         let Some(newest) = messages.last().map(|m| m.id) else {
@@ -193,7 +196,7 @@ impl<H: WebHost> Browser<H> {
     /// Message `id` of the conversation in the page; `remote_images` once the user allowed them.
     /// `body` when the caller has just read it, so the message is not parsed twice.
     fn show_message(&mut self, id: MessageId, remote_images: bool, body: Option<BodyState>, window: &mut Window, cx: &mut Context<Self>) {
-        let profile = self.active_space().map(|s| s.profile);
+        let Some(profile) = self.mail_space().and(self.active_space()).map(|s| s.profile) else { return };
         let setting = self.settings.mail.remote_images;
         let Some(mail) = &mut self.mail else { return };
         let Some(reader) = &mut mail.reader else { return };
@@ -216,7 +219,7 @@ impl<H: WebHost> Browser<H> {
             BodyState::Here(body) if !body.html.is_empty() => Some(&body.html),
             _ => None,
         };
-        if let (Some(html), Some(profile)) = (html, profile) {
+        if let Some(html) = html {
             let page = self.host.create_document(profile, DocumentKind::Message { remote_images }, window, cx);
             page.read(cx).set_document(html);
             let sub = cx.subscribe_in(&page, window, |this, _, event, window, cx| this.on_message_page_event(event, window, cx));

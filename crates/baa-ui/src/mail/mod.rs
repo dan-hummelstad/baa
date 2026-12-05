@@ -606,7 +606,7 @@ type Listener<A> = Box<dyn Fn(&A, &mut Window, &mut App)>;
 
 fn hook<H: WebHost, A: gpui::Action>(on: Hook<H>, cx: &mut Context<Browser<H>>) -> Listener<A> {
     Box::new(cx.listener(move |this, _: &A, window, cx| {
-        if this.mail.is_some() {
+        if this.mail_here() {
             on(this, window, cx);
         }
     }))

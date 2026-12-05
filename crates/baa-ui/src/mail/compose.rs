@@ -299,7 +299,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     fn make_composer(&self, id: DraftId, draft: &Draft, opened: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<Composer<H>> {
-        let profile = self.active_space()?.profile;
+        let profile = self.mail_space().and(self.active_space())?.profile;
         let page = self.host.create_document(profile, DocumentKind::Editor, window, cx);
         page.read(cx).set_document(&draft.html);
         Some(Composer::new(id, draft, page, cx.focus_handle(), opened))
@@ -329,7 +329,7 @@ impl<H: WebHost> Browser<H> {
 
     /// Opens `draft` (a new one, a reply, a forward) as a tab in front.
     pub(crate) fn open_draft(&mut self, draft: Draft, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mail) = self.mail.as_ref().map(|m| m.mail.clone()) else { return };
+        let Some(mail) = self.mail_space().map(|(m, _)| m.clone()) else { return };
         let opened = draft.id.is_some();
         let id = match draft.id {
             Some(id) => id,
@@ -463,15 +463,25 @@ impl<H: WebHost> Browser<H> {
         self.close_composer(id, cx);
     }
 
-    /// Discard: the draft goes, with an Undo that opens it again as it was.
+    /// Discard: the draft goes, with an Undo that opens it again as it was, in the Space it
+    /// was discarded in only.
+    // ponytail: an Undo pressed in another Space leaves the draft deleted; putting it back
+    // there would write mail from a Space that may be incognito.
     pub(crate) fn discard(&mut self, id: DraftId, cx: &mut Context<Self>) {
         self.read_body(id, cx, move |this, cx| {
-            let Some(draft) = this.composer(id).map(|c| c.draft()) else { return };
-            if let Some(ui) = &this.mail {
-                ui.mail.discard_draft(id);
-            }
+            let (Some(draft), Some((mail, space))) = (this.composer(id).map(|c| c.draft()), this.mail_space()) else { return };
+            mail.discard_draft(id);
             this.close_composer(id, cx);
-            this.show_toast_action("Draft deleted", "Undo", move |this, window, cx| this.open_draft(Draft { id: None, ..draft }, window, cx), cx);
+            this.show_toast_action(
+                "Draft deleted",
+                "Undo",
+                move |this, window, cx| {
+                    if this.mail_space().map(|(_, s)| s) == Some(space) {
+                        this.open_draft(Draft { id: None, ..draft }, window, cx);
+                    }
+                },
+                cx,
+            );
         });
     }
 

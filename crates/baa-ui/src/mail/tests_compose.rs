@@ -501,6 +501,38 @@ fn discard_deletes_the_draft_with_an_undo_that_brings_it_back(cx: &mut gpui::Tes
     });
 }
 
+/// Discard's Undo pressed after a Space switch opens no composer and writes no draft.
+fn discard_undone_in_another_space(cx: &mut gpui::TestAppContext, incognito: bool) {
+    let (b, cx, mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola@example.com,");
+    let draft = mail.draft(id).unwrap();
+    b.update(cx, |b, cx| b.discard(id, cx));
+    answer_body(&b, cx, "<p>Hi</p>", "Hi");
+    super::tests_list::leave_for(&b, cx, incognito);
+    let documents = b.read_with(cx, |b, _| b.host.documents.borrow().len());
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
+    if incognito {
+        b.update_in(cx, |b, window, cx| b.open_draft(baa_mail::Draft { id: None, ..draft }, window, cx));
+    }
+    cx.run_until_parked();
+    assert!(mail.draft(id).is_none() && mail.draft(DraftId(id.0 + 1)).is_none(), "no draft written");
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.host.documents.borrow().len(), documents, "no editor page");
+        assert!(b.mail.as_ref().unwrap().drafts.is_empty(), "no composer");
+    });
+}
+
+#[gpui::test]
+fn discard_undone_in_an_incognito_space_opens_and_writes_nothing(cx: &mut gpui::TestAppContext) {
+    discard_undone_in_another_space(cx, true);
+}
+
+#[gpui::test]
+fn discard_undone_in_another_normal_space_opens_nothing_there(cx: &mut gpui::TestAppContext) {
+    discard_undone_in_another_space(cx, false);
+}
+
 #[gpui::test]
 fn closing_keeps_a_typed_body_and_drops_an_untouched_new_draft(cx: &mut gpui::TestAppContext) {
     let (b, cx, mail, _) = with_account(cx);

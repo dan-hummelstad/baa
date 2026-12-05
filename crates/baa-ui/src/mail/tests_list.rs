@@ -419,6 +419,56 @@ fn a_conversation_deleted_again_after_undo_waits_for_its_own_undo(cx: &mut TestA
     assert!(!mail.conversation(t[0]).is_empty());
 }
 
+/// Makes an incognito Space (`incognito`) or a new normal one the active Space.
+pub(super) fn leave_for(b: &B, cx: &mut gpui::VisualTestContext, incognito: bool) {
+    if incognito {
+        b.update_in(cx, |b, w, cx| {
+            let id = b.session.add_ephemeral_space("Incognito", baa_web::WebHost::ephemeral_profile(&*b.host));
+            b.activate_space(id, w, cx);
+        });
+    } else {
+        cx.dispatch_action(crate::actions::NewSpace);
+        cx.simulate_keystrokes("escape");
+    }
+    cx.run_until_parked();
+}
+
+/// Undo pressed after a Space switch: the conversation is back in its list and its delete is
+/// cancelled, but nothing shows it, marks it read or makes a page for it.
+fn undo_in_another_space(cx: &mut TestAppContext, incognito: bool) {
+    let (b, cx, mail, _, t) = three(cx);
+    let home = mail_space(&b, cx);
+    b.update_in(cx, |b, w, cx| b.select_thread(t[1], w, cx));
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[1], Action::Read(false), w, cx));
+    b.update_in(cx, |b, w, cx| b.act_on_thread(t[1], Action::Delete, w, cx));
+    leave_for(&b, cx, incognito);
+    let documents = b.read_with(cx, |b, _| b.host.documents.borrow().len());
+    b.update_in(cx, |b, w, cx| b.run_toast_action(w, cx));
+    cx.executor().advance_clock(crate::tools::UNDO_FOR);
+    cx.run_until_parked();
+    if incognito {
+        b.update_in(cx, |b, w, cx| b.show_thread(t[1], w, cx));
+    }
+    let inbox = View { space: home, folder: None, account: None, filter: Filter::All, search: String::new() };
+    assert!(mail.position(&inbox, t[1]).is_some(), "back in its list");
+    assert!(mail.conversation(t[1]).iter().all(|m| m.unread), "not marked read");
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.host.documents.borrow().len(), documents, "no message page");
+        let ui = b.mail.as_ref().unwrap();
+        assert!(ui.reader.is_none() && ui.state.selected.is_none());
+    });
+}
+
+#[gpui::test]
+fn undo_in_an_incognito_space_shows_nothing_and_writes_nothing(cx: &mut TestAppContext) {
+    undo_in_another_space(cx, true);
+}
+
+#[gpui::test]
+fn undo_in_another_normal_space_does_not_show_the_conversation_there(cx: &mut TestAppContext) {
+    undo_in_another_space(cx, false);
+}
+
 #[gpui::test]
 fn the_arrow_keys_and_j_and_k_walk_the_list_and_stop_at_its_ends(cx: &mut TestAppContext) {
     let (b, cx, _mail, _, t) = three(cx);
