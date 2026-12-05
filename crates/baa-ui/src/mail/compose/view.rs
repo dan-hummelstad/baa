@@ -164,7 +164,15 @@ impl<H: WebHost> Browser<H> {
                         this.mark_unsaved(id, cx);
                     }
                 }))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| this.focus_mail_field(field, window, cx)))
+                .debug_selector(move || format!("mail-recipient-row-{}", field as u64))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        this.focus_mail_field(field, window, cx);
+                        // As in `render_mail_field`: the mail view around the row would take the press back.
+                        window.prevent_default();
+                    }),
+                )
                 .drag_over::<DraggedChip>(move |s, d, _, _| if d.field == field { s } else { s.bg(fade(accent, 0.08)) })
                 .on_drop(cx.listener(move |this, d: &DraggedChip, _, cx| this.move_chip(d.draft, d.field, d.index, field, cx)))
                 .child(label(name))

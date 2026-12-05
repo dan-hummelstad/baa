@@ -714,6 +714,10 @@ fn a_click_on_the_quick_reply_or_a_draft_s_field_types_there(cx: &mut TestAppCon
     click_on(cx, "mail-field-4");
     cx.simulate_input("Plans");
     b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().front_draft().unwrap().subject.text, "Plans"));
+    let label = cx.debug_bounds("mail-recipient-row-1").expect("the To row").origin + gpui::point(gpui::px(24.), gpui::px(12.));
+    cx.simulate_click(label, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(has_keyboard(&b, cx, Field::To), "a click on the To row beside its field");
 }
 
 #[gpui::test]
