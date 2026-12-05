@@ -1048,11 +1048,6 @@ impl<H: WebHost> Browser<H> {
         };
         let reduce = cx.reduce_motion();
         let ready = self.chat_field_shown();
-        // Shown only under the pointer, or while it shows its check.
-        let reveal = |el: gpui::Stateful<gpui::Div>, key: crate::motion::Key, group: &SharedString| {
-            let copied = self.copied.is_some_and(|(k, _)| k == key);
-            el.when(!copied, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
-        };
         let entries: Vec<AnyElement> = p
             .chat
             .transcript
@@ -1063,7 +1058,7 @@ impl<H: WebHost> Browser<H> {
                 let copy_key = ("chat-copy", i as u64);
                 let row = div().id(("agent-entry", i)).flex_none().group(group.clone());
                 let row = match e {
-                    Entry::User(t) => row.flex().justify_end().items_center().gap(px(4.)).child(reveal(self.copy_button(copy_key, t.clone(), theme, cx), copy_key, &group)).child(
+                    Entry::User(t) => row.flex().justify_end().items_center().gap(px(4.)).child(self.hover_copy_button(copy_key, t.clone(), &group, theme, cx)).child(
                         div()
                             .debug_selector(|| "chat-user".into())
                             .max_w(gpui::relative(0.8))
@@ -1081,7 +1076,7 @@ impl<H: WebHost> Browser<H> {
                         let mut dress = |n: usize, code: &str, el: gpui::Div| {
                             let key = ("chat-code", code_key(i, n));
                             let cg = SharedString::from(format!("chat-code-{i}-{n}"));
-                            let copy = reveal(self.copy_button(key, code.to_string(), theme, cx), key, &cg).absolute().top(px(3.)).right(px(3.));
+                            let copy = self.hover_copy_button(key, code.to_string(), &cg, theme, cx).absolute().top(px(3.)).right(px(3.));
                             let el = el.id(key).relative().group(cg).pr(px(28.)).child(copy);
                             self.with_menu(el, key, MenuKind::Chat(ChatMenu::Code(i, n)), cx).into_any_element()
                         };
@@ -1092,7 +1087,7 @@ impl<H: WebHost> Browser<H> {
                             .flex_col()
                             .text_color(theme.ink)
                             .child(body)
-                            .child(div().mt(px(2.)).mb(px(-8.)).flex().child(reveal(self.copy_button(copy_key, t.text.clone(), theme, cx), copy_key, &group)))
+                            .child(div().mt(px(2.)).mb(px(-8.)).flex().child(self.hover_copy_button(copy_key, t.text.clone(), &group, theme, cx)))
                     }
                     // Claude.ai and ChatGPT show reasoning as a quiet, indented aside, not as the answer.
                     Entry::Thinking(t) => {
@@ -1239,20 +1234,11 @@ impl<H: WebHost> Browser<H> {
                     let host = host_of(&tab.url);
                     let key = ("chat-context", id.0);
                     let (h, pr) = self.touch(key, true);
-                    let x_key = ("chat-context-x", id.0);
-                    let (xh, _) = self.touch(x_key, true);
-                    let x = div()
-                        .id(x_key)
-                        .debug_selector(move || format!("chat-context-x-{}", id.0))
-                        .flex_none()
-                        .rounded(r(4.))
-                        .bg(fade(theme.hover, xh))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.remove_chat_context(id, cx);
-                        }))
-                        .child(icon("x", 10., mix(soft, theme.ink, xh)));
-                    let x = self.tip(self.wire(x, x_key, true, cx), "Remove", None);
+                    let x = self.pressable(("chat-context-x", id.0), Look::Close(true), true, theme, cx).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_chat_context(id, cx);
+                    }));
+                    let x = self.tip(x, "Remove", None);
                     let chip = div()
                         .id(key)
                         .debug_selector(move || format!("chat-context-{}", id.0))

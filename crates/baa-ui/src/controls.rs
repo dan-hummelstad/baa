@@ -323,6 +323,13 @@ impl<H: WebHost> Browser<H> {
         }))
     }
 
+    /// A [`Browser::copy_button`] shown only under the hover of `group`, or while it shows its
+    /// check.
+    pub(crate) fn hover_copy_button(&self, key: Key, text: String, group: &SharedString, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let done = self.copied.is_some_and(|(k, _)| k == key);
+        self.copy_button(key, text, theme, cx).when(!done, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
+    }
+
     /// Puts `text` on the clipboard; `key`'s copy button shows its check for a moment.
     pub(crate) fn copy_text(&mut self, key: Key, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
