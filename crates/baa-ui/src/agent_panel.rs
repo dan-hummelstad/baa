@@ -62,9 +62,16 @@ pub(crate) struct Chat {
     host: String,
 }
 
+impl Chat {
+    /// It has a message of the user's.
+    fn started(&self) -> bool {
+        self.transcript.iter().any(|e| matches!(e, Entry::User(_)))
+    }
+}
+
 /// What `baa.db` keeps of a chat: nothing for an empty or incognito one.
 fn chat_record(c: &Chat) -> Option<ChatRecord> {
-    if c.private || !c.transcript.iter().any(|e| matches!(e, Entry::User(_))) {
+    if c.private || !c.started() {
         return None;
     }
     Some(ChatRecord {
@@ -110,7 +117,7 @@ impl Panel {
 
     /// The switcher's rows in order: the open chat (if it has a message), up to 8 others, New chat.
     fn picks(&self) -> Vec<Pick> {
-        let current = self.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
+        let current = self.chat.started();
         current.then_some(Pick::Current).into_iter().chain((0..self.chats.len().min(8)).map(Pick::Chat)).chain([Pick::New]).collect()
     }
 }
@@ -813,7 +820,7 @@ impl<H: WebHost> Browser<H> {
     /// The entries of a right-click in the chat ([`ChatMenu`]).
     pub(crate) fn chat_menu(&self, m: ChatMenu) -> Vec<MenuEntry<H>> {
         let p = &self.agent.panel;
-        let has_chat = p.chat.transcript.iter().any(|e| matches!(e, Entry::User(_)));
+        let has_chat = p.chat.started();
         let whole = |items: &mut Vec<MenuEntry<H>>| {
             items.push(MenuEntry::item("New Chat", |this, _, cx| this.new_chat(cx)));
             if has_chat {
@@ -901,7 +908,7 @@ impl<H: WebHost> Browser<H> {
         let p = &mut self.agent.panel;
         let next = i.filter(|i| *i < p.chats.len()).map(|i| p.chats.remove(i)).unwrap_or_default();
         let cur = std::mem::replace(&mut p.chat, next);
-        if cur.transcript.iter().any(|e| matches!(e, Entry::User(_))) {
+        if cur.started() {
             p.chats.insert(0, cur);
         }
         p.switcher = false;
