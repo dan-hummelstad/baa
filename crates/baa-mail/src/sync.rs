@@ -184,10 +184,14 @@ impl Thread {
 
 fn run(t: &Thread) {
     let mut backoff = BACKOFF.0;
+    // A body asked for ends the wait once an offline period, so opening message after message
+    // offline does not connect for each.
+    let mut body_woke = false;
     loop {
         t.status(SyncState::Syncing);
         let outcome = (t.shared.connect)(&t.account, &*t.shared.secrets).and_then(|mut backend| {
             backoff = BACKOFF.0;
+            body_woke = false;
             online(t, &mut *backend)
         });
         let error = match outcome {
@@ -211,16 +215,16 @@ fn run(t: &Thread) {
                 Some(wait)
             }
         };
-        if offline(t, wait).is_err() {
+        if offline(t, wait, &mut body_woke).is_err() {
             return;
         }
     }
 }
 
 /// Waits out `wait` (`None`: until asked) while offline. A check ends it early, and so does a
-/// body asked for, unless the sign-in was refused; the queue, the outbox and the bodies asked
-/// for wait in mail.db and `Shared::bodies`.
-fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stopped> {
+/// body asked for unless `body_woke` or the sign-in was refused; the queue, the outbox and the
+/// bodies asked for wait in mail.db and `Shared::bodies`.
+fn offline(t: &Thread, wait: Option<Duration>, body_woke: &mut bool) -> std::result::Result<(), Stopped> {
     let until = wait.map(|wait| Instant::now() + wait);
     loop {
         let job = match until {
@@ -233,7 +237,10 @@ fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stoppe
         match job {
             Ok(Job::Stop) | Err(()) => return Err(Stopped),
             Ok(Job::Check | Job::Folder(_)) => return Ok(()),
-            Ok(Job::Body(_)) if wait.is_some() => return Ok(()),
+            Ok(Job::Body(_)) if wait.is_some() && !*body_woke => {
+                *body_woke = true;
+                return Ok(());
+            }
             Ok(_) => {}
         }
     }

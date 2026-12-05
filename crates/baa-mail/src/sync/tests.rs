@@ -375,6 +375,32 @@ fn a_body_asked_for_offline_waits_and_arrives_when_the_connection_is_back() {
 }
 
 #[test]
+fn bodies_asked_for_offline_end_the_back_off_once_not_once_each() {
+    let rig = Rig::standard();
+    let subjects = ["one", "two", "three", "four", "five"];
+    for subject in subjects {
+        rig.net.deliver(subject);
+    }
+    rig.start_default();
+    rig.synced();
+    let ids: Vec<MessageId> = subjects.iter().map(|s| rig.message(Role::Inbox, s)).collect();
+    rig.net.up.store(false, SeqCst);
+    // Past the third failed connection the back-off is at its longest, 80 ms in tests.
+    eventually("the back-off grew", || rig.net.connects.load(SeqCst) >= 5);
+    let failed = rig.net.connects.load(SeqCst);
+    eventually("another connection failed", || rig.net.connects.load(SeqCst) > failed);
+    std::thread::sleep(Duration::from_millis(5));
+
+    let before = rig.net.connects.load(SeqCst);
+    for id in ids {
+        rig.mail.body(id);
+    }
+    std::thread::sleep(Duration::from_millis(30));
+    let tried = rig.net.connects.load(SeqCst) - before;
+    assert!((1..=2).contains(&tried), "five bodies asked for connected {tried} times");
+}
+
+#[test]
 fn a_connection_lost_while_fetching_a_body_fetches_it_after_reconnecting_and_fails_it_after_three() {
     let rig = Rig::standard();
     rig.net.deliver("one");
