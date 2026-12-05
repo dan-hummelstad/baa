@@ -80,6 +80,9 @@ pub enum Error {
     Offline,
     /// This build has no OAuth client for the provider.
     NotSetUp,
+    /// The provider signed in an account other than the one signing in again: the address it
+    /// named, or empty when it named none.
+    WrongAccount(String),
     Smtp(Box<Error>),
     Other(String),
 }
@@ -94,6 +97,8 @@ impl std::fmt::Display for Error {
             Error::SignInAgain => f.write_str("Sign in to this account again"),
             Error::Offline => f.write_str("The mail server could not be reached"),
             Error::NotSetUp => f.write_str("Sign-in with this provider is not set up in this build"),
+            Error::WrongAccount(other) if other.is_empty() => f.write_str("Google did not say which account signed in, so baa kept the old sign-in"),
+            Error::WrongAccount(other) => write!(f, "You signed in as {other}, not as this account: sign in with this account's address"),
             Error::Smtp(e) => write!(f, "Outgoing mail (SMTP): {e}"),
             Error::Other(what) => f.write_str(what),
         }
@@ -485,16 +490,11 @@ impl Mail {
         accounts
     }
 
-    /// Tests the sign-in first, at the IMAP server and then the SMTP server (which is sent
-    /// nothing), and stores nothing if either fails: the secret is tried from memory and
-    /// reaches [`Secrets`] only once both servers took it.
+    /// Tests the sign-in first, at the IMAP server and then the SMTP server, and stores nothing
+    /// if either fails.
     pub fn add_account(&self, new: NewAccount) -> Result<AccountId> {
         new.servers.imap.check(Protocol::Imap)?;
         new.servers.smtp.check(Protocol::Smtp)?;
-        let (kind, secret) = match &new.sign_in {
-            NewSignIn::Password(password) => (Secret::Password, password.clone()),
-            NewSignIn::Google(tokens) => (Secret::RefreshToken, tokens.refresh.clone()),
-        };
         let store = self.store()?;
         let account = Account {
             id: store.next_account_id()?,
@@ -504,23 +504,56 @@ impl Mail {
             codes: true,
             provider: new.provider,
             servers: new.servers,
-            sign_in: match new.sign_in {
-                NewSignIn::Password(_) => SignIn::Password,
-                NewSignIn::Google(_) => SignIn::Google,
-            },
+            sign_in: new.sign_in.kind(),
         };
-        let trial = MemorySecrets::default();
-        trial.set(account.id, kind, &secret)?;
-        let mut server = (self.shared.connect)(&account, &trial)?;
-        server.check_send().map_err(|e| Error::Smtp(Box::new(e)))?;
-        drop(server);
-        self.shared.secrets.set(account.id, kind, &secret)?;
+        self.try_sign_in(&account, &new.sign_in)?;
         if let Err(error) = store.put_account(&account) {
             self.shared.secrets.delete(account.id);
             return Err(error);
         }
         self.thread(account.id);
         Ok(account.id)
+    }
+
+    /// Replaces the sign-in of an account of `space` whose server refused the stored one
+    /// ([`SyncState::SignInAgain`]), tried as [`Mail::add_account`] tries one: a failure keeps
+    /// the old secret and changes nothing. `servers`: corrected servers, for a provider without
+    /// a preset. A Google sign-in must be the account's own address. The account keeps its id,
+    /// mail, drafts and queue, and its thread connects at once.
+    pub fn sign_in_again(&self, space: MailSpace, id: AccountId, servers: Option<Servers>, sign_in: NewSignIn) -> Result<()> {
+        let store = self.store()?;
+        let account = store
+            .account(id)?
+            .filter(|a| a.space.is_none_or(|s| s == space.id()) && a.sign_in == sign_in.kind())
+            .ok_or_else(|| Error::Other("That account is not here".into()))?;
+        if let NewSignIn::Google(tokens) = &sign_in {
+            let named = tokens.email.clone().unwrap_or_default();
+            if !oauth::same_google_address(&named, &account.address) {
+                return Err(Error::WrongAccount(named));
+            }
+        }
+        let account = Account { servers: servers.unwrap_or(account.servers), ..account };
+        account.servers.imap.check(Protocol::Imap)?;
+        account.servers.smtp.check(Protocol::Smtp)?;
+        self.try_sign_in(&account, &sign_in)?;
+        store.put_account(&account)?;
+        self.job(id, sync::Job::Check);
+        Ok(())
+    }
+
+    /// The sign-in is tried from memory at the IMAP server, then the SMTP server (which is sent
+    /// nothing), and reaches [`Secrets`] only once both took it.
+    fn try_sign_in(&self, account: &Account, sign_in: &NewSignIn) -> Result<()> {
+        let (kind, secret) = match sign_in {
+            NewSignIn::Password(password) => (Secret::Password, password),
+            NewSignIn::Google(tokens) => (Secret::RefreshToken, &tokens.refresh),
+        };
+        let trial = MemorySecrets::default();
+        trial.set(account.id, kind, secret)?;
+        let mut server = (self.shared.connect)(account, &trial)?;
+        server.check_send().map_err(|e| Error::Smtp(Box::new(e)))?;
+        drop(server);
+        self.shared.secrets.set(account.id, kind, secret)
     }
 
     /// The account with its mail, queued changes, outbox and secrets.

@@ -186,7 +186,7 @@ impl<H: WebHost> SettingsView<H> {
         if self.mail_setup.provider.sign_in() != SignIn::Google {
             self.mail_setup.google = None;
         } else if self.mail_setup.google.is_none() {
-            self.mail_setup.google = Some(GoogleSignIn::start());
+            self.mail_setup.google = Some(GoogleSignIn::start(None));
         }
     }
 

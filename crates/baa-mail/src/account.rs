@@ -60,6 +60,15 @@ pub enum NewSignIn {
     Google(Tokens),
 }
 
+impl NewSignIn {
+    pub(crate) fn kind(&self) -> SignIn {
+        match self {
+            NewSignIn::Password(_) => SignIn::Password,
+            NewSignIn::Google(_) => SignIn::Google,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {
     Imap,

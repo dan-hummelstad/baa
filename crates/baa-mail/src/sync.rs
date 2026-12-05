@@ -190,7 +190,13 @@ fn run(t: &Thread) {
     let mut body_woke = false;
     loop {
         t.status(SyncState::Syncing);
-        let outcome = (t.shared.connect)(&t.account, &*t.shared.secrets).and_then(|mut backend| {
+        // Read again for each connection: signing in again may have corrected the servers.
+        let account = match t.store.account(t.account.id) {
+            Ok(Some(account)) => account,
+            Ok(None) => return,
+            Err(_) => t.account.clone(),
+        };
+        let outcome = (t.shared.connect)(&account, &*t.shared.secrets).and_then(|mut backend| {
             backoff = BACKOFF.0;
             body_woke = false;
             online(t, &mut *backend)

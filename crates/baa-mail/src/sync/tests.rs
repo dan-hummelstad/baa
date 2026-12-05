@@ -578,6 +578,118 @@ fn a_refused_sign_in_asks_to_sign_in_again_and_keeps_the_mail() {
     assert_eq!(rig.net.connects.load(SeqCst), tried + 1);
 }
 
+/// A server that takes only the password in `accepted`, or with `Secret::RefreshToken` only
+/// that token.
+fn taking(net: &Arc<Net>, kind: Secret, accepted: &Arc<Mutex<String>>) -> Connect {
+    let (connect, accepted) = (net.connector(), accepted.clone());
+    Box::new(move |account, secrets| match secrets.get(account.id, kind) {
+        Some(secret) if secret == *accepted.lock().unwrap() => connect(account, secrets),
+        _ => Err(Error::SignIn),
+    })
+}
+
+#[test]
+fn signing_in_again_replaces_a_refused_password_and_keeps_the_accounts_mail() {
+    let net = Net::new();
+    let accepted = Arc::new(Mutex::new("old-pw".to_owned()));
+    let rig = Rig::new(net.clone(), taking(&net, Secret::Password, &accepted));
+    let id = AccountId(1);
+    rig.secrets.set(id, Secret::Password, "old-pw").unwrap();
+    net.deliver("one");
+    rig.start_default();
+    rig.synced();
+    let draft = rig.mail.save_draft(&draft(id)).unwrap();
+
+    *accepted.lock().unwrap() = "new-pw".into();
+    net.up.store(false, SeqCst);
+    until(&rig.rx, status(SyncState::SignInAgain));
+    net.up.store(true, SeqCst);
+    let one = rig.message(Role::Inbox, "one");
+    rig.mail.act(&[one], Action::Flag(true));
+    assert_eq!(rig.mail.store().unwrap().pending_ops(id).unwrap().len(), 1, "queued while the sign-in is refused");
+
+    let again = |password: &str| rig.mail.sign_in_again(rig.space, id, None, NewSignIn::Password(password.into()));
+    assert_eq!(again("wrong"), Err(Error::SignIn));
+    assert_eq!(rig.secrets.get(id, Secret::Password).as_deref(), Some("old-pw"), "a refused one keeps the old secret");
+
+    assert_eq!(again("new-pw"), Ok(()));
+    assert_eq!(rig.secrets.get(id, Secret::Password).as_deref(), Some("new-pw"));
+    rig.synced();
+    assert!(rig.mail.store().unwrap().pending_ops(id).unwrap().is_empty(), "the queue went out");
+    assert!(net.held("INBOX")[0].1.flagged);
+    assert_eq!(rig.mail.accounts(rig.space).iter().map(|a| a.id).collect::<Vec<_>>(), [id]);
+    assert_eq!(rig.mail.count(&rig.inboxes()), 1);
+    assert!(rig.mail.draft(draft).is_some());
+}
+
+#[test]
+fn signing_in_again_is_tried_at_the_smtp_server_too_and_only_for_an_account_of_the_space() {
+    let net = Net::new();
+    let rig = Rig::new(net.clone(), net.connector());
+    let store = rig.mail.store().unwrap();
+    store.put_account(&account(1, Some(rig.space))).unwrap();
+    store.put_account(&account(2, Some(space(2)))).unwrap();
+    rig.secrets.set(AccountId(1), Secret::Password, "old").unwrap();
+    let again = |id, password: &str| rig.mail.sign_in_again(rig.space, AccountId(id), None, NewSignIn::Password(password.into()));
+
+    net.fake.refuse_send(Error::SignIn);
+    let refused = again(1, "imap-only");
+    assert_eq!(refused, Err(Error::Smtp(Box::new(Error::SignIn))));
+    assert!(!refused.unwrap_err().to_string().contains("imap-only"));
+    assert_eq!(rig.secrets.get(AccountId(1), Secret::Password).as_deref(), Some("old"));
+
+    let tries = net.connects.load(SeqCst);
+    assert!(again(2, "pw").is_err(), "another Space's account");
+    assert!(again(9, "pw").is_err());
+    assert_eq!(net.connects.load(SeqCst), tries, "neither is tried");
+    assert_eq!((rig.secrets.get(AccountId(2), Secret::Password), rig.secrets.get(AccountId(9), Secret::Password)), (None, None));
+}
+
+#[test]
+fn a_google_sign_in_again_must_be_the_accounts_own_address() {
+    let net = Net::new();
+    let accepted = Arc::new(Mutex::new("new-token".to_owned()));
+    let rig = Rig::new(net.clone(), taking(&net, Secret::RefreshToken, &accepted));
+    let address = "dan.h@gmail.com";
+    let gmail = Account { address: address.into(), provider: Provider::Gmail, servers: Provider::Gmail.servers(address).unwrap(), sign_in: crate::SignIn::Google, ..account(1, Some(rig.space)) };
+    rig.mail.store().unwrap().put_account(&gmail).unwrap();
+    let google = |email: Option<&str>| NewSignIn::Google(crate::oauth::Tokens { refresh: "new-token".into(), email: email.map(String::from) });
+    let again = |sign_in| rig.mail.sign_in_again(rig.space, AccountId(1), None, sign_in);
+
+    assert_eq!(again(google(Some("ola@gmail.com"))), Err(Error::WrongAccount("ola@gmail.com".into())));
+    assert_eq!(again(google(None)), Err(Error::WrongAccount(String::new())));
+    assert!(again(NewSignIn::Password("pw".into())).is_err(), "a Google account takes no password");
+    assert_eq!(net.connects.load(SeqCst), 0, "none is tried");
+    assert_eq!((rig.secrets.get(AccountId(1), Secret::RefreshToken), rig.secrets.get(AccountId(1), Secret::Password)), (None, None));
+
+    assert_eq!(again(google(Some("Dan.H@gmail.com"))), Ok(()));
+    assert_eq!(rig.secrets.get(AccountId(1), Secret::RefreshToken).as_deref(), Some("new-token"));
+    rig.synced();
+}
+
+#[test]
+fn servers_corrected_when_signing_in_again_are_kept_and_used() {
+    let net = Net::new();
+    let hosts = Arc::new(Mutex::new(Vec::new()));
+    let (connect, seen) = (net.connector(), hosts.clone());
+    let rig = Rig::new(net, Box::new(move |account, secrets| {
+        seen.lock().unwrap().push(account.servers.imap.host.clone());
+        match account.servers.imap.host.as_str() {
+            "imap.new.example" => connect(account, secrets),
+            _ => Err(Error::SignIn),
+        }
+    }));
+    rig.start_default();
+    until(&rig.rx, status(SyncState::SignInAgain));
+
+    let mut servers = account(1, None).servers;
+    servers.imap.host = "imap.new.example".into();
+    rig.mail.sign_in_again(rig.space, AccountId(1), Some(servers.clone()), NewSignIn::Password("pw".into())).unwrap();
+    rig.synced();
+    assert_eq!(rig.mail.accounts(rig.space)[0].servers, servers);
+    assert_eq!(hosts.lock().unwrap().last().map(String::as_str), Some("imap.new.example"), "the thread connects to the corrected server");
+}
+
 fn sent_through(provider: Provider) -> (Vec<crate::SentMessage>, usize) {
     let rig = Rig::standard();
     let address = "dan1@example.com";

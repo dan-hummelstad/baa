@@ -27,12 +27,15 @@ const GOOGLE_CLIENT_SECRET: &str = match option_env!("BAA_GOOGLE_CLIENT_SECRET")
 };
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const SCOPE: &str = "https://mail.google.com/";
+// `openid email`: the id token names the Google account that signed in.
+const SCOPE: &str = "https://mail.google.com/ openid email";
 
 /// What a sign-in gives: the refresh token each connection gets its access token with. No
 /// `Debug`: it is a secret.
 pub struct Tokens {
     pub(crate) refresh: String,
+    /// From the id token; `None` when Google sent none baa could read.
+    pub(crate) email: Option<String>,
 }
 
 struct Client {
@@ -48,15 +51,18 @@ pub struct GoogleSignIn {
     redirect: String,
     listener: TcpListener,
     client: Client,
+    #[cfg(feature = "test-support")]
+    fake: Option<Tokens>,
 }
 
 impl GoogleSignIn {
     /// Binds the loopback listener. [`Error::NotSetUp`] when this build has no Google client.
-    pub fn start() -> Result<GoogleSignIn> {
-        Self::start_with(client())
+    /// `login_hint`: the address Google's page offers first.
+    pub fn start(login_hint: Option<&str>) -> Result<GoogleSignIn> {
+        Self::start_with(client(), login_hint)
     }
 
-    fn start_with(client: Option<Client>) -> Result<GoogleSignIn> {
+    fn start_with(client: Option<Client>, login_hint: Option<&str>) -> Result<GoogleSignIn> {
         let client = client.ok_or(Error::NotSetUp)?;
         // 127.0.0.1 only: nothing else on the network may reach the redirect.
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| Error::Other(format!("Could not listen for Google: {e}")))?;
@@ -64,7 +70,7 @@ impl GoogleSignIn {
         let redirect = format!("http://127.0.0.1:{port}/");
         let verifier = random_token::<32>()?;
         let state = random_token::<16>()?;
-        let url = Url::parse_with_params(
+        let mut url = Url::parse_with_params(
             AUTH_URL,
             [
                 ("client_id", client.id.as_str()),
@@ -78,9 +84,20 @@ impl GoogleSignIn {
                 ("prompt", "consent"),
             ],
         )
-        .map_err(|e| Error::Other(e.to_string()))?
-        .into();
-        Ok(GoogleSignIn { url, verifier, state, redirect, listener, client })
+        .map_err(|e| Error::Other(e.to_string()))?;
+        if let Some(hint) = login_hint {
+            url.query_pairs_mut().append_pair("login_hint", hint);
+        }
+        Ok(GoogleSignIn {
+            url: url.into(),
+            verifier,
+            state,
+            redirect,
+            listener,
+            client,
+            #[cfg(feature = "test-support")]
+            fake: None,
+        })
     }
 
     /// Google's consent page, to open as a tab of the Space.
@@ -96,6 +113,10 @@ impl GoogleSignIn {
     /// Blocks until Google sends the browser back, or 5 minutes pass, then exchanges the code
     /// for tokens. Call it off the UI thread.
     pub fn finish(self) -> Result<Tokens> {
+        #[cfg(feature = "test-support")]
+        if let Some(tokens) = self.fake {
+            return Ok(tokens);
+        }
         let code = listen(self.listener, &self.state, Instant::now() + Duration::from_secs(300))?;
         exchange(&self.client, &code, &self.verifier, &self.redirect)
     }
@@ -197,7 +218,7 @@ fn exchange(client: &Client, code: &str, verifier: &str, redirect: &str) -> Resu
         .append_pair("grant_type", "authorization_code")
         .append_pair("redirect_uri", redirect)
         .finish();
-    tokens_from(&post(TOKEN_URL, &body)?)
+    tokens_from(&post(TOKEN_URL, &body)?, &client.id)
 }
 
 // The body goes in on stdin so a code or token never shows in the process list. No `-f`:
@@ -226,10 +247,49 @@ fn post(url: &str, body: &str) -> Result<serde_json::Value> {
     serde_json::from_slice(&out.stdout).map_err(|_| Error::Other("Google gave an answer baa could not read".into()))
 }
 
-fn tokens_from(v: &serde_json::Value) -> Result<Tokens> {
+fn tokens_from(v: &serde_json::Value, client_id: &str) -> Result<Tokens> {
     match v["refresh_token"].as_str() {
-        Some(refresh) => Ok(Tokens { refresh: refresh.into() }),
+        Some(refresh) => Ok(Tokens { refresh: refresh.into(), email: v["id_token"].as_str().and_then(|id| email_from(id, client_id)) }),
         None => Err(error_from(v)),
+    }
+}
+
+/// The verified address an id token names, if the token is Google's and for this client. Its
+/// signature is not checked: it came straight from Google's token endpoint over TLS, which
+/// OpenID Connect Core §3.1.3.7 accepts instead.
+fn email_from(id_token: &str, client_id: &str) -> Option<String> {
+    let claims: serde_json::Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(id_token.split('.').nth(1)?).ok()?).ok()?;
+    let google = matches!(claims["iss"].as_str(), Some("accounts.google.com" | "https://accounts.google.com"));
+    let ours = claims["aud"].as_str() == Some(client_id) && claims["email_verified"].as_bool() == Some(true);
+    claims["email"].as_str().filter(|_| google && ours).map(String::from)
+}
+
+/// Whether two addresses are one Google mailbox: case aside, and for gmail.com the dots and a
+/// `+tag` in the name, which Gmail ignores.
+pub(crate) fn same_google_address(a: &str, b: &str) -> bool {
+    fn canonical(address: &str) -> String {
+        let address = address.trim().to_lowercase();
+        match address.rsplit_once('@') {
+            Some((name, "gmail.com" | "googlemail.com")) => format!("{}@gmail.com", name.split('+').next().unwrap_or(name).replace('.', "")),
+            _ => address,
+        }
+    }
+    canonical(a) == canonical(b)
+}
+
+#[cfg(feature = "test-support")]
+impl Tokens {
+    pub fn fake(refresh: &str, email: &str) -> Tokens {
+        Tokens { refresh: refresh.into(), email: Some(email.into()) }
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl GoogleSignIn {
+    /// Its `finish` gives `tokens` at once.
+    pub fn fake(tokens: Tokens) -> GoogleSignIn {
+        let client = Client { id: "fake.apps.googleusercontent.com".into(), secret: String::new() };
+        GoogleSignIn { fake: Some(tokens), ..Self::start_with(Some(client), None).expect("a loopback port") }
     }
 }
 
@@ -270,12 +330,12 @@ mod tests {
 
     #[test]
     fn without_a_client_google_sign_in_says_it_is_not_set_up() {
-        assert_eq!(GoogleSignIn::start_with(None).err(), Some(Error::NotSetUp));
+        assert_eq!(GoogleSignIn::start_with(None, None).err(), Some(Error::NotSetUp));
     }
 
     #[test]
     fn the_consent_url_carries_pkce_state_and_a_loopback_redirect_but_not_the_verifier() {
-        let a = GoogleSignIn::start_with(Some(test_client())).ok().unwrap();
+        let a = GoogleSignIn::start_with(Some(test_client()), None).ok().unwrap();
         let q = query(a.url());
         assert_eq!(q["code_challenge_method"], "S256");
         assert_eq!(q["code_challenge"], pkce_challenge(&a.verifier));
@@ -289,22 +349,54 @@ mod tests {
         assert_eq!(q["client_id"], "id.apps.googleusercontent.com");
         assert!(!a.url().contains(&a.verifier));
         assert!(!a.url().contains("client_secret"));
-        let b = GoogleSignIn::start_with(Some(test_client())).ok().unwrap();
+        let b = GoogleSignIn::start_with(Some(test_client()), None).ok().unwrap();
         assert_ne!(a.state, b.state);
         assert_ne!(a.verifier, b.verifier);
+        assert!(!q.contains_key("login_hint"));
+        let hinted = GoogleSignIn::start_with(Some(test_client()), Some("dan@gmail.com")).ok().unwrap();
+        assert_eq!(query(hinted.url())["login_hint"], "dan@gmail.com");
     }
 
     #[test]
     fn token_answers_map_to_tokens_or_the_right_error() {
-        let both = tokens_from(&json!({"access_token": "a", "refresh_token": "r", "expires_in": 3599})).ok().unwrap();
-        assert_eq!(both.refresh, "r");
-        assert!(tokens_from(&json!({"access_token": "a"})).is_err());
+        let both = tokens_from(&json!({"access_token": "a", "refresh_token": "r", "expires_in": 3599}), "id").ok().unwrap();
+        assert_eq!((both.refresh.as_str(), both.email), ("r", None));
+        assert!(tokens_from(&json!({"access_token": "a"}), "id").is_err());
         let revoked = json!({"error": "invalid_grant", "error_description": "Token has been expired or revoked."});
         assert_eq!(access_from(&revoked), Err(Error::SignInAgain));
         match access_from(&json!({"error": "invalid_client"})) {
             Err(Error::Other(text)) => assert!(text.contains("invalid_client")),
             _ => panic!("expected Error::Other"),
         }
+    }
+
+    fn id_token(claims: serde_json::Value) -> String {
+        format!("e30.{}.c2ln", URL_SAFE_NO_PAD.encode(claims.to_string()))
+    }
+
+    #[test]
+    fn the_id_token_names_the_account_only_when_it_is_googles_verified_and_for_this_client() {
+        let good = json!({"iss": "https://accounts.google.com", "aud": "id", "email": "Dan@gmail.com", "email_verified": true});
+        let tokens = tokens_from(&json!({"refresh_token": "r", "id_token": id_token(good.clone())}), "id").ok().unwrap();
+        assert_eq!(tokens.email.as_deref(), Some("Dan@gmail.com"));
+        let with = |key: &str, value: serde_json::Value| {
+            let mut claims = good.clone();
+            claims[key] = value;
+            email_from(&id_token(claims), "id")
+        };
+        assert_eq!(with("iss", json!("accounts.google.com")).as_deref(), Some("Dan@gmail.com"));
+        assert_eq!(with("iss", json!("https://evil.example")), None);
+        assert_eq!(with("aud", json!("another-client")), None);
+        assert_eq!(with("email_verified", json!(false)), None);
+        assert_eq!(email_from("not a token", "id"), None);
+    }
+
+    #[test]
+    fn google_addresses_compare_as_gmail_reads_them() {
+        assert!(same_google_address("Dan.H+news@googlemail.com", "danh@gmail.com"));
+        assert!(same_google_address(" dan@Example.com", "dan@example.com"));
+        assert!(!same_google_address("dan.h@example.com", "danh@example.com"), "a Workspace domain keeps its dots");
+        assert!(!same_google_address("ola@gmail.com", "dan@gmail.com"));
     }
 
     fn listening(state: &str) -> (std::net::SocketAddr, std::thread::JoinHandle<Result<String>>) {
