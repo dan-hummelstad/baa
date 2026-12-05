@@ -117,6 +117,21 @@ pub(crate) struct Library {
     query: String,
 }
 
+impl Library {
+    fn reset_search(&mut self) {
+        self.search = TextField::default();
+        self.query.clear();
+        self.highlight = None;
+    }
+
+    /// After the search's text changed: a new query starts on its first match, so ↩ opens it.
+    fn set_query(&mut self) {
+        self.query = self.search.text.clone();
+        self.highlight = (!self.query.trim().is_empty()).then_some(0);
+        self.scroll.scroll_to_item(0);
+    }
+}
+
 /// A row on its way out of the list.
 struct Leaving {
     n: u64,
@@ -266,9 +281,7 @@ impl<H: WebHost> Browser<H> {
                 // A query typed for one list means nothing in the next.
                 if library.section != section {
                     library.from = library.section;
-                    library.highlight = None;
-                    library.search = TextField::default();
-                    library.query.clear();
+                    library.reset_search();
                     library.leaving.clear();
                 }
                 library.section = section;
@@ -591,22 +604,13 @@ impl<H: WebHost> Browser<H> {
         }
         let key = library.search.handle(ks, cx);
         match key {
-            Key::Cancel if !library.search.text.is_empty() => {
-                library.search = TextField::default();
-                library.query.clear();
-                library.highlight = None;
-            }
+            Key::Cancel if !library.search.text.is_empty() => library.reset_search(),
             Key::Cancel => self.focus_fold_list(window, cx),
             Key::Up | Key::Down => self.move_highlight(key == Key::Down, cx),
             Key::Submit => self.open_highlighted(ks.modifiers.platform, window, cx),
-            // A new query starts on its first match, so ↩ opens it.
             // The input method's typing arrives here after the text has changed: the query
             // last seen tells a new query from a caret move.
-            Key::Edited if library.search.text != library.query => {
-                library.query = library.search.text.clone();
-                library.highlight = (!library.search.text.trim().is_empty()).then_some(0);
-                library.scroll.scroll_to_item(0);
-            }
+            Key::Edited if library.search.text != library.query => library.set_query(),
             _ => {}
         }
         key.stop_unless_typed(cx);
@@ -627,8 +631,7 @@ impl<H: WebHost> Browser<H> {
                 let typed = ks.key_char.as_deref().filter(|c| !m.platform && !m.control && !c.trim().is_empty());
                 let (Some(text), Some(library)) = (typed, self.library.as_mut()) else { return };
                 library.search.replace_text_in_range(None, text);
-                library.query = library.search.text.clone();
-                library.highlight = Some(0);
+                library.set_query();
                 window.focus(&self.library_focus, cx);
             }
         }
@@ -911,10 +914,8 @@ impl<H: WebHost> Browser<H> {
                 .child(if downloads && library.filter != Kind::All { "Show All Downloads" } else { "Clear Search" })
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(library) = &mut this.library {
-                        library.search = TextField::default();
-                    library.query.clear();
+                        library.reset_search();
                         library.filter = Kind::All;
-                        library.highlight = None;
                     }
                     window.focus(&this.library_focus, cx);
                     cx.notify();

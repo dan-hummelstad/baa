@@ -202,6 +202,22 @@ fn opening_the_fold_gives_the_list_the_keyboard_and_typing_there_searches(cx: &m
 }
 
 #[gpui::test]
+fn typing_on_the_list_starts_the_search_at_the_top(cx: &mut TestAppContext) {
+    let paths: Vec<String> = (0..30).map(|i| format!("/tmp/f{i}.zip")).collect();
+    let (b, cx) = downloads(cx, &paths.iter().map(String::as_str).collect::<Vec<_>>());
+    let top = cx.debug_bounds("library-download-0").expect("the first row is drawn").top();
+    cx.simulate_keystrokes("up");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("library-download-0").is_none_or(|r| r.top() < top), "the last row scrolled into sight");
+    cx.simulate_keystrokes("t");
+    cx.run_until_parked();
+    // scroll_to_item(0) lines up the group header, not its margin.
+    let back = cx.debug_bounds("library-download-0").expect("the first row is back in sight").top();
+    assert!(top - back <= gpui::px(8.), "{back:?} {top:?}");
+    b.read_with(cx, |b, _| assert_eq!(b.library.as_ref().unwrap().highlight, Some(0)));
+}
+
+#[gpui::test]
 fn backspace_on_the_list_removes_the_highlighted_download(cx: &mut TestAppContext) {
     let (b, cx) = downloads(cx, &["/tmp/a.zip", "/tmp/b.zip"]);
     cx.simulate_keystrokes("down down backspace");
