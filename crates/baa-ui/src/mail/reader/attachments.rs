@@ -1,5 +1,3 @@
-//! Saving a message's attachments, and drawing them: a dangerous one saves only on a second press.
-
 use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -19,7 +17,6 @@ use crate::{
     theme::{ascii, fade, r, surface, Theme},
 };
 
-/// How long a dangerous attachment's "Save anyway" waits for its second press.
 pub(crate) const ARMED_FOR: Duration = Duration::from_secs(6);
 
 /// A file name made safe to show, split so the extension is never what gets cut:
@@ -57,8 +54,6 @@ impl<H: WebHost> Browser<H> {
         self.settings.web.download_dir.clone().or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
     }
 
-    /// The attachment goes to the download folder and into the Library as a download does. A
-    /// dangerous one takes a second press, as the download tray asks.
     pub(crate) fn save_attachment(&mut self, part: usize, window: &mut Window, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let Some(reader) = self.reader_mut() else { return };
@@ -96,8 +91,6 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
-    /// Every attachment of the message not saved yet, except the dangerous ones: each of
-    /// those takes its own two presses.
     pub(crate) fn save_all_attachments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(reader) = self.mail.as_ref().and_then(|m| m.reader.as_ref()) else { return };
         let BodyState::Here(body) = &reader.body else { return };
@@ -143,8 +136,6 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
-    /// Records a save as a download (the Library lists it) and on the attachment's card;
-    /// `window` throws it to the Library as a download is.
     pub(super) fn saved_attachment(&mut self, of: MessageId, part: usize, size: u64, saved: baa_mail::Result<PathBuf>, window: Option<&mut Window>, cx: &mut Context<Self>) -> Option<PathBuf> {
         let path = match saved {
             Ok(path) => path,

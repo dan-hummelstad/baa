@@ -288,8 +288,6 @@ fn an_empty_list_on_a_first_sync_is_loading_and_after_it_is_empty(cx: &mut TestA
     assert!(drawn(cx, "view-empty") && !drawn(cx, "view-loading"));
 }
 
-// nav
-
 fn right_click(cx: &mut gpui::VisualTestContext, at: &'static str) {
     let p = cx.debug_bounds(at).unwrap().center();
     cx.simulate_mouse_down(p, gpui::MouseButton::Right, gpui::Modifiers::none());
@@ -349,9 +347,6 @@ fn an_account_that_needs_signing_in_again_shows_sign_in_on_its_header(cx: &mut T
     assert!(drawn(cx, "nav-sign-in-1"));
 }
 
-// list
-
-/// Three conversations in the inbox, newest first: "Three", "Two", "One".
 fn three(cx: &mut TestAppContext) -> (B, &mut gpui::VisualTestContext, std::sync::Arc<baa_mail::Mail>, Vec<baa_mail::FolderId>, Vec<baa_mail::ThreadId>) {
     let (b, cx, mail, folders) = with_account(cx);
     for (uid, subject) in ["One", "Two", "Three"].iter().enumerate() {
@@ -419,7 +414,6 @@ fn a_conversation_deleted_again_after_undo_waits_for_its_own_undo(cx: &mut TestA
     assert!(!mail.conversation(t[0]).is_empty());
 }
 
-/// Makes an incognito Space (`incognito`) or a new normal one the active Space.
 pub(super) fn leave_for(b: &B, cx: &mut gpui::VisualTestContext, incognito: bool) {
     if incognito {
         b.update_in(cx, |b, w, cx| {
@@ -502,7 +496,6 @@ fn a_row_s_menu_acts_on_its_own_conversation_and_copies_the_sender(cx: &mut Test
     let menu = last_menu(&b, cx);
     let labels: Vec<&str> = menu.iter().map(|(l, _)| l.as_str()).collect();
     assert_eq!(labels[..6], ["Reply", "Reply All", "Forward", "---", "Mark as Read", "Flag"]);
-    // Reply, Reply All, Forward, Mark as Read, then Flag.
     b.read_with(cx, |b, _| b.host.menu_pick.set(Some(4)));
     right_click(cx, "mail-row-1");
     assert!(mail.conversation(t[1])[0].flagged && !mail.conversation(t[0])[0].flagged);

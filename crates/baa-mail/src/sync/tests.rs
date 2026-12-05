@@ -29,7 +29,6 @@ struct Net {
     send_error: Mutex<Option<Error>>,
     inbox_asked: AtomicUsize,
     archive_asked: AtomicUsize,
-    /// The next body fetches fail with these.
     body_errors: Mutex<VecDeque<Error>>,
     bodies_asked: AtomicUsize,
 }

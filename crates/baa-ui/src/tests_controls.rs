@@ -1,6 +1,3 @@
-//! The shared controls (controls.rs) where the Fold uses them: press and hover, right-click
-//! menus, tooltips, view states, the toast's button and selection that follows.
-
 use baa_model::{DownloadRecord, Store};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 
@@ -11,7 +8,6 @@ fn browser(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTe
     cx.add_window_view(|window, cx| Browser::new(MockHost::new(cx), Store::open(":memory:").unwrap(), window, cx))
 }
 
-/// The Fold open on Downloads with one finished download in its list.
 fn downloads(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTestContext) {
     let (b, cx) = browser(cx);
     b.update(cx, |b, _| b.saved_downloads.push(DownloadRecord { path: "/tmp/f.zip".into(), url: "https://a.example/f.zip".into(), bytes: 10, finished_at: 0 }));
@@ -93,7 +89,6 @@ fn an_icon_buttons_tooltip_names_its_keys(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_disabled_button_takes_no_hover_and_no_click(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    // No page yet: back has nowhere to go.
     hover(cx, "back");
     let at = centre(cx, "back");
     cx.simulate_click(at, Modifiers::none());

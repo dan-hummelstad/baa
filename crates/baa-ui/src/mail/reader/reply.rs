@@ -1,5 +1,3 @@
-//! The quick reply under a message, and replying, forwarding or writing to an address in a new draft.
-
 use baa_mail::{AccountId, Address, Draft};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, Context, Hsla, Window};

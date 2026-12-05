@@ -14,7 +14,6 @@ pub(crate) fn window(cx: &mut TestAppContext, store: Store) -> (B, &mut VisualTe
     window_on(cx, store, Box::new(|_, _| Err(baa_mail::Error::Other("no server in these tests".into()))))
 }
 
-/// `window` whose accounts connect with `connect`.
 pub(crate) fn window_on(cx: &mut TestAppContext, store: Store, connect: baa_mail::Connect) -> (B, &mut VisualTestContext) {
     // An account's thread reports its sync state from its own thread, which gpui's test
     // scheduler sees as an outside wakeup.
@@ -41,7 +40,6 @@ pub(crate) fn with_account(cx: &mut TestAppContext) -> (B, &mut VisualTestContex
     account_in(with_mail(cx))
 }
 
-/// The account of `with_account` in a window made already.
 pub(crate) fn account_in((b, cx): (B, &mut VisualTestContext)) -> (B, &mut VisualTestContext, std::sync::Arc<Mail>, Vec<baa_mail::FolderId>) {
     let mail = mail(&b, cx);
     let space = mail_space(&b, cx);

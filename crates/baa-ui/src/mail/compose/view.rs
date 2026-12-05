@@ -1,5 +1,3 @@
-//! The composer drawn: its toolbar, fields, attachments, body and footer, and the From menu.
-
 use baa_mail::{Account, Address, DraftId};
 use baa_web::{PageHandle, WebHost, EDITOR_DOCUMENT};
 use gpui::{div, prelude::*, px, AnyElement, ClickEvent, Context, Div, DragMoveEvent, ExternalPaths, Hsla, KeyDownEvent, MouseButton, Stateful, Window};

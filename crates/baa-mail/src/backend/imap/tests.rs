@@ -491,7 +491,6 @@ fn a_gmail_thread_line_is_read_strictly() {
     }
 }
 
-/// Fetches the body of uid 7, which the server answers with `response` as bytes.
 fn body_served_as(response: Vec<u8>) -> Result<Vec<u8>> {
     let (mut session, done) = signed_in(CAPS, move |s| {
         select(s, 3, 9, 90);

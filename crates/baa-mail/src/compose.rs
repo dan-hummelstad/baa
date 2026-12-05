@@ -208,7 +208,6 @@ fn with_prefix(subject: &str, own: &str, known: &[&str]) -> String {
 }
 
 impl Draft {
-    /// An empty draft from `from`, not saved yet.
     pub fn new(from: AccountId) -> Draft {
         Draft {
             id: None,

@@ -134,7 +134,6 @@ fn a_link_in_a_message_is_adopted_and_never_loaded(cx: &mut gpui::TestAppContext
     });
 }
 
-/// An account whose server is always on its way: its sync state is only what a test seeds.
 fn with_slow_server(cx: &mut gpui::TestAppContext) -> (B, &mut VisualTestContext, std::sync::Arc<Mail>, Vec<FolderId>) {
     let never: baa_mail::Connect = Box::new(|_, _| loop {
         std::thread::park();
@@ -149,7 +148,6 @@ fn without_body(mail: &Mail, inbox: FolderId) -> (MessageId, Vec<u8>) {
 
 const STATES: [&str; 5] = ["mail-loading", "mail-offline", "mail-load-failed", "mail-no-text", "mail-retry"];
 
-/// Which of the reader's states are on screen.
 fn states(cx: &mut VisualTestContext) -> Vec<&'static str> {
     STATES.into_iter().filter(|s| drawn(cx, s)).collect()
 }
@@ -435,8 +433,6 @@ const PARTS: &str = "--m\r\nContent-Type: text/plain\r\n\r\nSee attached\r\n\
     --m\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"map.png\"\r\n\r\nPNG\r\n\
     --m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"setup.exe\"\r\n\r\nMZ\r\n--m--\r\n";
 
-/// A message with plan.pdf (part 0), map.png (1) and setup.exe (2), selected, with downloads
-/// going to a folder of the test's own.
 fn with_files<'a>(cx: &'a mut gpui::TestAppContext, name: &str) -> (B, &'a mut VisualTestContext, std::path::PathBuf) {
     let (b, cx, mail, folders) = with_account(cx);
     let raw = message("ola@example.com", "dan@example.com", "Files", crate::mail::now_secs(), FILES, PARTS);

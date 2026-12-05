@@ -690,8 +690,6 @@ fn body_literal(response: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// The size of the literal `{n}\r\n` (or `~{n}\r\n`, `{n+}\r\n`) that `bytes` starts with,
-/// and the length of that announcement.
 fn literal_at(bytes: &[u8]) -> Option<(usize, usize)> {
     let tilde = usize::from(bytes.first() == Some(&b'~'));
     let inner = bytes[tilde..].strip_prefix(b"{")?;

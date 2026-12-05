@@ -1,5 +1,3 @@
-//! The panel's drawing.
-
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, ScrollHandle, SharedString, Window};
 
@@ -76,15 +74,12 @@ fn thinking(quip: &'static str, reduce: bool, theme: &Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// First prompts for an empty chat; `true` for those about the page, offered only with one.
 const SUGGESTIONS: &[(&str, bool)] = &[("Summarize this page", true), ("What tabs do I have open?", false)];
 
-/// The transcript is scrolled to (near) its end, so new entries should keep it there.
 pub(super) fn at_bottom(s: &ScrollHandle) -> bool {
     -s.offset().y >= s.max_offset().y - px(24.)
 }
 
-/// The motion key of code block `n` of entry `i`.
 pub(super) fn code_key(i: usize, n: usize) -> u64 {
     ((i as u64) << 16) | n as u64
 }
@@ -96,7 +91,6 @@ pub(super) fn tool_label(name: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
-/// The mock's milky whites on the gradient; ASCII Chrome's navy boxes.
 fn milk(theme: &Theme, a: f32) -> Hsla {
     if ascii() { theme.glass_strong } else { Hsla { a, ..gpui::white() } }
 }
@@ -132,7 +126,6 @@ impl<H: WebHost> Browser<H> {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&p.scroll)
-            // The jump to latest comes and goes with the scroll position.
             .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
             .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::close_switcher))
             .pt(px(16.))
@@ -156,7 +149,6 @@ impl<H: WebHost> Browser<H> {
             .flex_col()
             .track_focus(&view)
             .on_key_down(cx.listener(Self::on_view_key))
-            // A press anywhere in the panel leaves the keyboard with the field, as in a chat app.
             .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
                 if let Some(f) = this.agent.panel.focus.clone().filter(|_| this.chat_field_shown()) {
                     window.focus(&f, cx);
@@ -190,7 +182,6 @@ impl<H: WebHost> Browser<H> {
                     .px(px(11.))
                     .gap(px(6.))
                     .rounded(r(9.))
-                    // Lit while the switcher it opens shows.
                     .bg(lean(theme.glass_strong, theme.ink_muted, h.max(shown), pr))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_switcher(cx)))
                     .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).child(title_of(&p.chat.transcript)))
@@ -557,7 +548,6 @@ impl<H: WebHost> Browser<H> {
                 .py(px(7.))
                 .px(px(11.))
                 .flex()
-                // A grown field keeps send at its last line.
                 .items_end()
                 .gap(px(8.))
                 .rounded(r(11.))

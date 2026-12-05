@@ -13,7 +13,6 @@ use crate::{
     theme::{ascii, fade, mix, r, surface, Theme},
 };
 
-/// A title longer than this is cut, so its tab gets the whole title as a tooltip.
 const LONG_TITLE: usize = 28;
 
 impl<H: WebHost> Browser<H> {
@@ -35,7 +34,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Every tab but `keep` and the list's; a draft with changes still asks.
     fn close_other_mail_tabs(&mut self, keep: Tab, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
         let drafts: Vec<DraftId> = ui.drafts.iter().map(|d| d.id).filter(|id| keep != Tab::Draft(*id)).collect();
@@ -138,7 +136,6 @@ impl<H: WebHost> Browser<H> {
             let key = ("mail-draft-tab", id.0);
             let hovered = self.lit(key) > 0.01;
             let close = self.close_button(("mail-draft-tab-x", id.0), hovered || front == Tab::Draft(id), paper, cx, move |this, cx| this.request_close_draft(id, cx));
-            // A draft with changes shows its dot where the × is until the pointer is on the tab.
             let dot = draft.dirty && !hovered;
             let el = tab(key, Tab::Draft(id), cx)
                 .debug_selector(move || format!("mail-draft-tab-{}", id.0))
@@ -174,8 +171,6 @@ impl<H: WebHost> Browser<H> {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// A tab's ×: a click closes it without also choosing it. Faint unless its tab is in front
-    /// or under the pointer, as a browser tab's.
     fn close_button(&self, key: Key, shown: bool, paper: &Theme, cx: &mut Context<Self>, run: impl Fn(&mut Self, &mut Context<Self>) + 'static) -> gpui::Stateful<gpui::Div> {
         let el = self.pressable(key, Look::Close(shown), true, paper, cx).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();

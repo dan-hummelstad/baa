@@ -236,7 +236,6 @@ fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
-/// A file of `bytes` in a fresh folder, as a user would pick or drop.
 fn file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("baa-compose-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));

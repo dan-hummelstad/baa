@@ -1,7 +1,3 @@
-//! Acting on conversations from the list: read, flag, archive, move, delete, from a row's
-//! buttons, its menu, a swipe, the command row or the keys. Archive, Move and Delete wait out
-//! their toast's Undo, with the conversation held out of every list meanwhile.
-
 use baa_mail::{AccountId, Action, FolderId, Hold, MailSpace, MessageId, Role, Tab, ThreadId};
 use baa_web::WebHost;
 use gpui::{Context, ScrollWheelEvent, TouchPhase, Window};
@@ -13,12 +9,9 @@ use crate::{
     tools::UNDO_FOR,
 };
 
-/// How far a row follows the fingers before letting go acts on it.
 pub(crate) const SWIPE_COMMIT: f32 = 80.;
 const SWIPE_MAX: f32 = 140.;
 
-/// A two-finger swipe on a row: `horizontal` is decided by its first movement, and a vertical
-/// one is left to the list's scroll.
 pub(crate) struct Swipe {
     pub(crate) thread: ThreadId,
     pub(crate) dx: f32,
@@ -30,7 +23,6 @@ pub(crate) fn swipe_key(thread: ThreadId) -> crate::motion::Key {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// The conversation the keys and the command row act on: none with a draft in front.
     pub(crate) fn selected_thread(&self) -> Option<ThreadId> {
         let ui = self.mail.as_ref()?;
         if matches!(ui.state.tab(), Tab::Draft(_)) {
@@ -58,8 +50,6 @@ impl<H: WebHost> Browser<H> {
         self.act_on_thread(thread, Action::Flag(!flagged), window, cx);
     }
 
-    /// `action` on every message of the conversation. Read and Flag happen at once; the others
-    /// take it out of the list and wait for the toast's Undo.
     pub(crate) fn act_on_thread(&mut self, thread: ThreadId, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         let messages = ui.mail.conversation(thread);
@@ -103,8 +93,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Holds the conversation out of the list, which closes up over its row; if it was the
-    /// selected one, the next takes its place.
     fn remove_thread(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) -> Option<Hold> {
         let ui = self.mail.as_mut()?;
         let view = ui.view();
@@ -132,8 +120,6 @@ impl<H: WebHost> Browser<H> {
         Some(hold)
     }
 
-    /// Selects `thread` the way the list is showing: in the reading pane or the open preview,
-    /// else only as the list's highlight (a narrow list, where opening it is ↩ or a click).
     fn select_quietly(&mut self, thread: Option<ThreadId>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         match thread {
@@ -174,8 +160,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// ↓ and j (`by` 1), ↑ and k (-1): the next conversation, scrolled into view. With none
-    /// selected, the first.
     pub(crate) fn step_selection(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.mail.as_ref().is_some_and(|m| matches!(m.state.tab(), Tab::Draft(_))) {
             return;
@@ -201,7 +185,6 @@ impl<H: WebHost> Browser<H> {
         self.scroll_to_selected(cx);
     }
 
-    /// ↩ in a narrow list: the highlighted conversation opens in the preview tab.
     pub(crate) fn open_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
         if let (Tab::List, false, Some(thread)) = (ui.state.tab(), ui.wide(), ui.state.selected) {
@@ -209,8 +192,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// A two-finger swipe over a row: fingers left archive it (or delete it where there is no
-    /// Archive), fingers right mark it read or unread. A mostly vertical swipe is the list's.
     pub(crate) fn on_row_scroll(&mut self, thread: ThreadId, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
         let gpui::ScrollDelta::Pixels(delta) = event.delta else { return };
         let Some(ui) = &mut self.mail else { return };

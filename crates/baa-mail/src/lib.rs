@@ -58,7 +58,6 @@ pub struct ThreadId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DraftId(pub u64);
 
-/// One [`Mail::hold`], for its [`Mail::release`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Hold(u64);
 
@@ -81,7 +80,6 @@ pub enum Error {
     Offline,
     /// This build has no OAuth client for the provider.
     NotSetUp,
-    /// The outgoing (SMTP) server failed while the incoming one worked.
     Smtp(Box<Error>),
     Other(String),
 }
@@ -221,7 +219,6 @@ pub struct Body {
     pub has_remote_images: bool,
 }
 
-/// Where a message's content is, from [`Mail::body`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BodyState {
     Here(Body),
@@ -408,10 +405,8 @@ pub struct Mail {
     held: Mutex<Held>,
 }
 
-/// Conversations taken out of every list while an action on them can still be undone.
 #[derive(Default)]
 struct Held {
-    /// Each with the hold that took it.
     threads: HashMap<ThreadId, Hold>,
     last: u64,
     /// Lists as the store gave them, each without the held conversations: the views read a
@@ -580,7 +575,6 @@ impl Mail {
         self.read(|s| s.folders(space))
     }
 
-    /// One row a conversation, newest first, without the held ones.
     pub fn rows(&self, view: &View, range: Range<usize>) -> Vec<Row> {
         self.listed(view).iter().skip(range.start).take(range.len()).cloned().collect()
     }
@@ -593,7 +587,6 @@ impl Mail {
         self.listed(view).iter().filter(|r| r.unread).count()
     }
 
-    /// Where the conversation is in the view's list.
     pub fn position(&self, view: &View, thread: ThreadId) -> Option<usize> {
         self.listed(view).iter().position(|r| r.thread == thread)
     }
@@ -637,7 +630,6 @@ impl Mail {
         held.threads.len() < before
     }
 
-    /// Every unread message of the view's conversations is read.
     pub fn read_all(&self, view: &View) {
         let threads: Vec<ThreadId> = self.listed(view).iter().filter(|r| r.unread).map(|r| r.thread).collect();
         let unread = self.read(|s| s.unread_of(&threads));
@@ -667,7 +659,6 @@ impl Mail {
         }
     }
 
-    /// Asks the server again for a body that failed.
     pub fn retry_body(&self, id: MessageId) {
         self.shared.bodies.retry(id);
         self.body(id);
@@ -809,7 +800,6 @@ impl Mail {
         self.save_part(of, part, path.parent().unwrap_or(Path::new("/")), Some(&name))
     }
 
-    /// `name`: `None` takes the sender's.
     fn save_part(&self, of: MessageId, part: usize, dir: &Path, name: Option<&str>) -> Result<PathBuf> {
         let raw = self.read(|s| s.raw(of)).ok_or_else(|| Error::Other("The message is not downloaded yet".into()))?;
         let (sender, bytes) = mime::attachment(&raw, part).ok_or_else(|| Error::Other("The message has no such attachment".into()))?;

@@ -1,5 +1,3 @@
-//! The chats: their model, storage, switcher and menu.
-
 use baa_model::{ChatRecord, Store, TabId};
 use baa_web::WebHost;
 use gpui::{Context, Window};
@@ -31,7 +29,6 @@ pub(crate) struct Chat {
 }
 
 impl Chat {
-    /// It has a message of the user's.
     fn started(&self) -> bool {
         self.transcript.iter().any(|e| matches!(e, Entry::User(_)))
     }
@@ -80,21 +77,15 @@ pub(super) enum Pick {
     New,
 }
 
-/// What a right-click in the chat is on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ChatMenu {
-    /// A transcript entry, by index.
     Entry(usize),
-    /// Code block `n` of answer `entry`.
     Code(usize, usize),
-    /// A chat in the switcher: the open one, or `chats[i]`.
     Chat(Option<usize>),
     Chip(TabId),
-    /// The transcript around its entries.
     Transcript,
 }
 
-/// The chat as Markdown, for Copy Chat: the user's and Claude's words and the tools it used.
 fn transcript_markdown(t: &[Entry]) -> String {
     let parts: Vec<String> = t
         .iter()
@@ -169,7 +160,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// Deletes the open chat (`None`) or `chats[i]`, from the switcher and `baa.db`, with Undo.
     pub(crate) fn delete_chat(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
         let chat = match i {
             // switch_chat shelves the open chat first in the switcher, if it has a message.
@@ -204,7 +194,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// The entries of a right-click in the chat ([`ChatMenu`]).
     pub(crate) fn chat_menu(&self, m: ChatMenu) -> Vec<MenuEntry<H>> {
         let p = &self.agent.panel;
         let has_chat = p.chat.started();

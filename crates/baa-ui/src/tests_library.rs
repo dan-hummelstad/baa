@@ -1,5 +1,3 @@
-//! The Fold's Downloads and Archived Tabs: keys, menus, Undo and restoring.
-
 use baa_model::{DownloadRecord, Store, TabId};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 
@@ -22,7 +20,6 @@ fn record(path: &str, finished_at: i64) -> DownloadRecord {
     DownloadRecord { path: path.into(), url: format!("https://a.example{path}"), bytes: 1, finished_at }
 }
 
-/// The Fold on Downloads with these finished downloads, newest first.
 fn downloads<'a>(cx: &'a mut TestAppContext, paths: &[&str]) -> (B, &'a mut VisualTestContext) {
     let (b, cx) = browser(cx);
     b.update(cx, |b, _| {
@@ -37,7 +34,6 @@ fn downloads<'a>(cx: &'a mut TestAppContext, paths: &[&str]) -> (B, &'a mut Visu
     (b, cx)
 }
 
-/// Tabs closed into the archive, the last closed first; the Fold open on Archived Tabs.
 fn archived<'a>(cx: &'a mut TestAppContext, urls: &[&str]) -> (B, &'a mut VisualTestContext, Vec<TabId>) {
     let (b, cx) = browser(cx);
     let ids = b.update_in(cx, |b, window, cx| {
@@ -54,7 +50,6 @@ fn archived<'a>(cx: &'a mut TestAppContext, urls: &[&str]) -> (B, &'a mut Visual
     (b, cx, ids)
 }
 
-/// A finished download's row, by its path.
 fn row(path: &str) -> &'static str {
     Box::leak(format!("library-download-{}", crate::library::saved_key(path)).into_boxed_str())
 }
@@ -165,7 +160,6 @@ fn arrows_in_the_search_move_through_the_rows_and_return_restores_one(cx: &mut T
     cx.simulate_keystrokes("down enter");
     b.read_with(cx, |b, _| {
         assert!(b.library.is_none(), "restoring in front closes the Fold");
-        // Newest first: the second row is the first tab closed.
         assert_eq!(b.active_tab(), Some(ids[0]));
     });
 }

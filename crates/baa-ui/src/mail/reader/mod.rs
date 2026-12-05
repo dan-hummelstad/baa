@@ -46,7 +46,6 @@ pub(crate) struct Reader<H: WebHost> {
     /// [`ACTIVATION_DELAY`] has passed (a double-click is not two decisions) and before
     /// [`ARMED_FOR`] has.
     pub(crate) save_anyway: Option<(usize, Instant)>,
-    /// Attachments saved while this conversation showed, and where.
     pub(crate) saved: Vec<(MessageId, usize, PathBuf)>,
     pub(crate) reply: TextField,
     _page: Option<Subscription>,
@@ -69,7 +68,6 @@ impl<H: WebHost> Reader<H> {
     }
 }
 
-/// What a right-click in the reading pane is on.
 #[derive(Clone)]
 pub(crate) enum ReaderMenu {
     Person(Address),
@@ -154,7 +152,6 @@ impl<H: WebHost> Browser<H> {
         reader.remote_images = remote_images;
         reader.page = None;
         reader._page = None;
-        // A message with no text gets no page: the pane says so, and its attachments stay.
         let html = match &reader.body {
             BodyState::Here(body) if !body.html.is_empty() => Some(&body.html),
             _ => None,
@@ -172,8 +169,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// Mail changed, or an account went on- or offline: the conversation may have grown, and
-    /// a body asked for may be here, have failed, or wait for the connection.
     pub(crate) fn refresh_reader(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mail) = &mut self.mail else { return };
         let Some(reader) = &mut mail.reader else { return };
@@ -368,7 +363,6 @@ impl<H: WebHost> Browser<H> {
             .children(self.render_recipients(reader, message, cx))
     }
 
-    /// "to a, b · cc c" on one line; a click shows every address, each with its own menu.
     fn render_recipients(&self, reader: &Reader<H>, message: &Message, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
         let all: Vec<(&str, &Address)> = message.to.iter().map(|a| ("to", a)).chain(message.cc.iter().map(|a| ("cc", a))).collect();
         let line = div().id("mail-recipients").debug_selector(|| "mail-recipients".into()).text_size(px(11.5)).text_color(surface::muted());

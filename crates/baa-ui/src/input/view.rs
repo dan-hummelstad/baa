@@ -1,5 +1,3 @@
-//! The drawn field: its text, caret and selection, and what the mouse does on it.
-
 use super::*;
 
 impl TextField {
@@ -15,8 +13,6 @@ impl TextField {
         self.render_with(false, focused, placeholder, text, dim, selection)
     }
 
-    /// Long text flows onto more lines instead of being cut at the edge, and the field
-    /// takes line breaks (pasted, or ⇧↩ / ⌥↩).
     pub fn render_wrapped(
         &self,
         focused: bool,
@@ -28,8 +24,6 @@ impl TextField {
         self.render_with(true, focused, placeholder, text, dim, selection)
     }
 
-    /// An × that empties the field, shown while it has text: for search fields, beside `render`.
-    /// The click goes on to the owner, which gives the field the keyboard as for any click on it.
     pub fn clear_button(&self, color: Hsla) -> Option<impl IntoElement> {
         if self.text.is_empty() {
             return None;
@@ -141,7 +135,6 @@ struct Hit {
     masked: bool,
 }
 
-/// The byte index of `src` nearest a window position on its drawn `layout`.
 pub(super) fn index_at(layout: &TextLayout, src: &str, masked: bool, pos: Point<Pixels>) -> usize {
     let lh = layout.line_height();
     let mut p = pos - layout.bounds().origin;
@@ -251,7 +244,6 @@ impl Hit {
                     hit.state.set(Sel { scroll, ..s });
                     window.refresh();
                 }
-                // A drag held past an end goes on selecting, a character a frame, as the text scrolls by.
                 let (c, a) = ends(&hit.src, s);
                 let to = match s.pointer.x {
                     _ if !s.dragging => c,
@@ -298,8 +290,6 @@ impl Hit {
     }
 }
 
-/// A slow breath, so a focused field reads as focused; it starts at full strength, and
-/// under reduce motion it holds steady.
 fn pulse() -> Animation {
     let breathe = pulsating_between(0.15, 1.0);
     Animation::new(Duration::from_millis(1000)).repeat().with_easing(move |t| breathe(t + 0.25))

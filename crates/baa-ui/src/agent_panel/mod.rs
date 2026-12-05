@@ -54,18 +54,15 @@ pub(crate) struct Panel {
     /// The other chats, newest first: saved ones from earlier launches and this run's.
     pub(crate) chats: Vec<Chat>,
     pub(crate) switcher: bool,
-    /// The switcher row ↑↓ and ↩ act on.
     pub(crate) pick: usize,
     field_scroll: ScrollHandle,
     /// Tabs added with "Add context"; the active tab counts unless `hide_active`.
     context: Vec<TabId>,
     hide_active: bool,
-    /// Thinking entries drawn whole rather than clamped.
     pub(crate) open_thoughts: std::collections::HashSet<usize>,
 }
 
 impl Panel {
-    /// The panel or its field has the keyboard.
     pub(crate) fn focused(&self, window: &Window, cx: &App) -> bool {
         self.view.as_ref().is_some_and(|f| f.contains_focused(window, cx))
     }
@@ -93,7 +90,6 @@ impl<H: WebHost> Browser<H> {
         window.focus(if ready { &field } else { &view }, cx);
     }
 
-    /// Claude is on and found, so the panel has its field.
     fn chat_field_shown(&self) -> bool {
         self.settings.claude.enabled && !self.agent.panel.not_found
     }
@@ -127,7 +123,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// Keys while the panel has the keyboard but its field does not (after Esc).
     fn on_view_key(&mut self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let p = &self.agent.panel;
         if p.field_focused(window) || event.is_held || event.keystroke.modifiers.modified() {

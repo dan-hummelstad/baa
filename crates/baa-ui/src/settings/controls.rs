@@ -124,7 +124,6 @@ impl<H: WebHost> SettingsView<H> {
         self.button_with(id, label, strong, true, cx)
     }
 
-    /// Disabled, a button is faint and swallows its clicks.
     pub(crate) fn button_with(&self, id: &'static str, label: impl Into<SharedString>, strong: bool, enabled: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let key = (id, 0);
         let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));

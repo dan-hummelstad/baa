@@ -88,24 +88,17 @@ pub(crate) struct Library {
     pub section: Section,
     pub search: TextField,
     pub filter: Kind,
-    /// The row the keyboard is on, an index into [`Browser::fold_items`].
     pub highlight: Option<usize>,
-    /// The list's own keys (↑/↓, ↩, ⌫, Esc), once the search gives the keyboard back.
     pub list_focus: FocusHandle,
     scroll: ScrollHandle,
-    /// A keyboard move: the next frame scrolls the highlighted row into sight.
     reveal: Cell<bool>,
-    /// The section before the last switch: the new one comes in from that side.
     from: Section,
-    /// Rows that arrive after this (unix seconds) drop in.
     opened: i64,
-    /// Rows just removed or restored, drawn closing up until their spring is spent.
     leaving: Vec<Leaving>,
     left: u64,
     query: String,
 }
 
-/// Fades in from `dx` to the side, once per `id`: a label or a section that has just appeared.
 fn slide_in<E: IntoElement + Styled + 'static>(el: E, id: impl Into<ElementId>, dx: f32) -> impl IntoElement {
     el.with_animation(id, Animation::new(Duration::from_millis(180)).with_easing(gpui::ease_out_quint()), move |el, t| {
         el.relative().opacity(t).left(px(dx * (1. - t)))
@@ -235,7 +228,6 @@ impl<H: WebHost> Browser<H> {
                 .into_any_element(),
             Section::Downloads | Section::Archive => self.render_fold_list(library, theme, window, cx),
         };
-        // From the side of the segment it came from, as the segments lie.
         let (from, to) = (library.from as u64, library.section as u64);
         let dx = 18. * (to as f32 - from as f32).signum();
         let body_el = slide_in(div().size_full().flex().flex_col().child(body), ("library-body", from * 4 + to), dx);
@@ -351,7 +343,6 @@ impl<H: WebHost> Browser<H> {
                         -6.,
                     ))
                     .when(n > 0, |d| {
-                        // A new count replays its entrance, so a change is seen.
                         d.child(slide_in(
                             div()
                                 .px(px(5.))
@@ -366,7 +357,6 @@ impl<H: WebHost> Browser<H> {
                         ))
                     })
                 });
-            // The open one names itself; the others are icons only.
             segs.push(if on { el } else { self.tip(el, label, Some(action)) }.into_any_element());
         }
         let section = library.section;

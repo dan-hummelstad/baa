@@ -1,5 +1,3 @@
-//! Archived Tabs: the tabs that folded away, and restoring them.
-
 use super::*;
 
 impl<H: WebHost> Browser<H> {

@@ -4,8 +4,6 @@
 use super::*;
 use ext_actions::{badge_ink, badge_text};
 
-/// A tooltip, one line (an extension may choose the text), with the keys that do the same
-/// after it. Built by `Browser::tip`.
 pub(crate) struct Tip {
     pub(crate) text: SharedString,
     pub(crate) keys: Option<SharedString>,

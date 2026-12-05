@@ -1,5 +1,3 @@
-//! The `claude` child and its stream-json protocol.
-
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},

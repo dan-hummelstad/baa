@@ -89,7 +89,6 @@ fn local(secs: u64) -> u64 {
     secs.saturating_add_signed(local_tm(secs).map_or(0, |tm| tm.tm_gmtoff))
 }
 
-/// "Tuesday 3 December 2026 at 14:05" on the local clock.
 pub(crate) fn full_date(secs: u64) -> String {
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -352,8 +351,6 @@ impl<H: WebHost> Browser<H> {
             .collect()
     }
 
-    /// `drop`: how far it still sits below its place, while the list closes up over a row
-    /// that left.
     #[allow(clippy::too_many_arguments)]
     fn list_row(&self, theme: &Theme, paper: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, drop: f32, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.mail.as_ref().is_some_and(|ui| ui.state.selected == Some(row.thread));
@@ -442,7 +439,6 @@ impl<H: WebHost> Browser<H> {
         self.with_menu(el, key, MenuKind::MailRow(thread), cx).into_any_element()
     }
 
-    /// Over the date while the pointer is on a row: archive, delete, flag and read, with their keys.
     fn quick_actions(&self, index: usize, thread: ThreadId, row: &Row, h: f32, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let n = index as u64;
         let button = |name: &'static str, glyph: &'static str, tip: &'static str, action: Box<dyn gpui::Action>, enabled: bool, run: fn(&mut Self, ThreadId, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
@@ -469,7 +465,6 @@ impl<H: WebHost> Browser<H> {
             .child(button("mail-quick-read", if row.unread { "mail-open" } else { "mail" }, if row.unread { "Mark as Read" } else { "Mark as Unread" }, Box::new(actions::ToggleRead), true, |b, t, w, cx| b.toggle_read(t, w, cx), cx))
     }
 
-    /// What a swipe will do, under the row as it moves aside: past the commit point it fills in.
     fn swipe_reveal(&self, thread: ThreadId, account: AccountId, offset: f32, theme: &Theme) -> Option<impl IntoElement> {
         if offset.abs() < 0.5 {
             return None;
@@ -501,7 +496,6 @@ impl<H: WebHost> Browser<H> {
         )
     }
 
-    /// Esc in the search field with text, and the empty search's Clear Search.
     fn clear_search(&mut self, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         ui.search = TextField::default();

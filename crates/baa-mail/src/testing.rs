@@ -74,7 +74,6 @@ impl Mail {
         self.changed(folder);
     }
 
-    /// The server did not give message `id`'s content, for `why`. Raises [`Event::Changed`].
     pub fn seed_body_failed(&self, id: MessageId, why: &str) {
         let at = self.store().unwrap().locate(id).unwrap().expect("a seeded message");
         let _ = self.shared.bodies.want(id, at.account);
@@ -82,7 +81,6 @@ impl Mail {
         self.changed(at.folder);
     }
 
-    /// The account's thread reports `state`. Raises [`Event::Status`].
     pub fn seed_status(&self, account: AccountId, state: SyncState) {
         (self.shared.notify)(Event::Status { account, state });
     }

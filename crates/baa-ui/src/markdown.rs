@@ -206,7 +206,6 @@ fn text(t: &Inline, theme: &Theme) -> StyledText {
     StyledText::new(t.text.clone()).with_highlights(marks.collect::<Vec<_>>()).with_font_family_overrides(mono.collect::<Vec<_>>())
 }
 
-/// The text of `blocks` without their markup, a block to a line.
 pub(crate) fn plain(blocks: &[Block]) -> String {
     let lines: Vec<String> = blocks
         .iter()
@@ -221,7 +220,6 @@ pub(crate) fn plain(blocks: &[Block]) -> String {
     lines.join("\n")
 }
 
-/// The code blocks of `blocks`, in the order `render` numbers them.
 pub(crate) fn codes(blocks: &[Block]) -> Vec<&str> {
     blocks
         .iter()
@@ -233,7 +231,6 @@ pub(crate) fn codes(blocks: &[Block]) -> Vec<&str> {
         .collect()
 }
 
-/// `code` dresses the n-th code block (counted as `codes` does), given its text and its box.
 pub(crate) fn render(blocks: &[Block], theme: &Theme, code: &mut dyn FnMut(usize, &str, gpui::Div) -> AnyElement) -> AnyElement {
     render_in(blocks, theme, code, &mut 0)
 }

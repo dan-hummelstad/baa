@@ -112,7 +112,6 @@ pub(crate) fn account_removed(account: AccountId, cx: &mut App) {
     mail_changed(account, cx);
 }
 
-/// Tells every window the account's lists changed outside a sync: something was held or let go.
 pub(crate) fn mail_changed(account: AccountId, cx: &mut App) {
     if let Some(events) = cx.try_global::<MailHub>().map(|hub| hub.events.clone()) {
         events.update(cx, |_, cx| cx.emit(Event::Changed { account }));
@@ -147,9 +146,7 @@ pub(crate) struct MailUi<H: WebHost> {
     /// Verification codes offered to tabs (PLAN-mail.md §7).
     pub(crate) offers: code_offer::Offers,
     pub(crate) folded: std::collections::HashSet<AccountId>,
-    /// A two-finger swipe on a message row, while the fingers are down.
     pub(crate) swipe: Option<triage::Swipe>,
-    /// The row whose conversation just left the list: the rows from here close up over it.
     pub(crate) closing: usize,
     /// Made at the first sync with a window: a document is made in one.
     events: Option<Subscription>,
@@ -173,7 +170,6 @@ impl<H: WebHost> MailUi<H> {
         }
     }
 
-    /// The list shows something else now (a folder, a filter, a search): it starts at its top.
     pub(crate) fn scroll_to_top(&mut self) {
         self.state.scroll = 0;
         self.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
@@ -502,8 +498,6 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
-    /// A button on the mail card, `Look::Quiet` on paper; `primary` fills it with the card's
-    /// ink, as the mocks draw Send.
     pub(crate) fn mail_button(&self, id: &'static str, n: u64, primary: bool, paper: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = (id, n);
         let el = self.pressable(key, Look::Quiet, true, paper, cx);
@@ -637,7 +631,6 @@ pub(crate) fn delete_warning(lost_accounts: &[String]) -> String {
     }
 }
 
-/// The name to show for an address: its name, else the address itself.
 pub(crate) fn display_name(a: &Address) -> &str {
     if a.name.is_empty() { &a.email } else { &a.name }
 }

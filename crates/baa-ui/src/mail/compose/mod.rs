@@ -35,9 +35,7 @@ pub(crate) struct Composer<H: WebHost> {
     pub(crate) from: AccountId,
     /// The committed recipients of To, Cc and Bcc.
     chips: [Vec<Address>; 3],
-    /// The chip ⌫ removes: picked by a click, by ← or by a first ⌫ in an empty field.
     pub(crate) picked: Option<(Field, usize)>,
-    /// Each file with its size; `None` once it cannot be read.
     pub(crate) attachments: Vec<(PathBuf, Option<u64>)>,
     in_reply_to: Option<MessageId>,
     /// The body as last read from the editor.
@@ -52,7 +50,6 @@ pub(crate) struct Composer<H: WebHost> {
     edits: u64,
     show_cc: bool,
     ask_close: bool,
-    /// The close sheet's keys: ↩ saves, Esc cancels, ⌘⌫ does not save.
     ask_focus: FocusHandle,
     /// The draft as it was opened from Drafts, which "Don't save" puts back; `None` for one
     /// started here, which "Don't save" deletes.
@@ -60,7 +57,6 @@ pub(crate) struct Composer<H: WebHost> {
     /// The body it opened with: a new draft closed with this body and no edit is dropped.
     first_html: String,
     sending: bool,
-    /// Files dragged from Finder are over the composer.
     drop_over: bool,
     pub(crate) error: Option<String>,
 }
@@ -158,12 +154,10 @@ impl<H: WebHost> Composer<H> {
         fields
     }
 
-    /// What `field`'s text holds that is not an address.
     fn leftover(&self, field: Field) -> String {
         self.field(field).map(|f| split_addresses(&f.text).1).unwrap_or_default()
     }
 
-    /// Why this draft cannot be sent as it is, and the field to fix it in.
     fn blocker(&self, accounts: &[Account]) -> Option<(String, Option<Field>)> {
         if !accounts.iter().any(|a| a.id == self.from) {
             return Some(("Choose an account to send from.".into(), None));
@@ -353,8 +347,6 @@ impl<H: WebHost> Browser<H> {
         );
     }
 
-    /// "Don't save": a draft opened from Drafts goes back to how it was opened; one started
-    /// here is deleted.
     fn drop_changes(&mut self, id: DraftId, cx: &mut Context<Self>) {
         let Some(mail) = self.mail.as_ref().map(|m| m.mail.clone()) else { return };
         match self.composer(id).map(|c| c.opened.clone()) {
@@ -369,8 +361,6 @@ impl<H: WebHost> Browser<H> {
         self.close_composer(id, cx);
     }
 
-    /// Discard: the draft goes, with an Undo that opens it again as it was, in the Space it
-    /// was discarded in only.
     // ponytail: an Undo pressed in another Space leaves the draft deleted; putting it back
     // there would write mail from a Space that may be incognito.
     pub(crate) fn discard(&mut self, id: DraftId, cx: &mut Context<Self>) {
@@ -407,7 +397,6 @@ impl<H: WebHost> Browser<H> {
         });
     }
 
-    /// The close sheet's keys, as a macOS sheet's: ↩ saves, Esc cancels, ⌘⌫ does not save.
     fn on_ask_key(&mut self, id: DraftId, ks: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         let m = &ks.modifiers;
         let plain = !m.platform && !m.control && !m.alt && !m.shift;
@@ -463,7 +452,6 @@ impl<H: WebHost> Browser<H> {
         });
     }
 
-    /// Save draft: as autosave, and it says so.
     fn save_draft_now(&mut self, id: DraftId, cx: &mut Context<Self>) {
         self.read_body(id, cx, move |this, cx| {
             if this.store_draft(id, cx) {
@@ -500,7 +488,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Why the draft cannot be sent, with its attachments read again first.
     fn send_blocker(&mut self, id: DraftId) -> Option<(String, Option<Field>)> {
         let accounts = self.mail_space().map(|(m, s)| m.accounts(s)).unwrap_or_default();
         let c = self.composer_mut(id)?;
@@ -547,7 +534,6 @@ impl<H: WebHost> Browser<H> {
         self.show_toast("Sent", cx);
     }
 
-    /// Tab and ⇧Tab: To, Cc, Bcc (when shown), Subject, then the body.
     fn step_field(&mut self, id: DraftId, from: Field, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(fields) = self.composer(id).map(|c| c.fields()) else { return };
         let Some(i) = fields.iter().position(|f| *f == from) else { return };

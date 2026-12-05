@@ -22,54 +22,32 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Look {
-    /// The one main action of a place, filled with the accent.
     Filled,
-    /// A secondary button: a quiet well.
     Quiet,
-    /// An action as accent text, as "Clear list" in a footer.
     Text,
-    /// An icon-only button with this lucide icon. Give it a [`Browser::tip`].
     Icon(&'static str),
-    /// A list row; the number is how selected it is, 0 to 1 ([`Browser::follow`]).
     Row(f32),
-    /// A pill or segment; `true` for the one picked.
     Chip(bool),
-    /// A section switch with this icon, the open one raised: the Fold's segments.
     Segment(&'static str, bool),
-    /// A button that opens a menu of choices, with this icon; tinted with the accent while
-    /// `true`, as a filter that narrows a list.
     Picker(&'static str, bool),
-    /// A button with no well until the pointer is on it, with this icon before its label
-    /// (none in ASCII): mail's command row.
     Bare(Option<&'static str>),
-    /// The small × of a tab or a chip, faint unless `true` or under the pointer. Tint it with
-    /// the theme it is given.
     Close(bool),
-    /// A chip on paper: a recipient, an attached file.
     Tag,
-    /// A control raised off the glass, as the chat's title and its jump to latest. Give it its
-    /// size and corners.
     Raised,
 }
 
-/// A fill under the pointer: hover leans it toward `toward`, a press further.
 pub(crate) fn lean(base: Hsla, toward: Hsla, h: f32, p: f32) -> Hsla {
     mix(base, toward, 0.2 * h + 0.15 * p)
 }
 
-/// Text on an accent fill.
 pub(crate) fn on_accent() -> Hsla {
     if ascii() { surface::bg().into() } else { gpui::white() }
 }
 
-/// What a pane or list shows instead of its content.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum State {
-    /// Nothing to show, with this lucide icon.
     Empty(&'static str),
-    /// On its way; the spinner holds still under reduce motion.
     Loading,
-    /// It could not be had; give it the action that fixes it (Retry, Settings).
     Error,
 }
 
@@ -83,9 +61,6 @@ pub(crate) fn spinner(size: f32, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
-/// `state` with one line of `text` and an optional `action` under it (a [`Browser::pressable`],
-/// `Look::Quiet` or `Look::Text`). Centred in whatever it is given: add `.size_full()` to fill
-/// a pane.
 pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Option<AnyElement>, theme: &Theme) -> Div {
     let glyph = match state {
         State::Empty(name) => icon(name, 22., theme.ink_faint).into_any_element(),
@@ -112,8 +87,6 @@ pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Op
         .children(action)
 }
 
-/// `Look::Icon`: hover fades its well in, a press shrinks the icon; `lean` nudges the icon
-/// sideways on hover, `turn` rotates it (the sidebar's back, forward and reload).
 pub(crate) fn icon_well(el: Stateful<Div>, name: &'static str, h: f32, p: f32, lean: f32, turn: f32, t: &Theme) -> Stateful<Div> {
     let scale = 1. - 0.18 * p;
     el.size(px(24.)).flex().flex_none().items_center().justify_center().rounded(r(6.)).bg(fade(t.hover, h)).child(
@@ -159,7 +132,6 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(mix(t.accent, t.ink, 0.4 * p)),
         Look::Icon(name) => icon_well(el, name, h, p, 0., 0., t),
-        // The sidebar's tab row: a press pulls it in, the selection rises as a raised well.
         Look::Row(sel) => el
             .flex()
             .flex_none()
@@ -241,7 +213,6 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
 }
 
 impl<H: WebHost> Browser<H> {
-    /// How lit `key` is: its hover, or all the way while its menu is open.
     pub(crate) fn lit(&self, key: Key) -> f32 {
         if self.menu_for == Some(key) { 1. } else { self.motion.get(key, Feel::Hover) }
     }
@@ -256,13 +227,10 @@ impl<H: WebHost> Browser<H> {
         self.wire(draw(div().id(key).debug_selector(move || format!("{name}-{n}")), look, h, p, theme), key, enabled, cx)
     }
 
-    /// `key`'s hover and press, 0 to 1; none while disabled.
     pub(crate) fn touch(&self, key: Key, enabled: bool) -> (f32, f32) {
         if enabled { (self.lit(key), self.motion.get(key, Feel::Press)) } else { (0., 0.) }
     }
 
-    /// The springs and pointer of an enabled control; a disabled one is faint and swallows its
-    /// presses.
     pub(crate) fn wire(&self, el: Stateful<Div>, key: Key, enabled: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         if enabled {
             feel(el, key, cx).cursor_pointer()
@@ -302,8 +270,6 @@ impl<H: WebHost> Browser<H> {
         )
     }
 
-    /// A "…" icon button opening the menu a right-click on the row `row` opens; the row stays
-    /// lit while it is open.
     pub(crate) fn more_button(&self, key: Key, row: Key, kind: MenuKind, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let el = self.pressable(key, Look::Icon("ellipsis"), true, theme, cx).when(self.menu_for == Some(row), |d| d.bg(theme.hover));
         self.tip(el, "More", None).on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
@@ -312,8 +278,6 @@ impl<H: WebHost> Browser<H> {
         }))
     }
 
-    /// An icon button that copies `text` and shows a check for a moment, as the header's copy
-    /// URL does.
     pub(crate) fn copy_button(&self, key: Key, text: String, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let done = self.copied.is_some_and(|(k, _)| k == key);
         let el = self.pressable(key, Look::Icon(if done { "check" } else { "copy" }), true, theme, cx);
@@ -323,14 +287,11 @@ impl<H: WebHost> Browser<H> {
         }))
     }
 
-    /// A [`Browser::copy_button`] shown only under the hover of `group`, or while it shows its
-    /// check.
     pub(crate) fn hover_copy_button(&self, key: Key, text: String, group: &SharedString, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let done = self.copied.is_some_and(|(k, _)| k == key);
         self.copy_button(key, text, theme, cx).when(!done, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
     }
 
-    /// Puts `text` on the clipboard; `key`'s copy button shows its check for a moment.
     pub(crate) fn copy_text(&mut self, key: Key, text: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         let n = self.copied.map_or(0, |(_, n)| n) + 1;
@@ -361,8 +322,6 @@ impl<H: WebHost> Browser<H> {
         self.glide(key, on as u8 as f32, cx)
     }
 
-    /// [`Browser::follow`] for any number: a progress bar that slides between the values it is
-    /// given. A key seen for the first time starts at 0.
     pub(crate) fn glide(&self, key: Key, target: f32, cx: &mut Context<Self>) -> f32 {
         if self.motion.target(key, Feel::Glide).unwrap_or(0.) != target {
             let this = cx.entity().downgrade();

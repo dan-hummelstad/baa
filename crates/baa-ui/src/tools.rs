@@ -143,7 +143,6 @@ impl<H: WebHost> Browser<H> {
         self.toast_action = Some((label.into(), Box::new(run)));
     }
 
-    /// What a click on the toast's button does: its action, once, and the toast goes.
     pub(crate) fn run_toast_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, run)) = self.toast_action.take() else { return };
         self.motion.to(("toast", 0), Feel::Glide, 0.0);

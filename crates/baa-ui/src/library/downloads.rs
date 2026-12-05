@@ -1,5 +1,3 @@
-//! Downloads: running and finished, remembered across launches, filtered by kind.
-
 use super::*;
 
 /// What the Downloads filter keeps.
@@ -31,7 +29,6 @@ pub(crate) fn saved_key(path: &str) -> u64 {
     h.finish()
 }
 
-/// A finished download dragged out of the Fold: to Finder, the Desktop or another app.
 #[derive(Clone)]
 pub(super) struct DraggedFile {
     pub(super) path: PathBuf,
@@ -88,10 +85,8 @@ pub(super) fn file_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
-/// The group running downloads are under.
 pub(super) const DOWNLOADING: &str = "Downloading";
 
-/// A download the filter's kind and every word of the search keep.
 pub(super) fn keeps(filter: Kind, query: &str, path: &str, url: &str) -> bool {
     (filter == Kind::All || file_kind(path).0 == filter) && matches(query, &[&file_name(path), url])
 }
@@ -126,8 +121,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// "Remove from List" for one row or a group: the rows close up, the files stay where they
-    /// are, and the toast offers Undo.
     pub(crate) fn remove_downloads(&mut self, paths: &[String], cx: &mut Context<Self>) {
         let gone: Vec<DownloadRecord> = self.saved_downloads.iter().filter(|d| paths.contains(&d.path)).cloned().collect();
         let text = match gone.as_slice() {
@@ -172,8 +165,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// A finished download, opened by the user's click or ↩ as the Finder would; one moved
-    /// or deleted since says so instead.
     pub(super) fn open_download(&mut self, path: &str, cx: &mut Context<Self>) {
         let file = Path::new(path);
         if file.exists() {
@@ -183,7 +174,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// The running downloads the search and the filter keep.
     pub(super) fn running_shown(&self, cx: &App) -> Vec<baa_web::Download> {
         let Some(library) = &self.library else { return Vec::new() };
         let query = library.search.text.trim();
@@ -191,7 +181,6 @@ impl<H: WebHost> Browser<H> {
         list.items.iter().filter(|d| d.state == DownloadState::InProgress && keeps(library.filter, query, &d.path, &d.url)).cloned().collect()
     }
 
-    /// The finished downloads the search and the filter keep.
     pub(super) fn saved_shown(&self) -> Vec<&DownloadRecord> {
         let Some(library) = &self.library else { return Vec::new() };
         let query = library.search.text.trim();
@@ -202,7 +191,6 @@ impl<H: WebHost> Browser<H> {
         self.saved_downloads.iter().find(|d| saved_key(&d.path) == key).map(|d| d.path.clone())
     }
 
-    /// A download Chrome holds for Keep or Discard: the header's downloads popover has both.
     pub(super) fn review_download(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let waiting = self.host.downloads().read(cx).items.iter().any(|d| d.id == id && d.danger.is_some());
         if waiting && self.popover != Some(crate::prompts::Popover::Downloads) {
@@ -210,7 +198,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// `running` and `saved` as the rows of [`Browser::fold_items`], in its order.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn download_rows(&self, library: &Library, running: &[baa_web::Download], saved: &[&DownloadRecord], focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
         let hl = |n: usize| focused && library.highlight == Some(n);
@@ -231,9 +218,6 @@ impl<H: WebHost> Browser<H> {
         rows
     }
 
-    /// A running download: its bar slides to each new value; with no size known, a stripe
-    /// runs across it (and holds still under reduce motion). One Chrome holds for Keep or
-    /// Discard says so, and a click opens the downloads popover where both are.
     pub(super) fn running_row(&self, d: &baa_web::Download, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let id = d.id;
         let waiting = d.danger.is_some();
@@ -275,9 +259,6 @@ impl<H: WebHost> Browser<H> {
         crate::browser::drop_in(card, ("library-new-running", id)).into_any_element()
     }
 
-    /// A finished download. A click opens it (a double-click still opens it once), the
-    /// pointer reveals Show in Finder and "…", and it drags out to Finder. A file moved or
-    /// deleted since is faint and says so.
     pub(super) fn saved_row(&self, d: &DownloadRecord, opened: i64, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let id = saved_key(&d.path);
         let item = Item::Saved(id);
@@ -334,7 +315,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// A finished download's menu. A file moved or deleted since can only be forgotten.
     pub(crate) fn download_menu(&self, path: &str, url: &str) -> Vec<MenuEntry<H>> {
         let present = Path::new(path).exists();
         let (open, reveal, forget) = (path.to_string(), path.to_string(), path.to_string());
@@ -359,7 +339,6 @@ impl<H: WebHost> Browser<H> {
         items
     }
 
-    /// A group header's menu: the group's rows the search and the filter show, off the list.
     pub(crate) fn download_group_menu(&self, group: &str) -> Vec<MenuEntry<H>> {
         let now = now() as i64;
         let paths: Vec<String> = self

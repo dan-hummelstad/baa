@@ -58,7 +58,6 @@ pub(crate) struct Shared {
     pub bodies: Bodies,
 }
 
-/// The bodies [`crate::Mail::body`] asked for that are not in mail.db, each with its account.
 #[derive(Default)]
 pub(crate) struct Bodies(Mutex<HashMap<MessageId, (AccountId, Asked)>>);
 
@@ -66,7 +65,6 @@ enum Asked {
     /// For the account's thread to fetch, now or once it is online; the number is how many
     /// connections were lost while fetching it.
     Wanted(u8),
-    /// Why the server or mail.db did not give it, for the user.
     Failed(String),
 }
 
@@ -110,7 +108,6 @@ impl Bodies {
         matches!(self.0.lock().unwrap().get(&id), Some((_, Asked::Wanted(_))))
     }
 
-    /// The connection broke while it was fetched.
     fn lost(&self, id: MessageId) {
         if let Some((_, asked)) = self.0.lock().unwrap().get_mut(&id) {
             if let Asked::Wanted(lost) = asked {

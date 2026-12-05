@@ -17,12 +17,10 @@ impl<H: WebHost> MenuEntry<H> {
         MenuEntry::Item { label: label.into(), checked, enabled: true, run: Box::new(run) }
     }
 
-    /// Puts `text` on the clipboard.
     pub(crate) fn copy(label: impl Into<String>, text: String) -> Self {
         Self::item(label, move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone())))
     }
 
-    /// Greyed out when `on` is false.
     pub(crate) fn enabled(mut self, on: bool) -> Self {
         if let MenuEntry::Item { enabled, .. } = &mut self {
             *enabled = on;

@@ -262,7 +262,6 @@ fn line_keys_stop_at_line_breaks() {
     assert_eq!(f.ends(), (2, 2));
 }
 
-/// A view that owns one field the way the app's views do.
 struct Probe {
     field: TextField,
     focus: gpui::FocusHandle,

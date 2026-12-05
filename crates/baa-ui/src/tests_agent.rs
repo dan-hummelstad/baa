@@ -1048,9 +1048,6 @@ fn an_opaque_page_that_is_loading_is_still_loading(cx: &mut TestAppContext) {
     }
 }
 
-// The chat panel's own keys, menus and states.
-
-/// Claude on, the chat open with the field focused.
 fn chat(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTestContext) {
     let (b, cx) = browser(cx);
     b.update(cx, |b, cx| b.set_claude_enabled(true, cx));
@@ -1126,7 +1123,6 @@ fn the_switcher_takes_arrows_and_return(cx: &mut TestAppContext) {
         assert_eq!(crate::agent_panel::title_of(&b.agent.panel.chat.transcript), "oldest");
         assert_eq!(titles(b), ["now", "older"]);
     });
-    // Esc closes the switcher before anything else.
     cx.simulate_click(at, gpui::Modifiers::none());
     cx.simulate_keystrokes("escape");
     b.update_in(cx, |b, window, _| assert!(!b.agent.panel.switcher && b.agent.panel.field_focused(window)));
@@ -1143,7 +1139,6 @@ fn labels(b: &Browser<MockHost>) -> Vec<String> {
     }).collect()
 }
 
-/// Opens `m` with the item labelled `pick` chosen, as a right-click and a pick would.
 fn pick_in(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext, m: crate::agent_panel::ChatMenu, pick: &str) {
     use crate::browser::MenuKind;
     let at = gpui::point(gpui::px(10.), gpui::px(10.));
@@ -1200,7 +1195,6 @@ fn an_answers_menu_copies_markdown_or_plain_text_and_a_code_blocks_copies_its_co
     assert_eq!(clipboard(cx).as_deref(), Some("Run this:\nls -la"));
     pick_in(&b, cx, ChatMenu::Code(1, 0), "Copy Code");
     assert_eq!(clipboard(cx).as_deref(), Some("ls -la"));
-    // A right-click on the answer opens its menu, and only that one.
     frames(cx);
     let menus = b.read_with(cx, |b, _| b.host.menus.borrow().len());
     let at = cx.debug_bounds("chat-reply").unwrap().origin + gpui::point(gpui::px(8.), gpui::px(6.));

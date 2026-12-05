@@ -109,11 +109,8 @@ pub(crate) enum MenuKind {
     Tab(TabId),
     /// A finished download in the Library.
     Download { path: String, url: String },
-    /// A download in the Fold that is still running; `waiting` for the user's Keep or Discard.
     RunningDownload { id: u64, url: String, waiting: bool },
-    /// A group of finished downloads in the Fold, by its header ("Today").
     DownloadGroup(String),
-    /// A tab in the Fold's Archived Tabs.
     ArchivedTab(TabId),
     /// The Library's Downloads filter.
     LibraryFilter,
@@ -127,7 +124,6 @@ pub(crate) enum MenuKind {
     Today,
     /// The chat's "Add context": the Space's other tabs.
     ChatContext,
-    /// A right-click in the chat.
     Chat(crate::agent_panel::ChatMenu),
     /// The mail command row's Move: the message account's folders.
     MailMove,
@@ -135,21 +131,13 @@ pub(crate) enum MenuKind {
     MailScope,
     /// A draft's From: the accounts it may be sent from.
     MailFrom(baa_mail::DraftId),
-    /// Right-clicks in the mail reading pane.
     MailReader(crate::mail::reader::ReaderMenu),
-    /// A conversation in the message list.
     MailRow(baa_mail::ThreadId),
-    /// The message list's empty area.
     MailList,
-    /// An account's header in the mail nav.
     MailAccount(baa_mail::AccountId),
-    /// A folder in the mail nav.
     MailFolder(baa_mail::FolderId),
-    /// A tab of the mail view's tab strip.
     MailTab(baa_mail::Tab),
-    /// A recipient chip of a draft: its field and place.
     MailChip(baa_mail::DraftId, crate::mail::Field, usize),
-    /// A file attached to a draft.
     MailAttachment(baa_mail::DraftId, usize),
 }
 
@@ -199,7 +187,6 @@ pub struct Browser<H: WebHost> {
     pub(crate) menu_at: Point<Pixels>,
     /// The control whose native menu is open: it stays lit until the menu closes.
     pub(crate) menu_for: Option<motion::Key>,
-    /// The copy button showing its check, and which copy that was ([`Browser::copy_text`]).
     pub(crate) copied: Option<(motion::Key, u64)>,
     /// The Space colour or icon picker.
     pub(crate) space_picker: Option<crate::space_picker::Shown>,
@@ -291,7 +278,6 @@ pub struct Browser<H: WebHost> {
     pub(crate) toast: Option<SharedString>,
     pub(crate) toasts: u64,
     pub(crate) new_tabs: u64,
-    /// The toast's button while it shows.
     pub(crate) toast_action: Option<ToastAction<H>>,
     _downloads: Subscription,
     _chrome_tabs: Option<Subscription>,
@@ -1351,7 +1337,6 @@ pub(crate) fn appear<E: IntoElement + gpui::Styled + 'static>(el: E, id: impl In
     el.with_animation(id, Animation::new(std::time::Duration::from_millis(ms)).with_easing(gpui::ease_out_quint()), move |el, t| el.opacity(t).mt(px(-rise * (1. - t))))
 }
 
-/// How long a copy button shows its check.
 pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1200);
 /// A moved or resized window is saved once it has stayed put this long.
 pub(crate) const FRAME_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);

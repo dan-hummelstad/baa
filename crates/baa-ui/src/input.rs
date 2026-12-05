@@ -99,10 +99,8 @@ pub(crate) struct Sel {
     /// How far a long single line is shifted left to keep the caret in view.
     scroll: Pixels,
     dragging: bool,
-    /// A drag that began with a double-click: the word it began on, as byte indices.
     word: Option<(usize, usize)>,
     pointer: Point<Pixels>,
-    /// Drawn wrapped: line breaks are text, and ↑↓ move between rows.
     wrap: bool,
     order: Option<Order>,
 }
@@ -171,7 +169,6 @@ pub struct TextField {
     /// The input method's uncommitted text, as bytes of `text`.
     pub(crate) marked: Option<Range<usize>>,
     pub(crate) history: History,
-    /// What ⌃K took, for ⌃Y.
     pub(crate) killed: String,
 }
 
@@ -344,7 +341,6 @@ impl TextField {
         })
     }
 
-    /// ↑ ↓: ⌘ to the ends, ⌥ by paragraph, plain by row where there are rows; ⇧ extends.
     fn vertical(&mut self, up: bool, m: &Modifiers) -> Key {
         let (caret, anchor) = self.ends();
         let (s, len) = (self.text.as_str(), self.text.len());
@@ -392,7 +388,6 @@ impl TextField {
         let (caret, anchor) = self.ends();
         let sel = caret.min(anchor)..caret.max(anchor);
         let (s, len) = (self.text.as_str(), self.text.len());
-        // The Emacs keys every macOS text field has.
         let emacs = m.control && !m.platform && !m.alt;
         let wrap = self.sel.get().wrap;
         match k {
@@ -414,7 +409,6 @@ impl TextField {
             "left" | "right" | "home" | "end" => {
                 let left = matches!(k, "left" | "home");
                 let arrow = matches!(k, "left" | "right");
-                // A plain arrow collapses a selection to its edge; ⌘ jumps to the line's ends, ⌥ by word.
                 let to = if arrow && !m.shift && !m.platform && !m.alt && !sel.is_empty() {
                     if left { sel.start } else { sel.end }
                 } else if !arrow {

@@ -1,5 +1,3 @@
-//! A draft's recipients: addresses parsed into chips, and the chips' keys, menu, drag and drawing.
-
 use baa_mail::{parse_addresses, Address, DraftId};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, ClickEvent, ClipboardItem, Context, Div, Keystroke, SharedString, Stateful, Window};
@@ -32,7 +30,6 @@ pub(super) fn split_addresses(text: &str) -> (Vec<Address>, String) {
     (found, rest.join(", "))
 }
 
-/// A recipient chip on its way to another of To, Cc and Bcc.
 #[derive(Clone)]
 pub(crate) struct DraggedChip {
     pub(super) draft: DraftId,
@@ -101,7 +98,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// A chip back into text to edit: what was typed in the field becomes chips first.
     pub(super) fn edit_chip(&mut self, id: DraftId, field: Field, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.chip(id, field, i) else { return };
         self.commit_field(id, field);
@@ -117,7 +113,6 @@ impl<H: WebHost> Browser<H> {
         self.mark_unsaved(id, cx);
     }
 
-    /// A chip to another of To, Cc and Bcc, at its end; an address already there is not doubled.
     pub(super) fn move_chip(&mut self, id: DraftId, from: Field, i: usize, to: Field, cx: &mut Context<Self>) {
         let Some(a) = self.chip(id, from, i).filter(|_| from != to) else { return };
         let Some(c) = self.composer_mut(id) else { return };
@@ -134,9 +129,6 @@ impl<H: WebHost> Browser<H> {
         self.mark_unsaved(id, cx);
     }
 
-    /// The keys a mail client gives the chips of an empty recipient field: ← and → walk them,
-    /// a first ⌫ picks the last and a second removes it, ⌘C and ⌘X copy and cut the picked
-    /// one, Esc lets it go. True when the key was for a chip.
     pub(super) fn chip_key(&mut self, id: DraftId, field: Field, ks: &Keystroke, before: &str, cx: &mut Context<Self>) -> bool {
         let Some(c) = self.composer_mut(id) else { return false };
         let n = c.chips(field).len();
@@ -169,7 +161,6 @@ impl<H: WebHost> Browser<H> {
         true
     }
 
-    /// A recipient chip's right-click.
     pub(crate) fn mail_chip_menu(&self, id: DraftId, field: Field, i: usize) -> Vec<MenuEntry<H>> {
         let Some(chip) = self.chip(id, field, i) else { return Vec::new() };
         let mut items = vec![
@@ -195,8 +186,6 @@ impl<H: WebHost> Browser<H> {
         }))
     }
 
-    /// A recipient: its name (or address), hover and press, picked by a click, back to text on
-    /// a double-click, a right-click menu, and a drag to another of To, Cc and Bcc.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn recipient_chip(&self, id: DraftId, field: Field, i: usize, a: &Address, picked: bool, paper: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let n = ((field as u64) << 8) | i as u64;

@@ -57,7 +57,6 @@ impl<H: WebHost> Browser<H> {
         self.move_entries(thread, message.account)
     }
 
-    /// Move: the account's other folders, but not the one the list shows; then the categories.
     pub(crate) fn move_entries(&self, thread: ThreadId, account: AccountId) -> Vec<MenuEntry<H>> {
         let Some((mail, space)) = self.mail_space() else { return Vec::new() };
         let shown = self.mail.as_ref().and_then(|m| m.state.folder);

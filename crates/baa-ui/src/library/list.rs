@@ -1,8 +1,5 @@
-//! What Downloads and Archived Tabs share: their rows, search, keys and grouping.
-
 use super::*;
 
-/// A row on its way out of the list.
 pub(super) struct Leaving {
     pub(super) n: u64,
     pub(super) at: i64,
@@ -12,17 +9,13 @@ pub(super) struct Leaving {
     pub(super) favicon: Option<String>,
 }
 
-/// A row of Downloads or Archived Tabs: what a click, the keyboard and a menu act on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Item {
     Running(u64),
-    /// By [`saved_key`].
     Saved(u64),
     Archived(TabId),
 }
 
-/// A list row before it is grouped: `counted` is false for a leaving row, `hl` for the
-/// keyboard's.
 pub(super) struct Row {
     pub(super) group: String,
     pub(super) el: AnyElement,
@@ -54,7 +47,6 @@ pub(crate) fn plural(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
-/// A Downloads or Archived Tabs row.
 pub(super) const ROW_H: f32 = 52.;
 
 /// A row's thumbnail, title and detail. The detail ends in a host where it has one, so it is
@@ -91,7 +83,6 @@ impl Library {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// A row that closes up where it was; the list stops drawing it once it has.
     pub(super) fn leave(&mut self, at: i64, title: String, detail: String, icon: &'static str, favicon: Option<String>) {
         let Some(library) = &mut self.library else { return };
         let motion = &self.motion;
@@ -102,7 +93,6 @@ impl<H: WebHost> Browser<H> {
         self.motion.from(("library-leave", n), Feel::Glide, 1.0, 0.0);
     }
 
-    /// The rows of the open list, in order.
     pub(crate) fn fold_items(&self, cx: &App) -> Vec<Item> {
         match self.library.as_ref().map(|l| l.section) {
             Some(Section::Downloads) => {
@@ -125,7 +115,6 @@ impl<H: WebHost> Browser<H> {
         library.reveal.set(true);
     }
 
-    /// After rows go, the highlight stays where it was, or on the last row.
     pub(super) fn clamp_highlight(&mut self, cx: &mut Context<Self>) {
         let n = self.fold_items(cx).len();
         if let Some(library) = &mut self.library {
@@ -145,8 +134,6 @@ impl<H: WebHost> Browser<H> {
         self.fold_items(cx).get(i).copied()
     }
 
-    /// ↩ (⌘↩ in the background): what a click on the row does. With nothing highlighted, a
-    /// search's first match.
     pub(super) fn open_highlighted(&mut self, background: bool, window: &mut Window, cx: &mut Context<Self>) {
         let item = self.highlighted(cx).or_else(|| {
             let searching = self.library.as_ref().is_some_and(|l| !l.search.text.trim().is_empty());
@@ -184,7 +171,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// ⌘F while Downloads or Archived Tabs is open: its search, with what it holds selected.
     pub(crate) fn focus_fold_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(library) = self.library.as_mut().filter(|l| matches!(l.section, Section::Downloads | Section::Archive)) else {
             return false;
@@ -195,8 +181,6 @@ impl<H: WebHost> Browser<H> {
         true
     }
 
-    /// The search's keys. Esc clears the text, then gives the keyboard to the list; ↑/↓
-    /// move through the rows, ↩ opens one, and ⌘⌫ with nothing left to delete removes it.
     pub(crate) fn on_library_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(library) = &mut self.library else { return };
         let ks = &event.keystroke;
@@ -220,8 +204,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// The list's keys once it has the keyboard: as the search's, plus ⌫ removes and Esc
-    /// closes the Fold. A key that types goes to the search, as in Finder's windows.
     pub(super) fn on_fold_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -260,7 +242,6 @@ impl<H: WebHost> Browser<H> {
             .children(library.search.clear_button(ink_soft(theme)));
         let filter = downloads.then(|| {
             let key = ("library-filter", 0);
-            // On while it narrows the list, so a short list is never a mystery.
             let filtered = library.filter != Kind::All;
             let label = KINDS.iter().find(|(k, _)| *k == library.filter && filtered).map_or("All files", |(_, l)| *l);
             let el = self
@@ -348,8 +329,6 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
-    /// Group headers with how many rows each holds, and the child index of the keyboard's row.
-    /// A header of finished downloads has a menu to remove its group.
     pub(super) fn grouped(&self, rows: Vec<Row>, downloads: bool, theme: &Theme, cx: &mut Context<Self>) -> (Vec<AnyElement>, Option<usize>) {
         let mut out = Vec::new();
         let mut hl = None;
@@ -393,7 +372,6 @@ impl<H: WebHost> Browser<H> {
         (out, hl)
     }
 
-    /// A row: thumbnail, title, detail; `sel` is how highlighted it is.
     pub(super) fn library_row(
         &self,
         key: crate::motion::Key,
@@ -413,7 +391,6 @@ impl<H: WebHost> Browser<H> {
             .unwrap_or_else(|| icon(fallback, 18., theme.ink_muted).into_any_element())
     }
 
-    /// The rows that are leaving, as rows that close up; each in the group it was in.
     pub(super) fn leaving_rows(&self, library: &Library, now: i64, theme: &Theme) -> Vec<(i64, Row)> {
         library
             .leaving

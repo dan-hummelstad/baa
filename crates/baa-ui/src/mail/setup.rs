@@ -20,7 +20,6 @@ pub(crate) struct Setup {
     /// A sign-in call is under way: the form takes no second one.
     pub(crate) busy: bool,
     pub(crate) error: Option<String>,
-    /// The field the error is about: it has the keyboard and is drawn in warn until edited.
     pub(crate) fault: Option<MailField>,
     /// Remove was asked for this account and waits for its confirmation.
     pub(crate) confirm_remove: Option<AccountId>,
@@ -28,7 +27,6 @@ pub(crate) struct Setup {
     pub(crate) google: Option<baa_mail::Result<GoogleSignIn>>,
     /// The Space of the tab Google's sign-in is in, and the address Google sends it back to.
     pub(crate) google_tab: Option<(SpaceId, String)>,
-    /// The account whose right-click menu is open: its row stays lit.
     pub(crate) menu_for: Option<AccountId>,
 }
 
@@ -113,16 +111,12 @@ impl<H: WebHost> SettingsView<H> {
         }
     }
 
-    /// The next (or, `back`, previous) field the form shows, wrapping round.
     pub(crate) fn mail_step(&self, from: MailField, back: bool) -> MailField {
         let shown: Vec<MailField> = MAIL_FIELDS.into_iter().filter(|f| self.mail_visible(*f)).collect();
         let at = shown.iter().position(|f| *f == from).unwrap_or(0);
         shown[(at + if back { shown.len() - 1 } else { 1 }) % shown.len()]
     }
 
-    /// A key in one of the form's fields: none while a sign-in is checked, Tab walks the shown
-    /// fields, and an edit that changes the text takes away the error drawn on it. `None` when
-    /// the key is used up here.
     pub(crate) fn mail_key(&mut self, field: MailField, ks: &Keystroke, cx: &mut Context<Self>) -> Option<Key> {
         if self.mail_setup.busy {
             return None;

@@ -1,5 +1,3 @@
-//! A draft's attached files: attaching, removing, their menu and their chips.
-
 use std::path::{Path, PathBuf};
 
 use baa_mail::DraftId;
@@ -25,7 +23,6 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
-    /// Files picked or dropped by the user. A folder cannot be attached, and says so.
     pub(crate) fn add_attachments(&mut self, id: DraftId, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Some(c) = self.composer_mut(id) else { return };
         let mut folders = false;
@@ -60,8 +57,6 @@ impl<H: WebHost> Browser<H> {
         ]
     }
 
-    /// An attached file: its kind's icon, name and size, a ×, and a right-click menu. One that
-    /// can no longer be read says so.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = ("mail-file", i as u64);

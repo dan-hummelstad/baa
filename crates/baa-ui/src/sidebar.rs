@@ -420,8 +420,6 @@ impl<H: WebHost> Browser<H> {
         rows
     }
 
-    /// `Look::Icon` keyed `(id, 0)`, whose icon leans sideways by `lean` on hover and is turned
-    /// by `turn` (see `controls::icon_well`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn icon_button(
         &self,

@@ -104,7 +104,6 @@ impl<H: WebHost> Browser<H> {
         self.open_folder(Some(folder), cx)
     }
 
-    /// What an account's header says about its sync, after the provider name.
     fn account_status(&self, id: AccountId, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = *self.mail.as_ref()?.status.get(&id)?;
         let soft = ink_soft(theme);
@@ -349,7 +348,6 @@ impl<H: WebHost> Browser<H> {
     }
 }
 
-/// An unread count; a new number fades in rather than cutting.
 fn count_label(id: String, count: usize, tone: Hsla, bold: bool) -> AnyElement {
     let el = div().flex_none().text_size(px(11.)).text_color(tone).when(bold, |d| d.font_weight(gpui::FontWeight::BOLD)).child(count.to_string());
     if ascii() {
