@@ -356,6 +356,7 @@ fn a_body_that_failed_because_the_account_must_sign_in_again_offers_settings_not
     mail.seed_status(AccountId(1), SyncState::SignInAgain);
     let thread = thread_of(&mail, &b, cx);
     select(&b, cx, thread);
+    assert!(drawn(cx, "mail-load-failed") && drawn(cx, "mail-sign-in"), "a body still to come says so too");
     mail.seed_body_failed(id, "Sign in to this account again");
     assert!(drawn(cx, "mail-load-failed") && drawn(cx, "mail-sign-in") && !drawn(cx, "mail-retry"));
 

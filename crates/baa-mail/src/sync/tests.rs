@@ -358,7 +358,7 @@ fn a_body_the_server_refuses_fails_once_and_is_fetched_again_only_on_retry() {
 }
 
 #[test]
-fn a_body_asked_for_offline_says_so_and_arrives_when_the_connection_is_back() {
+fn a_body_asked_for_offline_waits_and_arrives_when_the_connection_is_back() {
     let rig = Rig::standard();
     rig.net.deliver("one");
     rig.start_default();
@@ -366,7 +366,7 @@ fn a_body_asked_for_offline_says_so_and_arrives_when_the_connection_is_back() {
     let id = rig.message(Role::Inbox, "one");
     rig.net.up.store(false, SeqCst);
     until(&rig.rx, status(SyncState::Offline));
-    assert_eq!(rig.mail.body(id), BodyState::Offline);
+    assert_eq!(rig.mail.body(id), BodyState::Loading);
 
     rig.net.up.store(true, SeqCst);
     until(&rig.rx, changed);

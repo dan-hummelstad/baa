@@ -19,7 +19,7 @@ use crate::{
     categories,
     secrets::Secrets,
     store::{StoredFolder, Store},
-    Account, AccountId, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
+    Account, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
 };
 
 /// Folders other than INBOX are asked for changes this often.
@@ -57,8 +57,6 @@ pub(crate) struct Shared {
     pub categories: AtomicBool,
     /// The bodies [`crate::Mail::body`] asked for that are not in mail.db.
     pub bodies: Mutex<HashMap<MessageId, Asked>>,
-    /// Each running account's last [`SyncState`].
-    pub states: Mutex<HashMap<AccountId, SyncState>>,
 }
 
 pub(crate) enum Asked {
@@ -117,7 +115,6 @@ impl Thread {
     }
 
     fn status(&self, state: SyncState) {
-        self.shared.states.lock().unwrap().insert(self.account.id, state);
         self.notify(Event::Status { account: self.account.id, state });
     }
 }

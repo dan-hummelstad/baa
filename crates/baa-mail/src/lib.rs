@@ -222,10 +222,9 @@ pub struct Body {
 pub enum BodyState {
     Here(Body),
     /// Asked for from the server; [`Event::Changed`] follows when it is here or has failed.
+    /// While the account is offline it waits for the connection, which [`Event::Status`]
+    /// tells.
     Loading,
-    /// Asked for, and the account is offline: it is fetched when the connection is back,
-    /// and [`Event::Status`] says when that is.
-    Offline,
     /// Not fetched, with why, in words for the user. [`Mail::retry_body`] asks again.
     Failed(String),
 }
@@ -436,7 +435,6 @@ impl Mail {
                 categorizer: OnceLock::new(),
                 categories: AtomicBool::new(true),
                 bodies: Mutex::default(),
-                states: Mutex::default(),
             }),
             threads: Mutex::default(),
             checked: Mutex::default(),
@@ -651,11 +649,7 @@ impl Mail {
         if ask {
             self.job(at.account, sync::Job::Body(id));
         }
-        match self.shared.states.lock().unwrap().get(&at.account) {
-            Some(SyncState::Offline) => BodyState::Offline,
-            Some(SyncState::SignInAgain) => BodyState::Failed(Error::SignInAgain.to_string()),
-            _ => BodyState::Loading,
-        }
+        BodyState::Loading
     }
 
     /// Asks the server again for a body that failed.

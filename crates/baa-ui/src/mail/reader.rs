@@ -686,6 +686,8 @@ impl<H: WebHost> Browser<H> {
 
     fn render_message_content(&self, reader: &Reader<H>, message: &Message, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = |selector: &'static str, view: Div| div().flex_1().min_h_0().debug_selector(move || selector.into()).child(view.size_full());
+        let status = self.mail.as_ref().and_then(|m| m.status.get(&message.account).copied());
+        let sign_in = status == Some(SyncState::SignInAgain);
         match (&reader.page, &reader.body) {
             // The link pill floats over the page, so nothing under the pointer moves.
             (Some(page), _) => div()
@@ -707,11 +709,14 @@ impl<H: WebHost> Browser<H> {
                 let glyph = if body.attachments.is_empty() { "file" } else { "paperclip" };
                 state("mail-no-text", view_state(State::Empty(glyph), "This message has no text.", None, paper)).into_any_element()
             }
-            (None, BodyState::Offline) => {
+            (None, BodyState::Loading) if status == Some(SyncState::Offline) => {
                 state("mail-offline", view_state(State::Empty("globe"), "You are offline. This message loads when the connection is back.", None, paper)).into_any_element()
             }
-            (None, BodyState::Failed(why)) => {
-                let sign_in = self.mail.as_ref().is_some_and(|m| m.status.get(&message.account) == Some(&SyncState::SignInAgain));
+            (None, body @ (BodyState::Failed(_) | BodyState::Loading)) if sign_in || matches!(body, BodyState::Failed(_)) => {
+                let why = match body {
+                    BodyState::Failed(why) => why.clone(),
+                    _ => baa_mail::Error::SignInAgain.to_string(),
+                };
                 let action = if sign_in {
                     self.mail_button("mail-sign-in", 0, false, cx).debug_selector(|| "mail-sign-in".into()).child("Sign in again…").on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
                 } else {

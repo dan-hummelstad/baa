@@ -83,7 +83,6 @@ impl Mail {
 
     /// The account's thread reports `state`. Raises [`Event::Status`].
     pub fn seed_status(&self, account: AccountId, state: SyncState) {
-        self.shared.states.lock().unwrap().insert(account, state);
         (self.shared.notify)(Event::Status { account, state });
     }
 
