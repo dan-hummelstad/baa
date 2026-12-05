@@ -156,6 +156,15 @@ client ids are compiled in: `baa-mail/build.rs` takes `BAA_GOOGLE_CLIENT_ID` and
 secrets) or else from the git-ignored `.env` (`.env.example`); empty when neither has them. With
 no id the provider's sign-in button says so and does nothing; no test needs a real client.
 
+**Signing in again.** A refused sign-in stops the account's thread at "sign in again" and keeps its
+mail. Its row in Settings › Mail, the nav's Sign In… and the reader's Sign in again… open the add
+form for that account, with only its app password (and, for Other, its servers, prefilled) or Sign
+in with Google, which passes the address as `login_hint`. `Mail::sign_in_again` tries the new
+secret as `add_account` does and replaces the stored one only once IMAP and SMTP took it; a Google
+sign-in must name the account's own address in its id token (scope `openid email`), or nothing is
+kept. The account keeps its id, mail, drafts, queue and outbox, and its thread connects at once.
+A plain retry needs no typing: Check for New Mail wakes the thread too.
+
 **Dependencies to add** (all in `crates/baa-mail`; each is confirmed and its licence checked against
 `about.toml` in WP-P2, since `cargo about` runs only in `release.yml`):
 
@@ -424,6 +433,7 @@ impl Mail {
     // Accounts. `space: None` on an account means every Space. No call takes an ephemeral Space.
     pub fn accounts(&self, space: SpaceId) -> Vec<Account>;
     pub fn add_account(&self, new: NewAccount) -> Result<AccountId>;      // tests the sign-in first
+    pub fn sign_in_again(&self, space: MailSpace, id: AccountId, servers: Option<Servers>, sign_in: NewSignIn) -> Result<()>;
     pub fn remove_account(&self, id: AccountId);
     pub fn remove_accounts_of(&self, space: SpaceId) -> Vec<Account>;
     pub fn other_spaces(&self, than: SpaceId) -> Vec<(SpaceId, u32 /* unread */)>;

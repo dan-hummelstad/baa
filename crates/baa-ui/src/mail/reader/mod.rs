@@ -455,8 +455,9 @@ impl<H: WebHost> Browser<H> {
                     BodyState::Failed(why) => why.clone(),
                     _ => baa_mail::Error::SignInAgain.to_string(),
                 };
+                let account = message.account;
                 let action = if sign_in {
-                    self.mail_button("mail-sign-in", 0, false, paper, cx).debug_selector(|| "mail-sign-in".into()).child("Sign in again…").on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
+                    self.mail_button("mail-sign-in", 0, false, paper, cx).debug_selector(|| "mail-sign-in".into()).child("Sign in again…").on_click(cx.listener(move |this, _, _, cx| this.open_mail_sign_in(account, cx)))
                 } else {
                     self.mail_button("mail-retry", 0, false, paper, cx).debug_selector(|| "mail-retry".into()).child("Try again").on_click(cx.listener(|this, _, window, cx| this.retry_message(window, cx)))
                 };

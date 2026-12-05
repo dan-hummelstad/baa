@@ -360,7 +360,10 @@ fn a_body_that_failed_because_the_account_must_sign_in_again_offers_settings_not
 
     let at = cx.debug_bounds("mail-sign-in").unwrap().center();
     cx.simulate_click(at, gpui::Modifiers::none());
-    assert!(b.read_with(cx, |b, _| b.settings_window.is_some()), "Settings › Mail opened");
+    cx.run_until_parked();
+    let settings = b.read_with(cx, |b, _| b.settings_window).expect("Settings › Mail opened");
+    let again = settings.update(cx, |v, _, _| v.mail_setup.again.as_ref().map(|(a, _)| a.id)).unwrap();
+    assert_eq!(again, Some(AccountId(1)), "on the message's account's sign-in");
 }
 
 fn right_click(cx: &mut VisualTestContext, selector: &'static str) {

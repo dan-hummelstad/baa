@@ -341,9 +341,13 @@ impl<H: WebHost> Browser<H> {
                 }
             }
             Event::Status { account, state } => {
-                mail.status.insert(*account, *state);
+                let was = mail.status.insert(*account, *state);
                 if *state == SyncState::Synced {
                     mail.synced_at = Some(Instant::now());
+                }
+                // Settings › Mail, which observes this window, shows a refused sign-in on the row.
+                if (was == Some(SyncState::SignInAgain)) != (*state == SyncState::SignInAgain) {
+                    cx.notify();
                 }
                 if !ours(mail, account) {
                     return;

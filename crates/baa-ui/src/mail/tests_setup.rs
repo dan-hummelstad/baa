@@ -1,6 +1,12 @@
 //! Settings › Mail and adding an account (WP-K), on `MockHost` and an in-memory `Mail`.
 
-use baa_mail::{provider::Provider, Connect, Error, Fake, Mail, MemorySecrets};
+use std::time::{Duration, Instant};
+
+use baa_mail::{
+    oauth::{GoogleSignIn, Tokens},
+    provider::Provider,
+    Account, AccountId, Connect, Error, Fake, Mail, MemorySecrets, Secret, SignIn, SyncState,
+};
 use baa_model::Store;
 use baa_web::WebHost;
 use gpui::{px, size, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
@@ -405,4 +411,148 @@ fn an_account_rows_menu_copies_its_address_and_asks_to_remove(cx: &mut TestAppCo
     b.read_with(&s, |b, _| b.host.menu_pick.set(Some(0)));
     right_click(&mut s, "mail-account:1");
     assert_eq!(s.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("dan@example.com"));
+}
+
+/// A server that takes only `secret`, as a password or a refresh token.
+fn taking(secret: &'static str) -> Connect {
+    Box::new(move |account, secrets| {
+        let held = [Secret::Password, Secret::RefreshToken].map(|kind| secrets.get(account.id, kind));
+        match held.iter().flatten().any(|s| s == secret) {
+            true => Ok(Box::new(Fake::default())),
+            false => Err(Error::SignIn),
+        }
+    })
+}
+
+fn wait_until(s: &mut VisualTestContext, what: &str, mut holds: impl FnMut(&mut VisualTestContext) -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        s.run_until_parked();
+        if holds(s) {
+            return;
+        }
+        assert!(Instant::now() < end, "not within 5 s: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn status(b: &B, s: &mut VisualTestContext) -> Option<SyncState> {
+    b.read_with(s, |b, _| b.mail.as_ref().unwrap().status.get(&AccountId(1)).copied())
+}
+
+/// Account 1, `account`, stored with no secret, so its server refuses it.
+fn refused(b: &B, s: &mut VisualTestContext, account: Account) {
+    mail(b, s).seed_account(&account);
+    let space = mail_space(b, s);
+    mail(b, s).accounts(space);
+    wait_until(s, "the server refused the sign-in", |s| status(b, s) == Some(SyncState::SignInAgain));
+}
+
+fn again(h: Settings, s: &mut VisualTestContext) -> Option<AccountId> {
+    setup(h, s, |f| f.again.as_ref().map(|(a, _)| a.id))
+}
+
+#[gpui::test]
+fn a_refused_password_is_signed_in_again_from_the_accounts_row(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), taking("right"));
+    let space = mail_space(&b, vcx);
+    refused(&b, vcx, baa_mail::testing::account(1, Some(space), "dan@fastmail.com"));
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+
+    click(&mut s, "mail-account-sign-in");
+    assert_eq!(again(h, &mut s), Some(AccountId(1)));
+    assert!(drawn(&mut s, "mail-form:account") && drawn(&mut s, "mail-password"));
+    for gone in ["mail-form:provider", "mail-form:where", "mail-name", "mail-address", "mail-imap-host"] {
+        assert!(!drawn(&mut s, gone), "{gone}: the address and provider are fixed");
+    }
+
+    s.simulate_input("wrong");
+    s.simulate_keystrokes("tab");
+    s.simulate_input("er");
+    assert_eq!(field_text(h, &mut s, MailField::Password), "wronger", "the keyboard starts in the password and Tab stays there");
+    click(&mut s, "mail-add-account");
+    wait_until(&mut s, "the trial ended", |s| !setup(h, s, |f| f.busy));
+    assert_eq!(setup(h, &mut s, |f| (f.error.clone(), f.fault)), (Some(Error::SignIn.to_string()), Some(MailField::Password)));
+    assert_eq!(again(h, &mut s), Some(AccountId(1)), "the form stays on the account");
+    assert_eq!(status(&b, &mut s), Some(SyncState::SignInAgain));
+
+    s.simulate_input("right");
+    click(&mut s, "mail-add-account");
+    wait_until(&mut s, "the form closed", |s| !setup(h, s, |f| f.open));
+    wait_until(&mut s, "the account syncs", |s| status(&b, s) == Some(SyncState::Synced));
+    assert!(!drawn(&mut s, "mail-account-sign-in"), "the row is back to normal");
+    let accounts = mail(&b, &mut s).accounts(space);
+    assert_eq!(accounts.iter().map(|a| a.id).collect::<Vec<_>>(), [AccountId(1)], "the same account, not a new one");
+}
+
+#[gpui::test]
+fn the_rows_menu_signs_in_again_and_esc_closes_that_form(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), taking("right"));
+    let space = mail_space(&b, vcx);
+    refused(&b, vcx, baa_mail::testing::account(1, Some(space), "dan@fastmail.com"));
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    b.read_with(&s, |b, _| b.host.menu_pick.set(Some(3)));
+    right_click(&mut s, "mail-account:1");
+    let labels: Vec<String> = b.read_with(&s, |b, _| {
+        b.host.menus.borrow().last().unwrap().iter().filter_map(|i| match i {
+            baa_web::MenuItem::Action { label, .. } => Some(label.clone()),
+            _ => None,
+        }).collect()
+    });
+    assert_eq!(labels, ["Copy Address", "Verification Codes", "Sign In Again…", "Remove Account…"]);
+    assert_eq!(again(h, &mut s), Some(AccountId(1)));
+
+    s.simulate_keystrokes("escape escape");
+    assert!(!setup(h, &mut s, |f| f.open) && again(h, &mut s).is_none(), "Esc leaves the field, then closes the form");
+    assert!(drawn(&mut s, "mail-account-sign-in"), "the account still asks");
+}
+
+#[gpui::test]
+fn a_google_account_signs_in_again_only_as_its_own_address(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), taking("token"));
+    let space = mail_space(&b, vcx);
+    let address = "dan@gmail.com";
+    let gmail = Account { provider: Provider::Gmail, servers: Provider::Gmail.servers(address).unwrap(), sign_in: SignIn::Google, ..baa_mail::testing::account(1, Some(space), address) };
+    refused(&b, vcx, gmail);
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "mail-account-sign-in");
+    assert!(drawn(&mut s, "mail-google") && !drawn(&mut s, "mail-password"), "only Sign in with Google");
+
+    let google = |s: &mut VisualTestContext, email: &'static str| {
+        h.update(s, |v, _, cx| {
+            v.mail_setup.google = Some(Ok(GoogleSignIn::fake(Tokens::fake("token", email))));
+            cx.notify();
+        })
+        .unwrap();
+        click(s, "mail-google");
+        wait_until(s, "the sign-in ended", |s| !setup(h, s, |f| f.busy));
+    };
+    google(&mut s, "ola@gmail.com");
+    assert_eq!(setup(h, &mut s, |f| f.error.clone()), Some(Error::WrongAccount("ola@gmail.com".into()).to_string()));
+    assert_eq!(again(h, &mut s), Some(AccountId(1)));
+    assert_eq!(status(&b, &mut s), Some(SyncState::SignInAgain), "another mailbox's token was not kept");
+
+    google(&mut s, "dan@gmail.com");
+    assert!(!setup(h, &mut s, |f| f.open));
+    wait_until(&mut s, "the account syncs", |s| status(&b, s) == Some(SyncState::Synced));
+}
+
+#[gpui::test]
+fn an_incognito_space_offers_no_sign_in_again(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), taking("right"));
+    let space = mail_space(&b, vcx);
+    refused(&b, vcx, baa_mail::testing::account(1, Some(space), "dan@fastmail.com"));
+    b.update_in(vcx, |b, window, cx| {
+        let id = b.session.add_ephemeral_space("Incognito", b.host.ephemeral_profile());
+        b.activate_space(id, window, cx);
+    });
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    assert!(drawn(&mut s, "mail-account:1") && !drawn(&mut s, "mail-account-sign-in"));
+    b.update(&mut s, |b, cx| b.open_mail_sign_in(AccountId(1), cx));
+    s.run_until_parked();
+    assert!(!setup(h, &mut s, |f| f.open) && again(h, &mut s).is_none(), "no form either");
 }

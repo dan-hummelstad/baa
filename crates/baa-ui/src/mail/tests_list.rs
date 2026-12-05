@@ -345,6 +345,12 @@ fn an_account_that_needs_signing_in_again_shows_sign_in_on_its_header(cx: &mut T
     b.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     assert!(drawn(cx, "nav-sign-in-1"));
+
+    settle(cx);
+    click_on(cx, "nav-sign-in-1");
+    let settings = b.read_with(cx, |b, _| b.settings_window).expect("Settings opened");
+    let again = settings.update(cx, |v, _, _| v.mail_setup.again.as_ref().map(|(a, _)| a.id)).unwrap();
+    assert_eq!(again, Some(AccountId(1)), "straight into the account's sign-in");
 }
 
 fn three(cx: &mut TestAppContext) -> (B, &mut gpui::VisualTestContext, std::sync::Arc<baa_mail::Mail>, Vec<baa_mail::FolderId>, Vec<baa_mail::ThreadId>) {

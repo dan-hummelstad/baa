@@ -1,7 +1,9 @@
 //! Adding and removing a mail account (WP-K): the state and steps of Settings › Mail's form.
 //! `settings/mail.rs` draws it.
 
-use baa_mail::{oauth::GoogleSignIn, provider::Provider, AccountId, MailSpace, NewAccount, NewSignIn, Server, Servers, SignIn};
+use std::sync::Arc;
+
+use baa_mail::{oauth::GoogleSignIn, provider::Provider, Account, AccountId, Mail, MailSpace, NewAccount, NewSignIn, Server, Servers, SignIn, SyncState};
 use baa_web::WebHost;
 use baa_model::SpaceId;
 use gpui::{AppContext, Context, Keystroke, Window};
@@ -28,13 +30,17 @@ pub(crate) struct Setup {
     /// The Space of the tab Google's sign-in is in, and the address Google sends it back to.
     pub(crate) google_tab: Option<(SpaceId, String)>,
     pub(crate) menu_for: Option<AccountId>,
+    /// The form signs this account in again instead of adding one; the Space is one it is of.
+    pub(crate) again: Option<(Account, MailSpace)>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Self { open: false, provider: Provider::ICloud, every_space: false, busy: false, error: None, fault: None, confirm_remove: None, google: None, google_tab: None, menu_for: None }
+        Self { open: false, provider: Provider::ICloud, every_space: false, busy: false, error: None, fault: None, confirm_remove: None, google: None, google_tab: None, menu_for: None, again: None }
     }
 }
+
+type Submit = Box<dyn FnOnce(NewSignIn) -> baa_mail::Result<AccountId> + Send>;
 
 impl<H: WebHost> Browser<H> {
     /// The sign-in tab's address holds Google's one-time code: the tab goes as a page that no
@@ -85,6 +91,18 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn open_mail_settings(&mut self, cx: &mut Context<Self>) {
         self.open_settings_at(Some(Tab::Mail), Some("mail_accounts"), cx);
     }
+
+    /// Settings › Mail with the form open on signing `account` in again.
+    pub(crate) fn open_mail_sign_in(&mut self, account: AccountId, cx: &mut Context<Self>) {
+        self.open_mail_settings(cx);
+        let browser = cx.entity();
+        // After open_settings_at's own deferred open, which makes the window.
+        cx.defer(move |cx| {
+            if let Some(handle) = browser.read(cx).settings_window {
+                handle.update(cx, |view, _, cx| view.mail_sign_in_again(account, cx)).ok();
+            }
+        });
+    }
 }
 
 impl<H: WebHost> SettingsView<H> {
@@ -102,10 +120,45 @@ impl<H: WebHost> SettingsView<H> {
         cx.notify();
     }
 
+    /// The account with a Space it is of. None from an incognito Space or a private window,
+    /// where no sign-in is offered.
+    fn mail_account(&self, id: AccountId, cx: &Context<Self>) -> Option<(Account, MailSpace)> {
+        let b = self.browser.read(cx);
+        b.mail_space()?;
+        b.session.spaces().iter().filter_map(|s| b.mail_of(s.id)).find_map(|(mail, space)| mail.accounts(space).into_iter().find(|a| a.id == id).map(|a| (a, space)))
+    }
+
+    pub(crate) fn mail_needs_sign_in(&self, id: AccountId, cx: &Context<Self>) -> bool {
+        let b = self.browser.read(cx);
+        b.mail_space().is_some() && b.mail.as_ref().and_then(|m| m.status.get(&id)) == Some(&SyncState::SignInAgain)
+    }
+
+    pub(crate) fn mail_sign_in_again(&mut self, id: AccountId, cx: &mut Context<Self>) {
+        if self.mail_setup.busy {
+            return;
+        }
+        let Some((account, space)) = self.mail_account(id, cx) else { return };
+        self.mail_close_form();
+        if account.provider == Provider::Other {
+            let s = &account.servers;
+            for (field, value) in [(MailField::ImapHost, s.imap.host.clone()), (MailField::ImapPort, s.imap.port.to_string()), (MailField::SmtpHost, s.smtp.host.clone()), (MailField::SmtpPort, s.smtp.port.to_string())] {
+                self.fields.insert(Field::Mail(field), text(&value));
+            }
+        }
+        self.mail_setup.open = true;
+        self.mail_setup.provider = account.provider;
+        self.mail_setup.again = Some((account, space));
+        self.mail_refresh_google();
+        if self.mail_visible(MailField::Password) {
+            self.focus_field(Field::Mail(MailField::Password), cx);
+        }
+        cx.notify();
+    }
+
     fn mail_visible(&self, field: MailField) -> bool {
         let provider = self.mail_setup.provider;
         match field {
-            MailField::Name | MailField::Address => true,
+            MailField::Name | MailField::Address => self.mail_setup.again.is_none(),
             MailField::Password => provider.sign_in() == SignIn::Password,
             _ => provider == Provider::Other,
         }
@@ -186,7 +239,7 @@ impl<H: WebHost> SettingsView<H> {
         if self.mail_setup.provider.sign_in() != SignIn::Google {
             self.mail_setup.google = None;
         } else if self.mail_setup.google.is_none() {
-            self.mail_setup.google = Some(GoogleSignIn::start(None));
+            self.mail_setup.google = Some(GoogleSignIn::start(self.mail_setup.again.as_ref().map(|(a, _)| a.address.as_str())));
         }
     }
 
@@ -218,35 +271,43 @@ impl<H: WebHost> SettingsView<H> {
         })
     }
 
-    /// Add account, or Sign in with Google: the checks, then the sign-in off the UI thread.
-    pub(crate) fn mail_add_account(&mut self, cx: &mut Context<Self>) {
-        if self.mail_setup.busy {
-            return;
+    fn mail_submit(&self, mail: Arc<Mail>, space: MailSpace) -> Result<Submit, (MailField, String)> {
+        if let Some((account, own)) = self.mail_setup.again.clone() {
+            let servers = if account.provider == Provider::Other { Some(self.mail_servers(&account.servers.login)?) } else { None };
+            return Ok(Box::new(move |sign_in| mail.sign_in_again(own, account.id, servers, sign_in).map(|()| account.id)));
         }
-        let Some((mail, space)) = self.browser.read(cx).mail_space().map(|(mail, space)| (mail.clone(), space)) else { return };
         let address = self.text(Field::Mail(MailField::Address)).trim().to_owned();
         if !address.contains('@') {
-            return self.mail_fail(Some(MailField::Address), "Enter the address of the account", cx);
+            return Err((MailField::Address, "Enter the address of the account".into()));
         }
-        let servers = match self.mail_servers(&address) {
-            Ok(servers) => servers,
-            Err((field, why)) => return self.mail_fail(Some(field), why, cx),
-        };
+        let servers = self.mail_servers(&address)?;
         let name = match self.text(Field::Mail(MailField::Name)).trim() {
             "" => address.clone(),
             name => name.to_owned(),
         };
         let provider = self.mail_setup.provider;
         let owner: Option<MailSpace> = (!self.mail_setup.every_space).then_some(space);
-        let new = move |sign_in| NewAccount { space: owner, name, address, provider, servers, sign_in };
-        match provider.sign_in() {
+        Ok(Box::new(move |sign_in| mail.add_account(NewAccount { space: owner, name, address, provider, servers, sign_in })))
+    }
+
+    /// Add account, Sign in again, or Sign in with Google: the checks, then the sign-in off the
+    /// UI thread.
+    pub(crate) fn mail_add_account(&mut self, cx: &mut Context<Self>) {
+        if self.mail_setup.busy {
+            return;
+        }
+        let Some((mail, space)) = self.browser.read(cx).mail_space().map(|(mail, space)| (mail.clone(), space)) else { return };
+        let submit = match self.mail_submit(mail, space) {
+            Ok(submit) => submit,
+            Err((field, why)) => return self.mail_fail(Some(field), why, cx),
+        };
+        match self.mail_setup.provider.sign_in() {
             SignIn::Password => {
                 if self.text(Field::Mail(MailField::Password)).is_empty() {
                     return self.mail_fail(Some(MailField::Password), "Enter the app password", cx);
                 }
                 let sign_in = NewSignIn::Password(self.take_mail_password());
-                let new = new(sign_in);
-                self.mail_run(cx, move || mail.add_account(new));
+                self.mail_run(cx, move || submit(sign_in));
             }
             SignIn::Google => {
                 if !matches!(self.mail_setup.google, Some(Ok(_))) {
@@ -262,7 +323,7 @@ impl<H: WebHost> SettingsView<H> {
                 // busy for up to its 5 minutes.
                 self.mail_run(cx, move || {
                     let tokens = google.finish()?;
-                    mail.add_account(new(NewSignIn::Google(tokens)))
+                    submit(NewSignIn::Google(tokens))
                 });
             }
         }
@@ -297,8 +358,9 @@ impl<H: WebHost> SettingsView<H> {
                 b.drop_google_sign_in(space, &redirect, window, cx);
                 if ok {
                     b.show_mail_of(space, window, cx);
-                } else {
-                    b.open_settings_at(Some(Tab::Mail), None, cx);
+                } else if let Some(settings) = b.settings_window {
+                    // Not open_settings_at, whose switch to the tab would close the form and its error.
+                    settings.update(cx, |_, window, _| window.activate_window()).ok();
                 }
             });
         }

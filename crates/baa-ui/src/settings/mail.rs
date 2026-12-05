@@ -144,11 +144,23 @@ impl<H: WebHost> SettingsView<H> {
     fn mail_account_row(&self, account: &Account, codes: bool, cx: &mut Context<Self>) -> Item {
         let id = account.id;
         let confirming = self.mail_setup.confirm_remove == Some(id);
+        let sign_in = !confirming && self.mail_needs_sign_in(id, cx);
         let detail = if confirming {
             format!("Remove {}? Its mail here and its sign-in go; the mail stays on the server.", account.address)
+        } else if sign_in {
+            format!("{} · Sign in again", account.address)
         } else {
             format!("{} · {}", account.address, provider_name(account.provider))
         };
+        let tone = if sign_in { surface::warn() } else { surface::muted() };
+        let detail = div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_size(px(11.5))
+            .text_color(tone)
+            .when(sign_in && !ascii(), |d| d.child(crate::icons::icon("triangle-alert", 12., tone.into())))
+            .child(SharedString::from(detail));
         let buttons = if confirming {
             let pair = div()
                 .flex()
@@ -157,7 +169,9 @@ impl<H: WebHost> SettingsView<H> {
                 .child(self.button("mail-remove-yes", "Remove", true, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_remove(id, cx))));
             drop_in(pair, ("mail-remove-confirm", id.0)).into_any_element()
         } else {
-            self.button("mail-remove", "Remove", false, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_ask_remove(Some(id), cx))).into_any_element()
+            let sign_in = sign_in.then(|| self.button("mail-account-sign-in", "Sign in again…", false, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_sign_in_again(id, cx))));
+            let remove = self.button("mail-remove", "Remove", false, cx).on_click(cx.listener(move |this, _, _, cx| this.mail_ask_remove(Some(id), cx)));
+            div().flex().gap(px(6.)).children(sign_in).child(remove).into_any_element()
         };
         let key = ("mail-account", id.0);
         let lit = if self.mail_setup.menu_for == Some(id) { 1. } else { self.motion.get(key, Feel::Hover) };
@@ -189,7 +203,7 @@ impl<H: WebHost> SettingsView<H> {
                     .flex_col()
                     .gap(px(2.))
                     .child(div().truncate().text_size(px(12.5)).child(SharedString::from(account.name.clone())))
-                    .child(div().text_size(px(11.5)).text_color(surface::muted()).child(SharedString::from(detail))),
+                    .child(detail),
             )
             .child(self.mail_codes_switch(account, codes, cx))
             .child(div().flex_none().child(buttons));
@@ -201,12 +215,11 @@ impl<H: WebHost> SettingsView<H> {
         let Some(Menus(show)) = cx.try_global::<Menus>().cloned() else { return };
         self.mail_setup.menu_for = Some(id);
         cx.notify();
-        let items = vec![
-            MenuItem::action("Copy Address", 0),
-            MenuItem::Action { label: "Verification Codes".into(), enabled, checked: on, id: 1 },
-            MenuItem::Separator,
-            MenuItem::action("Remove Account…", 2),
-        ];
+        let mut items = vec![MenuItem::action("Copy Address", 0), MenuItem::Action { label: "Verification Codes".into(), enabled, checked: on, id: 1 }, MenuItem::Separator];
+        if self.mail_needs_sign_in(id, cx) {
+            items.push(MenuItem::action("Sign In Again…", 3));
+        }
+        items.push(MenuItem::action("Remove Account…", 2));
         let (this, address) = (cx.entity().downgrade(), address.to_owned());
         show(at, items, window, cx, Box::new(move |picked, _, cx| {
             this.update(cx, |this, cx| {
@@ -215,6 +228,7 @@ impl<H: WebHost> SettingsView<H> {
                     Some(0) => cx.write_to_clipboard(ClipboardItem::new_string(address)),
                     Some(1) => this.mail_set_codes(id, !on, cx),
                     Some(2) => this.mail_ask_remove(Some(id), cx),
+                    Some(3) => this.mail_sign_in_again(id, cx),
                     _ => {}
                 }
                 cx.notify();
@@ -258,27 +272,33 @@ impl<H: WebHost> SettingsView<H> {
         let setup = &self.mail_setup;
         let provider = setup.provider;
         let providers = [Provider::ICloud, Provider::Gmail, Provider::Fastmail, Provider::Yahoo, Provider::Other];
-        let mut out = vec![
-            self.form_row(
-                "mail-form:provider",
-                "Provider",
-                self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| this.mail_pick_provider(p, cx), cx),
-            ),
-            self.form_row(
-                "mail-form:where",
-                "Where",
-                self.segments_with(
-                    "mail-where",
-                    vec![(false, format!("This Space ({space_name})").into()), (true, "Every Space".into())],
-                    setup.every_space,
-                    |this, every, cx| this.mail_set_every_space(every, cx),
-                    cx,
+        let mut out = if let Some((account, _)) = &setup.again {
+            let fixed = format!("{} · {}", account.address, provider_name(provider));
+            vec![self.form_row("mail-form:account", "Sign in again", div().text_size(px(12.5)).child(fixed).into_any_element())]
+        } else {
+            vec![
+                self.form_row(
+                    "mail-form:provider",
+                    "Provider",
+                    self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| this.mail_pick_provider(p, cx), cx),
                 ),
-            ),
-            self.form_row("mail-form:name", "Name", self.field(Field::Mail(MailField::Name), "mail-name", "Your name", 260., cx)),
-            self.form_row("mail-form:address", "Address", self.field(Field::Mail(MailField::Address), "mail-address", "you@example.com", 260., cx)),
-        ];
+                self.form_row(
+                    "mail-form:where",
+                    "Where",
+                    self.segments_with(
+                        "mail-where",
+                        vec![(false, format!("This Space ({space_name})").into()), (true, "Every Space".into())],
+                        setup.every_space,
+                        |this, every, cx| this.mail_set_every_space(every, cx),
+                        cx,
+                    ),
+                ),
+                self.form_row("mail-form:name", "Name", self.field(Field::Mail(MailField::Name), "mail-name", "Your name", 260., cx)),
+                self.form_row("mail-form:address", "Address", self.field(Field::Mail(MailField::Address), "mail-address", "you@example.com", 260., cx)),
+            ]
+        };
         let busy = setup.busy;
+        let again = setup.again.is_some();
         let go = match provider.sign_in() {
             SignIn::Password => {
                 out.push(self.form_row("mail-form:password", "App password", self.field(Field::Mail(MailField::Password), "mail-password", "App password", 260., cx)));
@@ -287,7 +307,7 @@ impl<H: WebHost> SettingsView<H> {
                     out.push(self.form_row("mail-form:smtp", "SMTP server", self.server_fields((Field::Mail(MailField::SmtpHost), Field::Mail(MailField::SmtpPort)), ("mail-smtp-host", "mail-smtp-port"), "smtp.example.com", cx)));
                     out.push(self.note("baa connects only on the standard ports: 993 or 143 for IMAP, 465 or 587 for SMTP."));
                 }
-                (if busy { "Checking sign-in…" } else { "Add account" }, "mail-add-account", true)
+                (if busy { "Checking sign-in…" } else if again { "Sign in again" } else { "Add account" }, "mail-add-account", true)
             }
             SignIn::Google => match &setup.google {
                 Some(Err(Error::NotSetUp)) => ("Google sign-in is not set up in this build yet", "mail-google", false),

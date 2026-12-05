@@ -129,9 +129,9 @@ impl<H: WebHost> Browser<H> {
                 let sign_in = self
                     .pressable(("nav-sign-in", id.0), Look::Text, true, theme, cx)
                     .child(if ascii() { "! sign in" } else { "Sign In…" })
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.open_mail_settings(cx);
+                        this.open_mail_sign_in(id, cx);
                     }));
                 let mark = (!ascii()).then(|| glyph("triangle-alert", warn, "", "Sign in again"));
                 Some(div().flex_none().flex().items_center().gap(px(4.)).children(mark).child(sign_in).into_any_element())
