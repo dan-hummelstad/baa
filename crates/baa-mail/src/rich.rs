@@ -15,9 +15,9 @@ use crate::html::{tokens, Token};
 /// A picture larger than this is refused rather than sent inline.
 pub(crate) const MAX_PICTURE: usize = 10 << 20;
 
-/// What a new message's text looks like when nothing in it sets a font: Chromium's default, which
-/// the editor page shows, so what is sent is what was written.
-pub const BODY_STYLE: &str = "font-family: Times, 'Times New Roman', serif; font-size: 16px";
+/// What a message's text looks like when nothing in it sets a font. The composer gives its
+/// editor the same style, so what is sent is what was written.
+pub const BODY_STYLE: &str = "font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 11pt";
 
 const MAX_DEPTH: usize = 256;
 
@@ -82,6 +82,8 @@ fn rewrite(html: &str, mut src: impl FnMut(&str) -> Option<String>) -> String {
     for token in tokens(html) {
         if let Some((name, depth)) = &mut skip {
             match &token {
+                // A browser ends a `<head>` that was never closed where the body starts.
+                Token::Start { name: n, .. } if name == "head" && n == "body" => skip = None,
                 Token::Start { name: n, self_closing, .. } if n == name && !self_closing => *depth += 1,
                 Token::End(n) if n == name => {
                     *depth -= 1;

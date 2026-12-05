@@ -118,6 +118,8 @@ fn script_and_its_relatives_go_with_their_content() {
     assert_eq!(clean("<noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></noscript>"), "&quot;&gt;");
     assert_eq!(clean("<!--><script>alert(1)</script>-->"), "--&gt;");
     assert_eq!(clean("<style>p{color:red}"), "");
+    assert_eq!(clean("<html><head><title>t</title><body><p>kept</p></body></html>"), "<p>kept</p>", "an unclosed head ends at the body");
+    assert_eq!(clean("<head><script>alert(1)</script><body>kept"), "kept");
     assert_eq!(clean("<plaintext><b>all of this</b>"), "");
     assert_eq!(clean("<xmp><script>alert(1)</script></xmp>x"), "x");
     assert_eq!(clean("<select><option>x</option></select><textarea>t</textarea><button>b</button>kept"), "kept");
