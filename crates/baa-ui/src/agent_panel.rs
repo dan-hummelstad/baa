@@ -635,11 +635,8 @@ impl<H: WebHost> Browser<H> {
                 for e in parse_line(&line) {
                     match e {
                         Entry::Done => p.busy = false,
-                        Entry::Notice(ref t) if needs_login(t) => p.not_logged_in = true,
-                        Entry::Notice(_) | Entry::Assistant(_) | Entry::Thinking(_) | Entry::ToolUse { .. } | Entry::User(_) => {}
-                    }
-                    if e != Entry::Done && !matches!(&e, Entry::Notice(t) if needs_login(t)) {
-                        p.chat.transcript.push(e);
+                        Entry::Notice(t) if needs_login(&t) => p.not_logged_in = true,
+                        e => p.chat.transcript.push(e),
                     }
                 }
                 // Read back up, the user stays there; the jump to latest takes them down.
@@ -659,18 +656,7 @@ impl<H: WebHost> Browser<H> {
                     self.agent.panel.chat.transcript.push(Entry::Notice(tail));
                 }
             }
-            Msg::Closed => {
-                self.agent.nonce = None;
-                let p = &mut self.agent.panel;
-                p.generation += 1;
-                p.stdin = None;
-                p.busy = false;
-                if let Some(mut child) = p.child.take() {
-                    std::thread::spawn(move || {
-                        let _ = child.wait();
-                    });
-                }
-            }
+            Msg::Closed => self.kill_agent_child(),
         }
         cx.notify();
     }
