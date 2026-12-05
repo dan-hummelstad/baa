@@ -997,8 +997,7 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
-    /// A row: thumbnail, title, detail; `sel` is how highlighted it is. The detail ends in a
-    /// host where it has one, so it is cut on the left.
+    /// A row: thumbnail, title, detail; `sel` is how highlighted it is.
     fn library_row(
         &self,
         key: crate::motion::Key,
@@ -1008,21 +1007,14 @@ impl<H: WebHost> Browser<H> {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        self.pressable(key, Look::Row(sel), true, theme, cx)
-            .h(px(ROW_H))
-            .px(px(10.))
-            .gap(px(10.))
-            .child(div().size(px(30.)).flex_none().flex().items_center().justify_center().child(thumb))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(title.text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD))
-                    .child(cut_left(div()).text_size(px(11.5)).text_color(ink_soft(theme)).child(detail)),
-            )
+        row_body(self.pressable(key, Look::Row(sel), true, theme, cx).h(px(ROW_H)), thumb, title, detail, theme)
+    }
+
+    fn favicon_thumb(&self, favicon: Option<&str>, fallback: &'static str, theme: &Theme) -> AnyElement {
+        favicon
+            .and_then(|f| self.favicons.get(f).cloned())
+            .map(|image| img(image).size(px(18.)).rounded(r(4.)).into_any_element())
+            .unwrap_or_else(|| icon(fallback, 18., theme.ink_muted).into_any_element())
     }
 
     /// The rows that are leaving, as rows that close up; each in the group it was in.
@@ -1033,32 +1025,13 @@ impl<H: WebHost> Browser<H> {
             .filter_map(|l| {
                 let t = self.motion.get(("library-leave", l.n), Feel::Glide);
                 (t > 0.01).then(|| {
-                    let thumb = l
-                        .favicon
-                        .as_ref()
-                        .and_then(|f| self.favicons.get(f).cloned())
-                        .map(|image| img(image).size(px(18.)).rounded(r(4.)).into_any_element())
-                        .unwrap_or_else(|| icon(l.icon, 18., theme.ink_muted).into_any_element());
-                    let el = div()
-                        .flex_none()
-                        .h(px(ROW_H * t))
-                        .opacity(t)
-                        .overflow_hidden()
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(div().size(px(30.)).flex_none().flex().items_center().justify_center().child(thumb))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .child(div().truncate().text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD).child(l.title.clone()))
-                                .child(cut_left(div()).text_size(px(11.5)).text_color(ink_soft(theme)).child(l.detail.clone())),
-                        );
+                    let el = row_body(
+                        div().flex_none().h(px(ROW_H * t)).opacity(t).overflow_hidden().flex().items_center(),
+                        self.favicon_thumb(l.favicon.as_deref(), l.icon, theme),
+                        div().truncate().child(l.title.clone()),
+                        l.detail.clone(),
+                        theme,
+                    );
                     (l.at, Row { group: ago(now, l.at), el: el.into_any_element(), counted: false, hl: false })
                 })
             })
@@ -1207,12 +1180,7 @@ impl<H: WebHost> Browser<H> {
                 .justify_center()
                 .rounded(r(8.))
                 .bg(theme.glass_strong)
-                .child(
-                    favicon
-                        .and_then(|f| self.favicons.get(&f).cloned())
-                        .map(|image| img(image).size(px(18.)).rounded(r(4.)).into_any_element())
-                        .unwrap_or_else(|| icon("globe", 18., theme.ink_muted).into_any_element()),
-                )
+                .child(self.favicon_thumb(favicon.as_deref(), "globe", theme))
                 .into_any_element();
             let hl = focused && library.highlight == Some(n);
             let key = ("library-archived", id.0);
@@ -1304,6 +1272,24 @@ impl<H: WebHost> Browser<H> {
 const DOWNLOADING: &str = "Downloading";
 /// A Downloads or Archived Tabs row.
 const ROW_H: f32 = 52.;
+
+/// A row's thumbnail, title and detail. The detail ends in a host where it has one, so it is
+/// cut on the left.
+fn row_body<E: ParentElement + Styled>(el: E, thumb: AnyElement, title: gpui::Div, detail: String, theme: &Theme) -> E {
+    el.px(px(10.))
+        .gap(px(10.))
+        .child(div().size(px(30.)).flex_none().flex().items_center().justify_center().child(thumb))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(title.text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD))
+                .child(cut_left(div()).text_size(px(11.5)).text_color(ink_soft(theme)).child(detail)),
+        )
+}
 
 /// A download the filter's kind and every word of the search keep.
 fn keeps(filter: Kind, query: &str, path: &str, url: &str) -> bool {
