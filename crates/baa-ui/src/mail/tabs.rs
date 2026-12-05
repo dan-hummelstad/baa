@@ -86,11 +86,10 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    pub(crate) fn render_mail_tabs(&self, _theme: &Theme, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_mail_tabs(&self, paper: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(ui) = &self.mail else { return div().into_any_element() };
         let front = ui.state.tab();
         let dim: Hsla = surface::muted().into();
-        let paper = self.theme().paper();
         let tab = |key: Key, of: Tab, cx: &mut Context<Self>| {
             let lit = front == of;
             let (h, p) = self.touch(key, true);
@@ -118,7 +117,7 @@ impl<H: WebHost> Browser<H> {
             let subject = reader.message().map(|m| m.subject.trim()).filter(|s| !s.is_empty()).unwrap_or("(no subject)").to_owned();
             let key = ("mail-tab-preview", 0);
             let shown = self.lit(key) > 0.01 || front == Tab::Preview;
-            let close = self.close_button(("mail-tab-preview-x", 0), shown, &paper, cx, |this, cx| this.close_preview(cx));
+            let close = self.close_button(("mail-tab-preview-x", 0), shown, paper, cx, |this, cx| this.close_preview(cx));
             // Italic, as an editor marks its preview tab: the next conversation opened replaces it.
             let el = tab(key, Tab::Preview, cx)
                 .debug_selector(|| "mail-tab-preview".into())
@@ -138,7 +137,7 @@ impl<H: WebHost> Browser<H> {
             };
             let key = ("mail-draft-tab", id.0);
             let hovered = self.lit(key) > 0.01;
-            let close = self.close_button(("mail-draft-tab-x", id.0), hovered || front == Tab::Draft(id), &paper, cx, move |this, cx| this.request_close_draft(id, cx));
+            let close = self.close_button(("mail-draft-tab-x", id.0), hovered || front == Tab::Draft(id), paper, cx, move |this, cx| this.request_close_draft(id, cx));
             // A draft with changes shows its dot where the × is until the pointer is on the tab.
             let dot = draft.dirty && !hovered;
             let el = tab(key, Tab::Draft(id), cx)
@@ -154,7 +153,7 @@ impl<H: WebHost> Browser<H> {
             let el = if long(&name) { self.tip(el, name, None) } else { el };
             drop_in(el, ("mail-draft-tab-in", id.0)).into_any_element()
         }).collect::<Vec<_>>();
-        let plus = self.pressable(("mail-new-message", 0), Look::Icon("plus"), true, &paper, cx).on_click(cx.listener(|this, _, window, cx| this.new_message(window, cx)));
+        let plus = self.pressable(("mail-new-message", 0), Look::Icon("plus"), true, paper, cx).on_click(cx.listener(|this, _, window, cx| this.new_message(window, cx)));
         let plus = self.tip(plus, "New Message", Some(Box::new(crate::actions::NewMessage)));
         div()
             .flex()

@@ -83,14 +83,13 @@ impl<H: WebHost> Browser<H> {
     /// own toolbar). The list's tab
     /// beside no reading pane leaves the message's own commands to the preview, which also
     /// has the way back to the list. A narrow row wraps.
-    pub(crate) fn render_commands(&self, tab: Tab, _theme: &Theme, _window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn render_commands(&self, tab: Tab, paper: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ui = self.mail.as_ref().filter(|_| !matches!(tab, Tab::Draft(_)))?;
         let message = ui.reader.as_ref().and_then(|r| r.message())?;
         let preview = tab == Tab::Preview;
         let list_only = !preview && !ui.wide();
         let (flagged, unread) = (message.flagged, message.unread);
         let can_archive = self.archive_of(message.account).is_some();
-        let paper = self.theme().paper();
         let items = COMMANDS.iter().filter(|(command, ..)| !list_only || !matches!(command, Command::Reply | Command::ReplyAll | Command::Forward)).map(|&(command, glyph, label, ascii_label)| {
             let label = match command {
                 Command::Flag if flagged => if ascii() { "⚑ Unflag" } else { "Unflag" },
@@ -100,7 +99,7 @@ impl<H: WebHost> Browser<H> {
             };
             let enabled = command != Command::Archive || can_archive;
             let el = self
-                .pressable(("mail-command", command as u64), Look::Bare(Some(glyph)), enabled, &paper, cx)
+                .pressable(("mail-command", command as u64), Look::Bare(Some(glyph)), enabled, paper, cx)
                 .occlude()
                 .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.run_mail_command(command, e.position(), window, cx)))
                 .child(label);
@@ -119,7 +118,7 @@ impl<H: WebHost> Browser<H> {
         }).collect::<Vec<_>>();
         let back = preview.then(|| {
             let title = self.list_title().0;
-            self.pressable(("mail-back", 0), Look::Bare(None), true, &paper, cx)
+            self.pressable(("mail-back", 0), Look::Bare(None), true, paper, cx)
                 .occlude()
                 .debug_selector(|| "mail-back".into())
                 .mr(px(6.))

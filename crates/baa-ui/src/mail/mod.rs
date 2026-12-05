@@ -498,9 +498,9 @@ impl<H: WebHost> Browser<H> {
 
     /// A button on the mail card, `Look::Quiet` on paper; `primary` fills it with the card's
     /// ink, as the mocks draw Send.
-    pub(crate) fn mail_button(&self, id: &'static str, n: u64, primary: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(crate) fn mail_button(&self, id: &'static str, n: u64, primary: bool, paper: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = (id, n);
-        let el = self.pressable(key, Look::Quiet, true, &self.theme().paper(), cx);
+        let el = self.pressable(key, Look::Quiet, true, paper, cx);
         if !primary {
             return el;
         }
@@ -575,18 +575,19 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn render_view(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(mail) = &self.mail else { return div().into_any_element() };
         let tab = mail.state.tab();
-        let commands = self.render_commands(tab, theme, window, cx);
+        let paper = theme.paper();
+        let commands = self.render_commands(tab, &paper, cx);
         let body = match tab {
-            Tab::Draft(_) => self.render_composer(theme, window, cx),
-            Tab::Preview => self.render_reader(theme, window, cx),
+            Tab::Draft(_) => self.render_composer(&paper, window, cx),
+            Tab::Preview => self.render_reader(&paper, window, cx),
             Tab::List if mail.wide() => div()
                 .size_full()
                 .flex()
-                .child(self.render_list(true, theme, window, cx))
+                .child(self.render_list(true, theme, &paper, cx))
                 .child(div().w(px(1.)).h_full().bg(surface::line()))
-                .child(div().flex_1().min_w_0().h_full().child(self.render_reader(theme, window, cx)))
+                .child(div().flex_1().min_w_0().h_full().child(self.render_reader(&paper, window, cx)))
                 .into_any_element(),
-            Tab::List => self.render_list(false, theme, window, cx),
+            Tab::List => self.render_list(false, theme, &paper, cx),
         };
         div()
             .size_full()
@@ -594,7 +595,7 @@ impl<H: WebHost> Browser<H> {
             .flex_col()
             .bg(surface::bg())
             .text_color(surface::ink())
-            .child(self.render_mail_tabs(theme, window, cx))
+            .child(self.render_mail_tabs(&paper, cx))
             .children(commands)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()

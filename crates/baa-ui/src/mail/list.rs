@@ -158,7 +158,7 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    fn render_pills(&self, view: &View, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_pills(&self, view: &View, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shown = self.settings.mail.categories
             && view.search.is_empty()
             && matches!(view.filter, Filter::All | Filter::Category(_))
@@ -171,7 +171,7 @@ impl<H: WebHost> Browser<H> {
             let unread = category.is_some() && ui.mail.unread(&View { filter, ..view.clone() }) > 0;
             let ink: Hsla = if on { theme.ink } else { surface::icon().into() };
             let mut pill = self
-                .pressable(("mail-pill", i as u64), Look::Chip(on), true, &theme.paper(), cx)
+                .pressable(("mail-pill", i as u64), Look::Chip(on), true, paper, cx)
                 .when(ascii(), |d| d.px(px(12.)))
                 .when(!ascii(), |d| d.child(icon(glyph, 14., ink)))
                 .when(on || ascii(), |d| d.child(name))
@@ -222,7 +222,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// The list: a column beside the reading pane when `beside`, else across the mail view.
-    pub(crate) fn render_list(&self, beside: bool, theme: &Theme, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_list(&self, beside: bool, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let col = div().h_full().flex().flex_col();
         let col = if beside { col.w(px(380.)).flex_none() } else { col.w_full() };
         let (Some(ui), Some((mail, space))) = (&self.mail, self.mail_space()) else { return col.into_any_element() };
@@ -250,7 +250,7 @@ impl<H: WebHost> Browser<H> {
         let chips = (accounts.len() > 1).then(|| {
             let chip = |key: u64, label: String, dot: Option<Hsla>, n: u32, account: Option<AccountId>, cx: &mut Context<Self>| {
                 let on = view.account == account;
-                self.pressable(("mail-chip", key), Look::Chip(on), true, &theme.paper(), cx)
+                self.pressable(("mail-chip", key), Look::Chip(on), true, paper, cx)
                     .h(px(22.))
                     .px(px(8.))
                     .gap(px(5.))
@@ -270,21 +270,21 @@ impl<H: WebHost> Browser<H> {
         // A first sync has nothing to show yet: that is loading, not an empty folder.
         let first_sync = ui.synced_at.is_none() && accounts.iter().any(|a| ui.status.get(&a.id) == Some(&SyncState::Syncing));
         let body = if accounts.is_empty() {
-            self.list_empty(State::Empty("mail"), "No mail account in this Space", true, theme, cx)
+            self.list_empty(State::Empty("mail"), "No mail account in this Space", true, theme, paper, cx)
         } else if count == 0 && searching {
             let clear = self
-                .pressable(("mail-clear-search", 0), Look::Text, true, &theme.paper(), cx)
+                .pressable(("mail-clear-search", 0), Look::Text, true, paper, cx)
                 .child("Clear Search")
                 .on_click(cx.listener(|this, _, _, cx| this.clear_search(cx)))
                 .into_any_element();
-            view_state(State::Empty("search"), format!("No messages match “{}”", view.search), Some(clear), &theme.paper()).size_full().into_any_element()
+            view_state(State::Empty("search"), format!("No messages match “{}”", view.search), Some(clear), paper).size_full().into_any_element()
         } else if count == 0 && first_sync {
-            self.list_empty(State::Loading, "Getting your mail…", false, theme, cx)
+            self.list_empty(State::Loading, "Getting your mail…", false, theme, paper, cx)
         } else if count == 0 {
-            self.list_empty(State::Empty("inbox"), "Nothing here", false, theme, cx)
+            self.list_empty(State::Empty("inbox"), "Nothing here", false, theme, paper, cx)
         } else {
-            let theme = *theme;
-            gpui::uniform_list("mail-rows", count, cx.processor(move |this, range: Range<usize>, _, cx| this.list_rows(&theme, range, cx)))
+            let (theme, paper) = (*theme, *paper);
+            gpui::uniform_list("mail-rows", count, cx.processor(move |this, range: Range<usize>, _, cx| this.list_rows(&theme, &paper, range, cx)))
                 .size_full()
                 .track_scroll(&ui.list)
                 .into_any_element()
@@ -306,22 +306,22 @@ impl<H: WebHost> Browser<H> {
                 .child(div().truncate().child(line))
         });
 
-        let pills = self.render_pills(&view, theme, cx);
+        let pills = self.render_pills(&view, theme, paper, cx);
         let body = self.with_menu(div().id("mail-list-body").flex_1().min_h_0().child(body), ("mail-list-body", 0), MenuKind::MailList, cx);
         col.child(header).children(pills).children(chips).child(body).children(status).into_any_element()
     }
 
-    fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let add = add.then(|| {
             self.pressable(("mail-add-account-button", 0), Look::Filled, true, theme, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.open_mail_settings(cx)))
                 .child("Add an account")
                 .into_any_element()
         });
-        view_state(state, text, add, &theme.paper()).size_full().into_any_element()
+        view_state(state, text, add, paper).size_full().into_any_element()
     }
 
-    fn list_rows(&self, theme: &Theme, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn list_rows(&self, theme: &Theme, paper: &Theme, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let (Some(ui), Some((mail, space))) = (&self.mail, self.mail_space()) else { return Vec::new() };
         let Some(view) = ui.view() else { return Vec::new() };
         let accounts = mail.accounts(space);
@@ -338,7 +338,7 @@ impl<H: WebHost> Browser<H> {
                 };
                 let index = start + n;
                 let drop = if index >= ui.closing { close } else { 0. };
-                self.list_row(theme, index, row, dot, now, drop, cx)
+                self.list_row(theme, paper, index, row, dot, now, drop, cx)
             })
             .collect()
     }
@@ -346,7 +346,7 @@ impl<H: WebHost> Browser<H> {
     /// `drop`: how far it still sits below its place, while the list closes up over a row
     /// that left.
     #[allow(clippy::too_many_arguments)]
-    fn list_row(&self, theme: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, drop: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn list_row(&self, theme: &Theme, paper: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, drop: f32, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.mail.as_ref().is_some_and(|ui| ui.state.selected == Some(row.thread));
         let thread = row.thread;
         let mark = |name: &'static str, glyph: &'static str, c: Hsla| if ascii() { div().text_size(px(11.)).text_color(c).child(glyph).into_any_element() } else { icon(name, 12., c).into_any_element() };
@@ -376,7 +376,6 @@ impl<H: WebHost> Browser<H> {
         let (h, p) = self.touch(key, true);
         let sel = self.follow(key, selected, cx);
         let offset = self.motion.get(swipe_key(thread), Feel::Glide);
-        let paper = theme.paper();
         let unread = row.unread;
         let dot_key = ("mail-dot", index as u64);
         let ring = self.lit(dot_key).max(h * 0.5);
@@ -399,7 +398,7 @@ impl<H: WebHost> Browser<H> {
                 false => div().size(px(8.)).rounded_full().border_1().border_color(fade(dot, ring)),
             });
         let dot = self.tip(self.wire(dot, dot_key, true, cx), if unread { "Mark as Read" } else { "Mark as Unread" }, Some(Box::new(actions::ToggleRead)));
-        let quick = (h > 0.01 && offset == 0.).then(|| self.quick_actions(index, thread, row, h, &paper, cx));
+        let quick = (h > 0.01 && offset == 0.).then(|| self.quick_actions(index, thread, row, h, paper, cx));
         let card = div()
             .relative()
             .left(px(offset))

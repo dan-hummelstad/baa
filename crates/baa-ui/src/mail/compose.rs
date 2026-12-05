@@ -908,15 +908,14 @@ impl<H: WebHost> Browser<H> {
     /// A recipient: its name (or address), hover and press, picked by a click, back to text on
     /// a double-click, a right-click menu, and a drag to another of To, Cc and Bcc.
     #[allow(clippy::too_many_arguments)]
-    fn recipient_chip(&self, id: DraftId, field: Field, i: usize, a: &Address, picked: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn recipient_chip(&self, id: DraftId, field: Field, i: usize, a: &Address, picked: bool, paper: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let n = ((field as u64) << 8) | i as u64;
         let key = ("mail-chip", n);
-        let paper = self.theme().paper();
         let accent = paper.accent;
-        let x_theme = if picked { Theme { ink: on_accent(), ink_muted: on_accent(), ..paper } } else { paper };
+        let x_theme = if picked { Theme { ink: on_accent(), ink_muted: on_accent(), ..*paper } } else { *paper };
         let label: SharedString = display_name(a).to_owned().into();
         let el = self
-            .pressable(key, Look::Tag, true, &paper, cx)
+            .pressable(key, Look::Tag, true, paper, cx)
             .max_w(px(280.))
             .when(picked && ascii(), |d| d.border_color(accent).text_color(accent))
             .when(picked && !ascii(), |d| d.bg(accent).text_color(on_accent()))
@@ -939,14 +938,13 @@ impl<H: WebHost> Browser<H> {
     /// An attached file: its kind's icon, name and size, a ×, and a right-click menu. One that
     /// can no longer be read says so.
     #[allow(clippy::too_many_arguments)]
-    fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, cx: &mut Context<Self>) -> impl IntoElement {
+    fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = ("mail-file", i as u64);
-        let paper = self.theme().paper();
         let name = file_name(path);
         let glyph = if size.is_none() { "triangle-alert" } else { crate::library::file_kind(&path.to_string_lossy()).2 };
         let warn: Hsla = surface::warn().into();
         let el = self
-            .pressable(key, Look::Tag, true, &paper, cx)
+            .pressable(key, Look::Tag, true, paper, cx)
             .h(px(24.))
             .px(px(7.))
             .max_w(px(300.))
@@ -958,7 +956,7 @@ impl<H: WebHost> Browser<H> {
                 Some(size) => crate::prompts::bytes(size as i64),
                 None => "can't be read".into(),
             }))
-            .child(self.chip_x(("mail-file-x", i as u64), &paper, move |this, cx| this.remove_attachment(id, i, cx), cx));
+            .child(self.chip_x(("mail-file-x", i as u64), paper, move |this, cx| this.remove_attachment(id, i, cx), cx));
         let el = self.with_menu(el, key, MenuKind::MailAttachment(id, i), cx);
         let tip = match size {
             Some(_) => name,
@@ -967,10 +965,9 @@ impl<H: WebHost> Browser<H> {
         drop_in(self.tip(el, tip, None), ("mail-file-in", i as u64))
     }
 
-    pub(crate) fn render_composer(&self, _theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_composer(&self, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(c) = self.mail.as_ref().and_then(|m| m.front_draft()) else { return div().into_any_element() };
         let id = c.id;
-        let paper = self.theme().paper();
         let (ink, dim): (Hsla, Hsla) = (surface::ink().into(), surface::muted().into());
         let accounts = self.mail_space().map(|(m, s)| m.accounts(s)).unwrap_or_default();
         let from = accounts.iter().find(|a| a.id == c.from).map_or_else(|| "—".to_owned(), account_label);
@@ -997,7 +994,7 @@ impl<H: WebHost> Browser<H> {
                     .child(div().text_size(px(11.)).text_color(dim).truncate().child(format!("draft · {space_name}"))),
             )
             .child(self.tip(
-                self.pressable(("mail-compose-close", 0), Look::Icon("x"), true, &paper, cx).on_click(cx.listener(move |this, _, _, cx| this.request_close_draft(id, cx))),
+                self.pressable(("mail-compose-close", 0), Look::Icon("x"), true, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.request_close_draft(id, cx))),
                 "Close",
                 Some(Box::new(crate::actions::CloseTab)),
             ));
@@ -1013,7 +1010,7 @@ impl<H: WebHost> Browser<H> {
         for (n, (text, command, name, keys)) in commands.into_iter().enumerate() {
             let script = format!("{EDITOR_DOCUMENT}.execCommand('{command}')");
             let el = self
-                .mail_button("mail-format", n as u64, false, cx)
+                .mail_button("mail-format", n as u64, false, paper, cx)
                 .min_w(px(28.))
                 .when(n == 0, |d| d.font_weight(gpui::FontWeight::BOLD))
                 .when(n == 1, |d| d.italic())
@@ -1024,11 +1021,11 @@ impl<H: WebHost> Browser<H> {
         }
         // ponytail: the toolbar does not show the selection's state — the ceiling is a page-to-host channel, which ABI 17 could carry
         let link = self
-            .mail_button("mail-format", 5, false, cx)
+            .mail_button("mail-format", 5, false, paper, cx)
             .on_click(cx.listener(move |this, _, window, cx| this.format(id, link_script(), window, cx)))
             .child(if ascii() { "↗Link".into_any_element() } else { icon("link", 12., surface::icon().into()).into_any_element() })
             .when(!ascii(), |d| d.child("Link"));
-        let attach = self.pressable(("mail-attach", 0), Look::Icon("paperclip"), true, &paper, cx).on_click(cx.listener(move |this, _, _, cx| this.attach_files(id, cx)));
+        let attach = self.pressable(("mail-attach", 0), Look::Icon("paperclip"), true, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.attach_files(id, cx)));
         format = format
             .child(self.tip(link, "Link: select a web address in the message, then click", None))
             .child(div().flex_1())
@@ -1041,7 +1038,7 @@ impl<H: WebHost> Browser<H> {
 
         let from_key = ("mail-from", 0);
         let from_button = self
-            .pressable(from_key, Look::Quiet, true, &paper, cx)
+            .pressable(from_key, Look::Quiet, true, paper, cx)
             .min_w_0()
             .max_w(px(420.))
             .text_size(px(13.))
@@ -1052,9 +1049,9 @@ impl<H: WebHost> Browser<H> {
 
         let accent = paper.accent;
         let recipient_row = |field: Field, name: &'static str, cx: &mut Context<Self>| {
-            let chips = c.chips(field).iter().enumerate().map(|(i, a)| self.recipient_chip(id, field, i, a, c.picked == Some((field, i)), cx)).collect::<Vec<_>>();
+            let chips = c.chips(field).iter().enumerate().map(|(i, a)| self.recipient_chip(id, field, i, a, c.picked == Some((field, i)), paper, cx)).collect::<Vec<_>>();
             let more = (field == Field::To && !c.cc_open()).then(|| {
-                let el = self.pressable(("mail-cc-toggle", 0), Look::Text, true, &paper, cx).on_click(cx.listener(move |this, _, window, cx| {
+                let el = self.pressable(("mail-cc-toggle", 0), Look::Text, true, paper, cx).on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(c) = this.composer_mut(id) {
                         c.show_cc = true;
                     }
@@ -1093,7 +1090,7 @@ impl<H: WebHost> Browser<H> {
 
         let dropping = c.drop_over && cx.has_active_drag();
         let attachments = (!c.attachments.is_empty() || dropping).then(|| {
-            let chips = c.attachments.iter().enumerate().map(|(i, (path, size))| self.attachment_chip(id, i, path, *size, dim, cx).into_any_element()).collect::<Vec<_>>();
+            let chips = c.attachments.iter().enumerate().map(|(i, (path, size))| self.attachment_chip(id, i, path, *size, dim, paper, cx).into_any_element()).collect::<Vec<_>>();
             let total: u64 = c.attachments.iter().filter_map(|(_, s)| *s).sum();
             let large = (total > LARGE).then(|| {
                 div()
@@ -1138,9 +1135,9 @@ impl<H: WebHost> Browser<H> {
             drop_in(line, ("mail-compose-error", id.0))
         });
         let ask = c.ask_close.then(|| {
-            let save = self.mail_button("mail-ask-save", 0, true, cx).on_click(cx.listener(move |this, _, _, cx| this.save_and_close(id, cx))).child("Save");
-            let drop = self.mail_button("mail-ask-drop", 0, false, cx).on_click(cx.listener(move |this, _, _, cx| this.drop_changes(id, cx))).child("Don't save");
-            let cancel = self.mail_button("mail-ask-cancel", 0, false, cx).on_click(cx.listener(move |this, _, window, cx| this.cancel_close(id, window, cx))).child("Cancel");
+            let save = self.mail_button("mail-ask-save", 0, true, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.save_and_close(id, cx))).child("Save");
+            let drop = self.mail_button("mail-ask-drop", 0, false, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.drop_changes(id, cx))).child("Don't save");
+            let cancel = self.mail_button("mail-ask-cancel", 0, false, paper, cx).on_click(cx.listener(move |this, _, window, cx| this.cancel_close(id, window, cx))).child("Cancel");
             let sheet = div()
                 .id("mail-close-ask")
                 .debug_selector(|| "mail-close-ask".into())
@@ -1174,7 +1171,7 @@ impl<H: WebHost> Browser<H> {
             saved_label(c.saved_at)
         };
         let send = self
-            .mail_button("mail-send", 0, true, cx)
+            .mail_button("mail-send", 0, true, paper, cx)
             .debug_selector(|| "mail-send".into())
             .when(blocker.is_some() || c.sending, |d| d.opacity(0.55))
             .when(c.sending, |d| d.child(spinner(12., surface::bg().into())))
@@ -1195,9 +1192,9 @@ impl<H: WebHost> Browser<H> {
             .border_t_1()
             .border_color(surface::line())
             .child(send)
-            .child(self.mail_button("mail-save", 0, false, cx).on_click(cx.listener(move |this, _, _, cx| this.save_draft_now(id, cx))).child("Save draft"))
+            .child(self.mail_button("mail-save", 0, false, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.save_draft_now(id, cx))).child("Save draft"))
             .child(self.tip(
-                self.mail_button("mail-discard", 0, false, cx).on_click(cx.listener(move |this, _, _, cx| this.discard(id, cx))).child("Discard"),
+                self.mail_button("mail-discard", 0, false, paper, cx).on_click(cx.listener(move |this, _, _, cx| this.discard(id, cx))).child("Discard"),
                 "Delete this draft (it can be undone)",
                 None,
             ))
