@@ -293,6 +293,35 @@ fn tab_and_shift_tab_walk_the_fields_to_the_body_and_right_arrow_stays(cx: &mut 
 }
 
 #[gpui::test]
+fn tab_and_the_format_buttons_leave_the_keyboard_on_a_claude_approval_sheet(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    open(&b, cx, "https://github.com/");
+    b.update_in(cx, |b, window, cx| b.show_mail(true, window, cx));
+    let id = new_message(&b, cx);
+    cx.simulate_input("ola");
+    b.update(cx, |b, cx| b.set_claude_enabled(true, cx));
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let click = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "click", "arguments": {"x": 1, "y": 2}}});
+    b.update_in(cx, |b, window, cx| b.agent_message(1, &click.to_string(), tx, window, cx));
+    cx.run_until_parked();
+    assert_eq!(b.read_with(cx, |b, _| b.agent.asks.len()), 1, "the sheet is up");
+
+    let page = editor(&b, cx);
+    let sheet_has_keyboard = |cx: &mut VisualTestContext| {
+        let (body, sheet) = (page.read_with(cx, |p, _| p.focus.clone()), b.read_with(cx, |b, _| b.input_focus.clone()));
+        cx.update(|window, _| !body.is_focused(window) && sheet.is_focused(window))
+    };
+    b.update_in(cx, |b, window, cx| b.focus_mail_field(Field::Subject, window, cx));
+    cx.simulate_keystrokes("tab");
+    assert!(sheet_has_keyboard(cx), "Tab from Subject");
+    b.update_in(cx, |b, window, cx| b.format(id, String::new(), window, cx));
+    assert!(sheet_has_keyboard(cx), "a format button");
+    b.update(cx, |b, cx| b.request_close_draft(id, cx));
+    cx.run_until_parked();
+    assert!(drawn(cx, "mail-close-ask") && sheet_has_keyboard(cx), "the close sheet");
+}
+
+#[gpui::test]
 fn return_in_the_subject_goes_to_the_body(cx: &mut gpui::TestAppContext) {
     let (b, cx, _mail, _) = with_account(cx);
     new_message(&b, cx);

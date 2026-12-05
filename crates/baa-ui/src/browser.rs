@@ -802,6 +802,12 @@ impl<H: WebHost> Browser<H> {
         window.focus(&self.page_focus(cx), cx);
     }
 
+    /// `focus_page`'s rule for a page or field of the shell's own (the composer's body).
+    pub(crate) fn focus_unless_prompt(&self, focus: &FocusHandle, window: &mut Window, cx: &mut gpui::App) {
+        let prompt = self.active_dialog().is_some() || !self.agent.asks.is_empty();
+        window.focus(if prompt { &self.input_focus } else { focus }, cx);
+    }
+
     /// Where `focus_page` puts the keyboard: the page in front, else mail, else the window.
     pub(crate) fn page_focus(&self, cx: &gpui::App) -> FocusHandle {
         self.active_page()

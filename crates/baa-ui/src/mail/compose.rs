@@ -407,12 +407,9 @@ impl<H: WebHost> Browser<H> {
 
     /// Gives `focus` the keyboard once this update is done, unless a prompt holds it.
     fn focus_soon(&self, focus: FocusHandle, cx: &mut Context<Self>) {
-        if self.active_dialog().is_some() {
-            return;
-        }
-        let window = self.window_handle();
+        let (window, this) = (self.window_handle(), cx.entity().downgrade());
         cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| window.focus(&focus, cx));
+            let _ = window.update(cx, |_, window, cx| this.update(cx, |b, cx| b.focus_unless_prompt(&focus, window, cx)));
         });
     }
 
@@ -763,9 +760,7 @@ impl<H: WebHost> Browser<H> {
 
     fn focus_body(&mut self, id: DraftId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.composer(id).and_then(|c| c.page.clone()) else { return };
-        if self.active_dialog().is_none() {
-            window.focus(&page.read(cx).focus_handle(cx), cx);
-        }
+        self.focus_unless_prompt(&page.read(cx).focus_handle(cx), window, cx);
     }
 
     pub(crate) fn on_compose_key(&mut self, field: Field, key: Key, ks: &Keystroke, before: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -896,12 +891,10 @@ impl<H: WebHost> Browser<H> {
         ]
     }
 
-    fn format(&mut self, id: DraftId, script: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn format(&mut self, id: DraftId, script: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.composer(id).and_then(|c| c.page.clone()) else { return };
         page.read(cx).eval(&script);
-        if self.active_dialog().is_none() {
-            window.focus(&page.read(cx).focus_handle(cx), cx);
-        }
+        self.focus_unless_prompt(&page.read(cx).focus_handle(cx), window, cx);
         self.mark_unsaved(id, cx);
     }
 
