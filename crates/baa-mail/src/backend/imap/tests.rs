@@ -547,3 +547,10 @@ fn an_empty_or_nil_body_is_an_empty_message_and_no_body_at_all_is_an_error() {
     let unreadable = body_served_as(b"* 1 FETCH (UID 7 X-UNKNOWN 1)\r\n".to_vec()).unwrap_err();
     assert_eq!(unreadable.to_string(), "The mail server sent this message in a form baa cannot read");
 }
+
+#[test]
+fn a_refusal_shows_at_most_two_hundred_characters_of_the_servers_text() {
+    assert_eq!(refused("FETCH", "try later"), Error::Other("The mail server refused FETCH: try later".into()));
+    let Error::Other(long) = refused("FETCH", &"é".repeat(5000)) else { panic!() };
+    assert_eq!(long, format!("The mail server refused FETCH: {}…", "é".repeat(200)));
+}

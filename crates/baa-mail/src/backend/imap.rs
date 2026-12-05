@@ -304,7 +304,7 @@ impl Session {
         let name = body.name();
         self.exec(body)?.map_err(|text| {
             log::debug!("imap: {name} refused: {text}");
-            Error::Other(format!("The mail server refused {name}: {text}"))
+            refused(name, &text)
         })
     }
 
@@ -616,7 +616,7 @@ impl Session {
             loop {
                 match self.next(ANSWER)?.ok_or_else(lost)? {
                     Event::IdleAccepted { .. } => break,
-                    Event::IdleRejected { status, .. } => return Err(Error::Other(format!("The mail server refused IDLE: {}", status_text(&status)))),
+                    Event::IdleRejected { status, .. } => return Err(refused("IDLE", &status_text(&status))),
                     Event::DataReceived { .. } => return self.stop_idle().map(|()| true),
                     _ => {}
                 }
@@ -698,6 +698,16 @@ fn literal_at(bytes: &[u8]) -> Option<(usize, usize)> {
     let close = inner.iter().position(|&b| b == b'}')?;
     let n = std::str::from_utf8(&inner[..close]).ok()?.trim_end_matches('+').parse().ok()?;
     inner[close + 1..].starts_with(b"\r\n").then_some((n, tilde + close + 4))
+}
+
+/// The server's words reach the user: cut short, so a server cannot fill the reader with them.
+fn refused(command: &str, text: &str) -> Error {
+    const MAX_CHARS: usize = 200;
+    let text = match text.char_indices().nth(MAX_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_owned(),
+    };
+    Error::Other(format!("The mail server refused {command}: {text}"))
 }
 
 fn status_text(status: &Status) -> String {
