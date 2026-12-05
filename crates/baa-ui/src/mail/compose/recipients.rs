@@ -77,7 +77,6 @@ impl<H: WebHost> Browser<H> {
         true
     }
 
-    /// `commit_field` for each of `fields`; true when anything moved.
     pub(super) fn commit_fields(&mut self, id: DraftId, fields: impl IntoIterator<Item = Field>) -> bool {
         fields.into_iter().fold(false, |any, f| self.commit_field(id, f) | any)
     }
