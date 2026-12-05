@@ -77,13 +77,25 @@ fn civil(days: u64) -> (i64, usize, u64) {
     (yoe + era * 400 + (month <= 2) as i64, month, day)
 }
 
-/// `secs` on the local clock: shifted by the time zone's offset from UTC then.
-fn local(secs: u64) -> u64 {
+fn local_tm(secs: u64) -> Option<libc::tm> {
     let t = secs as libc::time_t;
     // SAFETY: `localtime_r` only writes the `tm` it is given, which is zeroed and ours.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let offset = if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() { 0 } else { tm.tm_gmtoff };
-    secs.saturating_add_signed(offset)
+    (!unsafe { libc::localtime_r(&t, &mut tm) }.is_null()).then_some(tm)
+}
+
+/// `secs` on the local clock: shifted by the time zone's offset from UTC then.
+fn local(secs: u64) -> u64 {
+    secs.saturating_add_signed(local_tm(secs).map_or(0, |tm| tm.tm_gmtoff))
+}
+
+/// "Tuesday 3 December 2026 at 14:05" on the local clock.
+pub(crate) fn full_date(secs: u64) -> String {
+    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let Some(tm) = local_tm(secs) else { return String::new() };
+    let (day, month) = (DAYS[tm.tm_wday.rem_euclid(7) as usize], MONTHS[tm.tm_mon.rem_euclid(12) as usize]);
+    format!("{day} {} {month} {} at {:02}:{:02}", tm.tm_mday, 1900 + tm.tm_year, tm.tm_hour, tm.tm_min)
 }
 
 fn short_date(secs: u64, now: u64) -> String {

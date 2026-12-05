@@ -86,19 +86,6 @@ fn people(list: &[Address]) -> String {
     list.iter().map(|a| a.email.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// "Tuesday 3 December 2026 at 14:05" on the local clock.
-fn full_date(secs: u64) -> String {
-    const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    let t = secs as libc::time_t;
-    // SAFETY: `localtime_r` only writes the `tm` it is given, which is zeroed and ours.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return String::new();
-    }
-    let (day, month) = (DAYS[tm.tm_wday.rem_euclid(7) as usize], MONTHS[tm.tm_mon.rem_euclid(12) as usize]);
-    format!("{day} {} {month} {} at {:02}:{:02}", tm.tm_mday, 1900 + tm.tm_year, tm.tm_hour, tm.tm_min)
-}
 
 /// The sender's name made safe to show, split so the extension is never what gets cut:
 /// "a-very-long-na… .exe".
@@ -588,7 +575,7 @@ impl<H: WebHost> Browser<H> {
         );
         let date = self.tip(
             div().id("mail-date").flex_none().text_size(px(11.5)).text_color(surface::muted()).child(crate::mail::list::when(message.date)),
-            full_date(message.date),
+            crate::mail::list::full_date(message.date),
             None,
         );
         div()

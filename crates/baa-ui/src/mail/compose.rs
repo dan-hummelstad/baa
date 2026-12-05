@@ -2,7 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use baa_mail::{parse_addresses, Account, AccountId, Address, Draft, DraftId, MessageId, Preview, Tab};
@@ -48,7 +48,9 @@ pub(crate) struct Composer<H: WebHost> {
     text: String,
     /// Changed since the last save: the tab's dot.
     pub(crate) dirty: bool,
-    saved_at: Option<Instant>,
+    /// When it was last saved, on the wall clock: shown as a time of day, which nothing has
+    /// to redraw as it ages.
+    saved_at: Option<u64>,
     /// Counts edits, so only the last one's timer saves.
     edits: u64,
     show_cc: bool,
@@ -257,13 +259,6 @@ fn account_label(account: &Account) -> String {
     address_text(&Address { name: account.name.clone(), email: account.address.clone() })
 }
 
-fn saved_label(at: Option<Instant>) -> String {
-    match at.map(|t| t.elapsed().as_secs()) {
-        None => "saved".into(),
-        Some(s @ 0..60) => format!("saved {s}s ago"),
-        Some(s) => format!("saved {} min ago", s / 60),
-    }
-}
 
 /// The script for Link: the selection becomes a link to its own text when that is an
 /// http(s) URL, else nothing happens.
@@ -529,7 +524,7 @@ impl<H: WebHost> Browser<H> {
         }
         if let Some(c) = self.composer_mut(id) {
             c.dirty = false;
-            c.saved_at = Some(Instant::now());
+            c.saved_at = Some(super::now_secs());
         }
         cx.notify();
         true
@@ -1168,7 +1163,7 @@ impl<H: WebHost> Browser<H> {
         } else if c.dirty {
             "unsaved".to_owned()
         } else {
-            saved_label(c.saved_at)
+            c.saved_at.map_or_else(|| "saved".to_owned(), |at| format!("saved {}", super::list::when(at)))
         };
         let send = self
             .mail_button("mail-send", 0, true, paper, cx)
