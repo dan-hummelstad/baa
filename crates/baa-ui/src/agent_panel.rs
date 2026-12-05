@@ -33,7 +33,7 @@ const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Entry {
     User(String),
-    Assistant(String),
+    Assistant(markdown::Doc),
     Thinking(String),
     ToolUse { name: String, summary: String },
     Notice(String),
@@ -238,7 +238,7 @@ fn transcript_markdown(t: &[Entry]) -> String {
         .iter()
         .filter_map(|e| match e {
             Entry::User(t) => Some(format!("**You:** {t}")),
-            Entry::Assistant(t) => Some(t.clone()),
+            Entry::Assistant(t) => Some(t.text.clone()),
             Entry::ToolUse { name, summary } => Some(format!("_{}_ {summary}", tool_label(name)).trim_end().to_string()),
             Entry::Notice(t) => Some(format!("_{t}_")),
             Entry::Thinking(_) | Entry::Done => None,
@@ -256,7 +256,7 @@ fn parse_line(line: &str) -> Vec<Entry> {
             .into_iter()
             .flatten()
             .filter_map(|b| match b["type"].as_str()? {
-                "text" => Some(Entry::Assistant(b["text"].as_str()?.trim().to_string())).filter(|e| *e != Entry::Assistant(String::new())),
+                "text" => Some(b["text"].as_str()?.trim()).filter(|t| !t.is_empty()).map(|t| Entry::Assistant(t.into())),
                 "thinking" => Some(Entry::Thinking(b["thinking"].as_str()?.trim().to_string())).filter(|e| *e != Entry::Thinking(String::new())),
                 "tool_use" => Some(Entry::ToolUse {
                     name: b["name"].as_str()?.trim_start_matches("mcp__baa__").to_string(),
@@ -844,12 +844,13 @@ impl<H: WebHost> Browser<H> {
                 let key = ("chat-copy", i as u64);
                 let Some(e) = p.chat.transcript.get(i) else { return items };
                 let text = match e {
-                    Entry::User(t) | Entry::Assistant(t) | Entry::Thinking(t) | Entry::Notice(t) => t.clone(),
+                    Entry::User(t) | Entry::Thinking(t) | Entry::Notice(t) => t.clone(),
+                    Entry::Assistant(t) => t.text.clone(),
                     Entry::ToolUse { name, summary } => format!("{} {summary}", tool_label(name)).trim_end().to_string(),
                     Entry::Done => return items,
                 };
                 if let Entry::Assistant(t) = e {
-                    let plain = markdown::plain(&markdown::parse(t));
+                    let plain = markdown::plain(&t.blocks);
                     let md = text.clone();
                     items.push(MenuEntry::item("Copy", move |this, _, cx| this.copy_text(key, md.clone(), cx)));
                     items.push(MenuEntry::item("Copy as Plain Text", move |this, _, cx| this.copy_text(key, plain.clone(), cx)));
@@ -872,7 +873,7 @@ impl<H: WebHost> Browser<H> {
             }
             ChatMenu::Code(i, n) => {
                 let Some(Entry::Assistant(t)) = p.chat.transcript.get(i) else { return items };
-                let Some(code) = markdown::codes(&markdown::parse(t)).get(n).map(|c| c.to_string()) else { return items };
+                let Some(code) = markdown::codes(&t.blocks).get(n).map(|c| c.to_string()) else { return items };
                 items.push(MenuEntry::item("Copy Code", move |this, _, cx| this.copy_text(("chat-code", code_key(i, n)), code.clone(), cx)));
             }
             ChatMenu::Chat(i) => {
@@ -1092,14 +1093,14 @@ impl<H: WebHost> Browser<H> {
                             let el = el.id(key).relative().group(cg).pr(px(28.)).child(copy);
                             self.with_menu(el, key, MenuKind::Chat(ChatMenu::Code(i, n)), cx).into_any_element()
                         };
-                        let body = markdown::render(&markdown::parse(t), theme, &mut dress);
+                        let body = markdown::render(&t.blocks, theme, &mut dress);
                         row.debug_selector(|| "chat-reply".into())
                             .px(px(4.))
                             .flex()
                             .flex_col()
                             .text_color(theme.ink)
                             .child(body)
-                            .child(div().mt(px(2.)).mb(px(-8.)).flex().child(reveal(self.copy_button(copy_key, t.clone(), theme, cx), copy_key, &group)))
+                            .child(div().mt(px(2.)).mb(px(-8.)).flex().child(reveal(self.copy_button(copy_key, t.text.clone(), theme, cx), copy_key, &group)))
                     }
                     // Claude.ai and ChatGPT show reasoning as a quiet, indented aside, not as the answer.
                     Entry::Thinking(t) => {
@@ -1460,6 +1461,7 @@ mod tests {
         assert_eq!((back.transcript, back.session, back.host), (chat(1, false).transcript, chat(1, false).session, chat(1, false).host));
         persist_chat(&store, &chat(1, true));
         assert!(store.chats(10).unwrap().is_empty(), "a saved chat that turns incognito is removed");
+        assert_eq!(serde_json::to_string(&Entry::Assistant("**yo**".into())).unwrap(), r#"{"Assistant":"**yo**"}"#, "an answer is stored as its text");
     }
 
     #[test]

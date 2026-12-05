@@ -32,6 +32,33 @@ pub(crate) struct Inline {
     pub marks: Vec<(Range<usize>, Mark)>,
 }
 
+/// Markdown parsed once, when it arrives, since a running turn redraws the transcript every
+/// frame. Stored as its text alone.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+#[serde(from = "String")]
+pub(crate) struct Doc {
+    pub text: String,
+    pub blocks: Vec<Block>,
+}
+
+impl From<String> for Doc {
+    fn from(text: String) -> Doc {
+        Doc { blocks: parse(&text), text }
+    }
+}
+
+impl From<&str> for Doc {
+    fn from(text: &str) -> Doc {
+        text.to_string().into()
+    }
+}
+
+impl serde::Serialize for Doc {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.text.serialize(s)
+    }
+}
+
 pub(crate) fn parse(src: &str) -> Vec<Block> {
     let lines: Vec<&str> = src.lines().collect();
     let mut out = Vec::new();

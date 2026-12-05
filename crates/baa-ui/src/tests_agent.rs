@@ -711,7 +711,7 @@ fn long_chat_messages_wrap_inside_the_panel(cx: &mut TestAppContext) {
     b.update(cx, |b, cx| {
         let t = &mut b.agent.panel.chat.transcript;
         t.push(Entry::User(long.clone()));
-        t.push(Entry::Assistant(long.clone()));
+        t.push(Entry::Assistant(long.clone().into()));
         b.agent.panel.field.text = long.clone();
         cx.notify();
     });
@@ -1062,7 +1062,7 @@ fn chat(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTestC
 fn said(text: &str) -> crate::agent_panel::Chat {
     use crate::agent_panel::{Chat, Entry};
     let mut c = Chat::default();
-    c.transcript = vec![Entry::User(text.into()), Entry::Assistant(format!("re: {text}"))];
+    c.transcript = vec![Entry::User(text.into()), Entry::Assistant(format!("re: {text}").into())];
     c
 }
 
@@ -1282,7 +1282,7 @@ fn the_jump_to_latest_shows_while_scrolled_up_and_takes_the_reader_down(cx: &mut
     b.update(cx, |b, cx| {
         b.agent.panel.chat = said("q");
         for i in 0..40 {
-            b.agent.panel.chat.transcript.push(crate::agent_panel::Entry::Assistant(format!("line {i}")));
+            b.agent.panel.chat.transcript.push(crate::agent_panel::Entry::Assistant(format!("line {i}").into()));
         }
         cx.notify();
     });
