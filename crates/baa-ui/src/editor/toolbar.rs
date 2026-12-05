@@ -164,7 +164,7 @@ impl<H: WebHost> Browser<H> {
     /// `trailing` is the owner's own control at its end (mail's Attach).
     pub(crate) fn render_editor_toolbar(&self, e: &Editor<H>, trailing: Option<AnyElement>, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = e.id;
-        let groups: Vec<&[Cmd]> = if ascii() { RIBBON[e.ribbon.min(RIBBON.len() - 1)].1.to_vec() } else { ARC[..fitting(e.toolbar_width.get() - px(110.))].to_vec() };
+        let groups: Vec<&[Cmd]> = if ascii() { RIBBON[e.ribbon.min(RIBBON.len() - 1)].1.to_vec() } else { ARC[..fitting(e.toolbar_width.get() - px(if trailing.is_some() { 110. } else { 0. }))].to_vec() };
         let more = (!ascii()).then(|| {
             let key = ("editor-more", 0);
             let el = self.pressable(key, Look::Icon("ellipsis"), true, paper, cx).on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {

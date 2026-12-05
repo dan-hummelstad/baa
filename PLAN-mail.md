@@ -1120,7 +1120,7 @@ equations, mentions, templates, voting buttons, dictation, immersive reader, Out
 Review tabs.
 
 **Checked.** `cargo test -p baa-ui` drives the toolbar, menus, keys, bars, strips and pictures
-against `MockPage`, and sends the editor's output through `baa-mail`. The page script was checked
+against `MockPage`, and sends the editor's output through `baa-mail`. The page script is checked
 command by command in headless Chrome, against a document made by the same script the engine
-harness runs; that harness is not in the repository. Not seen yet: the toolbar on a bundled build,
-in both skins.
+harness runs: `node crates/baa-ui/src/editor/js-test/test.mjs` (no window, no network; not run by
+`cargo test` or CI). Not seen yet: the toolbar on a bundled build, in both skins.

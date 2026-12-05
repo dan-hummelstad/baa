@@ -65,11 +65,11 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn insert_pictures(&mut self, id: EditorId, paths: &[PathBuf], at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> Vec<PathBuf> {
         let Some(origin) = self.editor(id).map(|e| e.page_bounds.get().origin) else { return paths.to_vec() };
         let dropped = at.is_some();
-        let at = at.map_or(json!(null), |p| json!([f32::from(p.x - origin.x), f32::from(p.y - origin.y)]));
+        let mut at = at.map_or(json!(null), |p| json!([f32::from(p.x - origin.x), f32::from(p.y - origin.y)]));
         let (pictures, others): (Vec<&PathBuf>, Vec<&PathBuf>) = paths.iter().partition(|p| !dropped || looks_like_picture(p));
         for path in pictures {
             match picture_source(path) {
-                Ok((src, alt)) => self.editor_call(id, "insertImage", &[json!(src), json!(alt), at.clone()], window, cx),
+                Ok((src, alt)) => self.editor_call(id, "insertImage", &[json!(src), json!(alt), at.take()], window, cx),
                 Err(why) => self.show_toast(why, cx),
             }
         }

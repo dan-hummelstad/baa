@@ -204,9 +204,9 @@ impl<H: WebHost> Browser<H> {
         let Some(e) = self.editor(id) else { return };
         match command(cmd).run {
             Run::Js(name, arg) => self.editor_call(id, name, &arg.json().into_iter().collect::<Vec<_>>(), window, cx),
-            Run::Menu(_) => {
+            Run::Menu(pick) => {
                 let at = at.unwrap_or_else(|| e.page_bounds.get().origin);
-                self.open_menu_for(toolbar::key(cmd), MenuKind::Editor(id, EditorMenu::Pick(cmd)), at, window, cx);
+                self.open_menu_for(toolbar::key(cmd), MenuKind::Editor(id, EditorMenu::Pick(pick)), at, window, cx);
             }
             Run::Link => self.open_editor_bar(id, bars::BarKind::Link, window, cx),
             Run::Picture => self.pick_pictures(id, cx),
@@ -214,6 +214,7 @@ impl<H: WebHost> Browser<H> {
                 Some(text) => self.editor_call(id, "insertText", &[json!(text)], window, cx),
                 None => self.focus_editor(id, window, cx),
             },
+            Run::Emoji if self.prompt_shown() => {}
             Run::Emoji => {
                 self.focus_editor(id, window, cx);
                 window.show_character_palette();
@@ -275,6 +276,8 @@ impl<H: WebHost> Browser<H> {
         e.reading = 0;
         if state.is_null() {
             e.install(cx);
+            // Forgotten, so the page's first stamp after starting over is not taken for an edit:
+            // the owner would save whatever the page then holds over its draft.
             e.seen = None;
             return;
         }

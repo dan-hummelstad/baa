@@ -13,7 +13,7 @@ use crate::browser::{menus::MenuEntry, Browser};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum EditorMenu {
-    Pick(Cmd),
+    Pick(Pick),
     More,
     Link,
     Picture,
@@ -106,10 +106,7 @@ impl<H: WebHost> Browser<H> {
         let Some(e) = self.editor(id) else { return Vec::new() };
         let state = &e.state;
         match menu {
-            EditorMenu::Pick(cmd) => match command(cmd).run {
-                Run::Menu(pick) => pick_entries(id, pick, state),
-                _ => vec![entry(id, cmd, state)],
-            },
+            EditorMenu::Pick(pick) => pick_entries(id, pick, state),
             EditorMenu::More => MORE.iter().map(|(label, cmds)| MenuEntry::Submenu((*label).into(), cmds.iter().map(|c| entry(id, *c, state)).collect())).collect(),
             EditorMenu::Link => {
                 let href = state.link.as_ref().map(|l| l.href.clone()).unwrap_or_default();

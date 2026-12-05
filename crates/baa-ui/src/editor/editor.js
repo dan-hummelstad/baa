@@ -33,6 +33,7 @@
   const st = () => doc().__baa;
   const css = (e) => doc().defaultView.getComputedStyle(e);
   const pt = (px) => Math.round(parseFloat(px) * 0.75 * 2) / 2;
+  const opaque = (c) => { const n = c.match(/[\d.]+/g); return n.length < 4 || +n[3] === 1; };
   const toHex = (c) => "#" + c.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, "0")).join("");
   const clear = (c) => !c || c === "transparent" || /^rgba\(.*,\s*0\)$/.test(c);
 
@@ -137,7 +138,7 @@
     const text = e.getAttribute("style");
     const decls = text.split(";").map((s) => s.trim()).filter((s) => s && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(s));
     const fixed = decls.map((s) => s
-      .replace(/rgba?\([^)]*\)/g, toHex)
+      .replace(/rgba?\([^)]*\)/g, (c) => (opaque(c) ? toHex(c) : c))
       .replace(/^(font-size\s*:\s*)([\d.]+)px$/i, (_, p, n) => `${p}${pt(n)}pt`));
     if (!fixed.length) return e.removeAttribute("style");
     const out = fixed.join("; ") + ";";
@@ -617,7 +618,8 @@
 
   function clean(html) {
     const body = new DOMParser().parseFromString(html, "text/html").body;
-    const comments = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+    // A node iterator, not a tree walker: a walker stops at the first node removed under it.
+    const comments = body.ownerDocument.createNodeIterator(body, NodeFilter.SHOW_COMMENT);
     for (let c = comments.nextNode(); c; c = comments.nextNode()) c.remove();
     for (const e of [...body.querySelectorAll("*")]) if (body.contains(e)) cleanElement(e);
     return body.innerHTML;

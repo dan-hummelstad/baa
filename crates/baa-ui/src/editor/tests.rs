@@ -544,6 +544,15 @@ fn a_picture_over_10_mb_a_heic_and_a_text_file_named_png_are_refused_with_a_toas
 }
 
 #[gpui::test]
+fn only_the_first_of_several_dropped_pictures_is_placed_at_the_drop_point(cx: &mut TestAppContext) {
+    let (b, cx, ed, _mail) = setup(cx);
+    let paths = [named_file("One.png", PNG), named_file("Two.png", PNG)];
+    b.update_in(cx, |b, window, cx| b.insert_pictures(ed.id, &paths, Some(gpui::point(gpui::px(300.), gpui::px(300.))), window, cx));
+    let placed: Vec<Value> = scripts(&ed, cx).iter().filter(|s| s.starts_with("baaEd.insertImage(")).map(|s| args_of(s, "insertImage")[2].clone()).collect();
+    assert!(placed[0].is_array() && placed[1].is_null(), "the second follows the first: {placed:?}");
+}
+
+#[gpui::test]
 fn files_dropped_on_the_body_go_in_as_pictures_or_attachments_and_on_the_fields_are_all_attachments(cx: &mut TestAppContext) {
     let (b, cx, ed, _mail) = setup(cx);
     let (png, pdf) = (named_file("Shot.png", PNG), named_file("Plan.pdf", b"%PDF"));

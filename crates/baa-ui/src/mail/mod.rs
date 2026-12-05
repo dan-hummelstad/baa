@@ -446,7 +446,8 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn focus_mail_field(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mail) = &mut self.mail else { return };
         mail.field = field;
-        window.focus(&mail.field_focus, cx);
+        let focus = mail.field_focus.clone();
+        self.focus_unless_prompt(&focus, window, cx);
         cx.notify();
     }
 
