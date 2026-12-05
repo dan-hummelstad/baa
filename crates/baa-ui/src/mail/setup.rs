@@ -4,11 +4,11 @@
 use baa_mail::{oauth::GoogleSignIn, provider::Provider, AccountId, MailSpace, NewAccount, NewSignIn, Server, Servers, SignIn};
 use baa_web::WebHost;
 use baa_model::SpaceId;
-use gpui::{AppContext, Context, Window};
+use gpui::{AppContext, Context, Keystroke, Window};
 
 use crate::{
     browser::Browser,
-    input::TextField,
+    input::{Key, TextField},
     settings::{Field, SettingsView, Tab},
 };
 
@@ -118,6 +118,42 @@ impl<H: WebHost> SettingsView<H> {
         let shown: Vec<MailField> = MAIL_FIELDS.into_iter().filter(|f| self.mail_visible(*f)).collect();
         let at = shown.iter().position(|f| *f == from).unwrap_or(0);
         shown[(at + if back { shown.len() - 1 } else { 1 }) % shown.len()]
+    }
+
+    /// A key in one of the form's fields: none while a sign-in is checked, Tab walks the shown
+    /// fields, and an edit that changes the text takes away the error drawn on it. `None` when
+    /// the key is used up here.
+    pub(crate) fn mail_key(&mut self, field: MailField, ks: &Keystroke, cx: &mut Context<Self>) -> Option<Key> {
+        if self.mail_setup.busy {
+            return None;
+        }
+        let m = &ks.modifiers;
+        if ks.key == "tab" && !m.secondary() && !m.control && !m.alt {
+            self.focus_field(Field::Mail(self.mail_step(field, m.shift)), cx);
+            cx.stop_propagation();
+            return None;
+        }
+        let before = self.text(Field::Mail(field)).to_owned();
+        let key = self.field_mut(Field::Mail(field)).handle(ks, cx);
+        if key == Key::Edited && before != self.text(Field::Mail(field)) {
+            self.mail_setup.fault = None;
+            self.mail_setup.error = None;
+        }
+        Some(key)
+    }
+
+    /// Esc, once no field holds it: a pending Remove is let go, then the form closes. While a
+    /// sign-in is checked it does nothing: closing Settings then would lose the result, and
+    /// with it the clean-up of Google's sign-in tab. True when Esc was the form's.
+    pub(crate) fn mail_escape(&mut self) -> bool {
+        if self.mail_setup.confirm_remove.take().is_some() || self.mail_setup.busy {
+            return true;
+        }
+        if self.mail_setup.open {
+            self.mail_close_form();
+            return true;
+        }
+        false
     }
 
     /// Back to a closed, empty form, unless a sign-in is under way.

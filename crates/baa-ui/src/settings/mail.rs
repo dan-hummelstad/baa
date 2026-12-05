@@ -262,7 +262,7 @@ impl<H: WebHost> SettingsView<H> {
             self.form_row(
                 "mail-form:provider",
                 "Provider",
-                self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| if !this.mail_setup.busy { this.mail_pick_provider(p, cx) }, cx),
+                self.segments_with("mail-provider", providers.map(|p| (p, provider_name(p).into())).to_vec(), provider, |this, p, cx| this.mail_pick_provider(p, cx), cx),
             ),
             self.form_row(
                 "mail-form:where",
@@ -271,7 +271,7 @@ impl<H: WebHost> SettingsView<H> {
                     "mail-where",
                     vec![(false, format!("This Space ({space_name})").into()), (true, "Every Space".into())],
                     setup.every_space,
-                    |this, every, cx| if !this.mail_setup.busy { this.mail_set_every_space(every, cx) },
+                    |this, every, cx| this.mail_set_every_space(every, cx),
                     cx,
                 ),
             ),

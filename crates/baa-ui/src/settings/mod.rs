@@ -272,7 +272,7 @@ impl<H: WebHost> SettingsView<H> {
         self.fields.get(&field).map_or("", |f| f.text.as_str())
     }
 
-    fn field_mut(&mut self, field: Field) -> &mut TextField {
+    pub(crate) fn field_mut(&mut self, field: Field) -> &mut TextField {
         self.fields.entry(field).or_default()
     }
 
@@ -455,22 +455,13 @@ impl<H: WebHost> SettingsView<H> {
             return self.select_tab(Tab::ALL[i as usize], cx);
         }
         let active = self.active;
-        if let Field::Mail(from) = active {
-            if self.mail_setup.busy {
-                return;
-            }
-            if ks.key == "tab" && !m.secondary() && !m.control && !m.alt {
-                let next = self.mail_step(from, m.shift);
-                self.focus_field(Field::Mail(next), cx);
-                return cx.stop_propagation();
-            }
-        }
-        let before = matches!(active, Field::Mail(_)).then(|| self.text(active).to_owned());
-        let key = self.field_mut(active).handle(ks, cx);
-        if key == Key::Edited && before.is_some_and(|b| b != self.text(active)) {
-            self.mail_setup.fault = None;
-            self.mail_setup.error = None;
-        }
+        let key = match active {
+            Field::Mail(field) => match self.mail_key(field, ks, cx) {
+                Some(key) => key,
+                None => return,
+            },
+            _ => self.field_mut(active).handle(ks, cx),
+        };
         match key {
             // A masked field typed the key itself: the input method must not type it again.
             Key::Edited => (self.edited(active), cx.stop_propagation()).1,
@@ -498,11 +489,8 @@ impl<H: WebHost> SettingsView<H> {
             self.focus_field(Field::Search, cx);
             return;
         }
-        if self.mail_setup.confirm_remove.take().is_some() {
+        if self.mail_escape() {
             return;
-        }
-        if self.mail_setup.open && !self.mail_setup.busy {
-            return self.mail_close_form();
         }
         self.close(window, cx);
     }

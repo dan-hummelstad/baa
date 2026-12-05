@@ -357,6 +357,22 @@ fn esc_leaves_the_field_with_its_text_then_closes_the_form(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn esc_while_a_sign_in_is_checked_keeps_the_form_and_settings_open(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), accepting());
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "mail-add");
+    h.update(&mut s, |v, _, cx| {
+        v.mail_setup.busy = true;
+        v.focus_field(Field::Search, cx);
+    })
+    .unwrap();
+    s.simulate_keystrokes("escape escape");
+    assert!(h.update(&mut s, |_, _, _| ()).is_ok(), "Settings is still open");
+    assert!(setup(h, &mut s, |f| f.open && f.busy));
+}
+
+#[gpui::test]
 fn an_account_rows_menu_copies_its_address_and_asks_to_remove(cx: &mut TestAppContext) {
     let (b, vcx) = window(cx, store_with_mail(true), offline());
     let (mail, space) = (mail(&b, vcx), mail_space(&b, vcx));
