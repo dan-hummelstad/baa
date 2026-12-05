@@ -1028,7 +1028,7 @@ impl<H: WebHost> Browser<H> {
         let at = self.library_at.clone();
         let hop = self.motion.get(("download-hop", 1), Feel::Glide);
         let library = self
-            .icon_button("library", "archive", true, 0., 0., theme, cx)
+            .pressable(("library", 0), crate::controls::Look::Icon("archive"), true, theme, cx)
             .relative()
             .top(px(-4. * hop))
             .child(gpui::canvas(move |bounds, _, _| at.set(bounds), |_, _, _, _| {}).absolute().size_full())

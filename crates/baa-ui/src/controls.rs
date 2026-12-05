@@ -15,6 +15,7 @@ use gpui::{div, prelude::*, px, Action, Animation, AnimationExt, AnyElement, Cli
 use crate::{
     browser::{feel, shadow, Browser, MenuKind, Tip},
     icons::icon,
+    library::raised,
     motion::{Feel, Key},
     theme::{ascii, fade, mix, r, surface, Theme},
 };
@@ -33,6 +34,11 @@ pub(crate) enum Look {
     Row(f32),
     /// A pill or segment; `true` for the one picked.
     Chip(bool),
+    /// A section switch with this icon, the open one raised: the Fold's segments.
+    Segment(&'static str, bool),
+    /// A button that opens a menu of choices, with this icon; tinted with the accent while
+    /// `true`, as a filter that narrows a list.
+    Picker(&'static str, bool),
 }
 
 /// A fill under the pointer: hover leans it toward `toward`, a press further.
@@ -164,6 +170,31 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
             .text_color(if on { t.ink } else { mix(t.ink_muted, t.ink, h) })
             .when(on, |d| d.font_weight(gpui::FontWeight::SEMIBOLD).bg(t.glass_strong))
             .when(!on, |d| d.bg(mix(fade(t.hover, h), t.glass_strong, 0.5 * p))),
+        Look::Segment(name, on) => {
+            let scale = 1. - 0.12 * p;
+            el.h(px(34.))
+                .px(px(if on { 11. } else { 10. }))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .rounded(r(10.))
+                .when(on, |d| raised(d, t))
+                .when(!on, |d| d.border_1().border_color(gpui::transparent_black()).bg(fade(t.hover, (h + 0.6 * p).min(1.))))
+                .child(icon(name, 16., if on { t.accent } else { mix(t.ink_muted, t.ink, h) }).with_transformation(Transformation::scale(gpui::size(scale, scale))))
+        }
+        Look::Picker(name, on) => el
+            .h(px(32.))
+            .px(px(9.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .rounded(r(8.))
+            .bg(if on { fade(t.accent, 0.12 + 0.08 * h + 0.08 * p) } else { mix(t.hover, t.glass_strong, 0.5 * h + 0.3 * p) })
+            .text_size(px(12.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(if on { t.accent } else { t.ink })
+            .child(icon(name, 13., if on { t.accent } else { t.ink_muted })),
     }
 }
 

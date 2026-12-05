@@ -114,7 +114,7 @@ fn choosing_mail_in_the_archive_shows_the_mail_nav_and_the_mail_view(cx: &mut Te
     b.read_with(cx, |b, _| assert!(b.mail.as_ref().unwrap().state.account.is_none(), "on All inboxes"));
     assert!(drawn(cx, "mail-nav"), "the mail nav is the Archive's body");
     assert!(drawn(cx, "mail-view"), "the mail view is in the page area");
-    assert!(drawn(cx, "library-mail"), "the rail has the Mail item");
+    assert!(drawn(cx, "library-nav-0"), "the rail has the Mail item");
     assert!(!visible(&b, cx, tab), "a native page under mail would sit over it");
 }
 
@@ -284,7 +284,7 @@ fn a_split_of_mail_and_a_tab_keeps_both_on_screen_while_the_archive_follows_focu
 fn assert_no_mail_in_the_archive(b: &B, cx: &mut VisualTestContext, what: &str) {
     b.update_in(cx, |b, window, cx| b.open_library(Section::Mail, window, cx));
     assert_eq!(section(b, cx), Some(Section::Downloads), "{what}: Mail lands on Downloads");
-    assert!(!drawn(cx, "library-mail"), "{what}: no Mail item in the rail");
+    assert!(!drawn(cx, "library-nav-0"), "{what}: no Mail item in the rail");
     cx.simulate_keystrokes("cmd-shift-m");
     b.read_with(cx, |b, _| assert!(!b.mail_in_front(), "{what}: cmd-shift-m shows no mail"));
     assert_eq!(section(b, cx), Some(Section::Downloads), "{what}: the Archive stays on Downloads");

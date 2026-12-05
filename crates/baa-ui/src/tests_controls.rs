@@ -81,7 +81,7 @@ fn a_row_stays_lit_while_its_menu_is_open(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_icon_buttons_tooltip_names_its_keys(cx: &mut TestAppContext) {
     let (_, cx) = downloads(cx);
-    hover(cx, "library-back");
+    hover(cx, "library-back-0");
     cx.executor().advance_clock(std::time::Duration::from_secs(1));
     cx.run_until_parked();
     assert!(cx.debug_bounds("tip").is_some(), "the tooltip shows");
@@ -99,7 +99,7 @@ fn a_disabled_button_takes_no_hover_and_no_click(cx: &mut TestAppContext) {
         assert_eq!(b.motion.target(("back", 0), Feel::Hover), None);
         assert_eq!(b.motion.target(("back", 0), Feel::Press), None);
     });
-    hover(cx, "library");
+    hover(cx, "library-0");
     b.read_with(cx, |b, _| assert_eq!(b.motion.target(("library", 0), Feel::Hover), Some(1.), "an enabled one beside it does"));
 }
 

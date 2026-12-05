@@ -8,7 +8,7 @@ use baa_web::{PageHandle, WebHost};
 use gpui::{div, prelude::*, px, Context, SharedString, Window};
 
 use crate::{
-    browser::{feel, shadow, Browser, PALETTE},
+    browser::{shadow, Browser, PALETTE},
     motion::Feel,
 };
 
@@ -206,7 +206,7 @@ impl<H: WebHost> Browser<H> {
         let text = self.toast.clone().filter(|_| t > 0.01)?;
         let button = self.toast_action.as_ref().map(|(label, _)| {
             let key = ("toast-action", 0);
-            let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
+            let (h, p) = self.touch(key, true);
             let el = div()
                 .id(key)
                 .debug_selector(|| "toast-action".into())
@@ -218,10 +218,9 @@ impl<H: WebHost> Browser<H> {
                 .rounded(r(6.))
                 .bg(gpui::Hsla { a: 0.14 * h + 0.1 * p, ..gpui::white() })
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| this.run_toast_action(window, cx)))
                 .child(label.clone());
-            feel(el, key, cx)
+            self.wire(el, key, true, cx)
         });
         Some(
             div()

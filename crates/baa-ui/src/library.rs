@@ -703,7 +703,7 @@ impl<H: WebHost> Browser<H> {
 
     fn render_fold_identity(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let soft = ink_soft(theme);
-        let close = self.icon_button("library-back", "x", true, 0., 0., theme, cx);
+        let close = self.pressable(("library-back", 0), Look::Icon("x"), true, theme, cx);
         let close = self
             .tip(close, "Close the Fold", Some(Box::new(crate::actions::ToggleLibrary)))
             .on_click(cx.listener(|this, _, window, cx| this.close_library(window, cx)));
@@ -754,30 +754,13 @@ impl<H: WebHost> Browser<H> {
         }
         let mut segs = Vec::new();
         for (section, name, label, action) in sections {
-            let key = ("library-nav", section as u64);
-            let (h, p) = self.touch(key, true);
             let on = library.section == section;
-            let scale = 1. - 0.12 * p;
-            let el = div()
-                .id(key)
-                .when(section == Section::Mail, |d| d.debug_selector(|| "library-mail".into()))
-                .when(section != Section::Mail, |d| d.debug_selector(move || format!("library-nav-{}", section as u64)))
-                .h(px(34.))
-                .px(px(if on { 11. } else { 10. }))
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .rounded(r(10.))
-                .when(on, |d| raised(d, theme))
-                .when(!on, |d| d.border_1().border_color(gpui::transparent_black()).bg(fade(theme.hover, (h + 0.6 * p).min(1.))))
+            let el = self
+                .pressable(("library-nav", section as u64), Look::Segment(name, on), true, theme, cx)
                 .on_click(cx.listener(move |this, _, window, cx| match section {
                     Section::Chat => this.open_chat(window, cx),
                     _ => this.open_library(section, window, cx),
                 }))
-                .child(
-                    icon(name, 16., if on { theme.accent } else { mix(theme.ink_muted, theme.ink, h) })
-                        .with_transformation(gpui::Transformation::scale(gpui::size(scale, scale))),
-                )
                 .when(on, |d| {
                     d.child(slide_in(
                         div().text_size(px(12.5)).font_weight(gpui::FontWeight::BOLD).text_color(theme.ink).child(label),
@@ -800,12 +783,11 @@ impl<H: WebHost> Browser<H> {
                         ))
                     })
                 });
-            let el = self.wire(el, key, true, cx);
             // The open one names itself; the others are icons only.
             segs.push(if on { el } else { self.tip(el, label, Some(action)) }.into_any_element());
         }
         let section = library.section;
-        let settings = self.icon_button("library-settings", "sliders-horizontal", true, 0., 0., theme, cx);
+        let settings = self.pressable(("library-settings", 0), Look::Icon("sliders-horizontal"), true, theme, cx);
         let settings = self.tip(settings, "Settings", Some(Box::new(crate::actions::OpenSettings))).on_click(cx.listener(move |this, _, _, cx| {
             use crate::settings::Tab;
             let (tab, row) = match section {
@@ -858,30 +840,15 @@ impl<H: WebHost> Browser<H> {
             .children(library.search.clear_button(ink_soft(theme)));
         let filter = downloads.then(|| {
             let key = ("library-filter", 0);
-            let (h, p) = self.touch(key, true);
+            // On while it narrows the list, so a short list is never a mystery.
             let filtered = library.filter != Kind::All;
             let label = KINDS.iter().find(|(k, _)| *k == library.filter && filtered).map_or("All files", |(_, l)| *l);
-            let ink = if filtered { theme.accent } else { theme.ink };
-            let el = div()
-                .id("library-filter")
-                .debug_selector(|| "library-filter".into())
-                .h(px(32.))
-                .px(px(9.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(5.))
-                .rounded(r(8.))
-                // On while it narrows the list, so a short list is never a mystery.
-                .bg(if filtered { fade(theme.accent, 0.12 + 0.08 * h + 0.08 * p) } else { mix(theme.hover, theme.glass_strong, 0.5 * h + 0.3 * p) })
-                .text_size(px(12.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(ink)
+            let el = self
+                .pressable(key, Look::Picker("list-filter", filtered), true, theme, cx)
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_menu_for(key, MenuKind::LibraryFilter, e.position(), window, cx)))
-                .child(icon("list-filter", 13., if filtered { theme.accent } else { theme.ink_muted }))
                 .child(label)
                 .child(icon("chevron-down", 12., ink_soft(theme)));
-            self.tip(self.wire(el, key, true, cx), "Show only one kind of file", None)
+            self.tip(el, "Show only one kind of file", None)
         });
         let focused = self.library_focus.is_focused(window) || library.list_focus.is_focused(window);
         let rows = if downloads { self.download_rows(library, focused, theme, cx) } else { self.archive_rows(library, focused, theme, cx) };
@@ -984,7 +951,7 @@ impl<H: WebHost> Browser<H> {
                 .flex()
                 .items_center()
                 .rounded(r(6.))
-                .bg(fade(theme.hover, if self.menu_for == Some(key) { 1. } else { 0. }))
+                .bg(fade(theme.hover, self.lit(key)))
                 .text_size(px(10.5))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(ink_soft(theme))
