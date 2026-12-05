@@ -162,6 +162,7 @@ fn a_refused_smtp_sign_in_shows_in_the_form_and_adds_nothing(cx: &mut TestAppCon
 
     let error = setup(h, &mut s, |f| f.error.clone()).expect("the SMTP refusal shows");
     assert!(error.starts_with("Outgoing mail (SMTP)") && error.ends_with(&Error::SignIn.to_string()), "{error}");
+    assert_eq!(setup(h, &mut s, |f| f.fault), Some(MailField::Password), "a preset's servers are right: the password is not");
     assert!(drawn(&mut s, "mail-error"));
     assert!(setup(h, &mut s, |f| f.open && !f.busy));
     let space = mail_space(&b, &mut s);

@@ -654,7 +654,8 @@ fn add_account_tries_the_smtp_sign_in_too_and_keeps_nothing_when_it_fails() {
     net.fake.refuse_send(Error::SignIn);
     let rig = Rig::new(net.clone(), net.connector());
     let refused = rig.mail.add_account(new_account(Some(rig.space), "dan@example.com", "imap-only"));
-    let Err(Error::Other(what)) = refused else { panic!("{refused:?}") };
+    assert_eq!(refused, Err(Error::Smtp(Box::new(Error::SignIn))));
+    let what = refused.unwrap_err().to_string();
     assert!(what.starts_with("Outgoing mail (SMTP): ") && what.ends_with(&Error::SignIn.to_string()), "{what}");
     assert!(!what.contains("imap-only"));
     assert!(rig.mail.accounts(rig.space).is_empty());

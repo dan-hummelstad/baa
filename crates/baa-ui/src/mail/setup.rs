@@ -319,7 +319,7 @@ impl<H: WebHost> SettingsView<H> {
                 let other = self.mail_setup.provider == Provider::Other;
                 let field = match &error {
                     baa_mail::Error::SignIn | baa_mail::Error::BasicAuthOff | baa_mail::Error::SignInAgain => Some(MailField::Password),
-                    e if e.to_string().starts_with("Outgoing mail (SMTP)") => Some(if other { MailField::SmtpHost } else { MailField::Password }),
+                    baa_mail::Error::Smtp(_) => Some(if other { MailField::SmtpHost } else { MailField::Password }),
                     baa_mail::Error::Port(_) | baa_mail::Error::NoTls | baa_mail::Error::Offline => other.then_some(MailField::ImapHost),
                     _ => None,
                 };

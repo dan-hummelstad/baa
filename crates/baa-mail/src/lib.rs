@@ -81,6 +81,8 @@ pub enum Error {
     Offline,
     /// This build has no OAuth client for the provider.
     NotSetUp,
+    /// The outgoing (SMTP) server failed while the incoming one worked.
+    Smtp(Box<Error>),
     Other(String),
 }
 
@@ -94,6 +96,7 @@ impl std::fmt::Display for Error {
             Error::SignInAgain => f.write_str("Sign in to this account again"),
             Error::Offline => f.write_str("The mail server could not be reached"),
             Error::NotSetUp => f.write_str("Sign-in with this provider is not set up in this build"),
+            Error::Smtp(e) => write!(f, "Outgoing mail (SMTP): {e}"),
             Error::Other(what) => f.write_str(what),
         }
     }
@@ -514,7 +517,7 @@ impl Mail {
         let trial = MemorySecrets::default();
         trial.set(account.id, kind, &secret)?;
         let mut server = (self.shared.connect)(&account, &trial)?;
-        server.check_send().map_err(|e| Error::Other(format!("Outgoing mail (SMTP): {e}")))?;
+        server.check_send().map_err(|e| Error::Smtp(Box::new(e)))?;
         drop(server);
         self.shared.secrets.set(account.id, kind, &secret)?;
         if let Err(error) = store.put_account(&account) {
