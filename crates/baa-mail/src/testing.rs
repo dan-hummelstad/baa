@@ -76,9 +76,10 @@ impl Mail {
 
     /// The server did not give message `id`'s content, for `why`. Raises [`Event::Changed`].
     pub fn seed_body_failed(&self, id: MessageId, why: &str) {
-        self.shared.bodies.lock().unwrap().insert(id, crate::sync::Asked::Failed(why.into()));
-        let folder = self.store().unwrap().locate(id).unwrap().expect("a seeded message").folder;
-        self.changed(folder);
+        let at = self.store().unwrap().locate(id).unwrap().expect("a seeded message");
+        let _ = self.shared.bodies.want(id, at.account);
+        self.shared.bodies.finish(id, Err(why.into()));
+        self.changed(at.folder);
     }
 
     /// The account's thread reports `state`. Raises [`Event::Status`].

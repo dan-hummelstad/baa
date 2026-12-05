@@ -4,7 +4,7 @@
 //! (IDLE on INBOX, the rest every 10 minutes) and fetches bodies asked for.
 
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     sync::{
         atomic::AtomicBool,
         mpsc::{Receiver, RecvTimeoutError, Sender},
@@ -19,7 +19,7 @@ use crate::{
     categories,
     secrets::Secrets,
     store::{StoredFolder, Store},
-    Account, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
+    Account, AccountId, Connect, Error, Event, FolderId, Flags, MessageId, Result, Role, SyncState,
 };
 
 /// Folders other than INBOX are asked for changes this often.
@@ -55,11 +55,14 @@ pub(crate) struct Shared {
     pub model: Option<categories::Model>,
     pub categorizer: OnceLock<Mutex<Sender<()>>>,
     pub categories: AtomicBool,
-    /// The bodies [`crate::Mail::body`] asked for that are not in mail.db.
-    pub bodies: Mutex<HashMap<MessageId, Asked>>,
+    pub bodies: Bodies,
 }
 
-pub(crate) enum Asked {
+/// The bodies [`crate::Mail::body`] asked for that are not in mail.db, each with its account.
+#[derive(Default)]
+pub(crate) struct Bodies(Mutex<HashMap<MessageId, (AccountId, Asked)>>);
+
+enum Asked {
     /// For the account's thread to fetch, now or once it is online; the number is how many
     /// connections were lost while fetching it.
     Wanted(u8),
@@ -70,6 +73,66 @@ pub(crate) enum Asked {
 /// A body whose fetch lost the connection this many times fails, so a message that breaks
 /// the connection is not fetched at every reconnect.
 const LOST_TRIES: u8 = 3;
+
+impl Bodies {
+    /// `Ok(true)`: asked for now, so the account's thread must hear of it; `Ok(false)`: asked
+    /// for already; `Err(why)`: it failed, and only [`Bodies::retry`] asks again.
+    pub fn want(&self, id: MessageId, account: AccountId) -> std::result::Result<bool, String> {
+        match self.0.lock().unwrap().entry(id) {
+            Entry::Occupied(asked) => match &asked.get().1 {
+                Asked::Failed(why) => Err(why.clone()),
+                Asked::Wanted(_) => Ok(false),
+            },
+            Entry::Vacant(entry) => {
+                entry.insert((account, Asked::Wanted(0)));
+                Ok(true)
+            }
+        }
+    }
+
+    pub fn retry(&self, id: MessageId) {
+        let mut bodies = self.0.lock().unwrap();
+        if matches!(bodies.get(&id), Some((_, Asked::Failed(_)))) {
+            bodies.remove(&id);
+        }
+    }
+
+    fn wanted(&self, account: AccountId) -> Vec<MessageId> {
+        let bodies = self.0.lock().unwrap();
+        bodies.iter().filter(|(_, (of, asked))| *of == account && matches!(asked, Asked::Wanted(_))).map(|(id, _)| *id).collect()
+    }
+
+    fn is_wanted(&self, id: MessageId) -> bool {
+        matches!(self.0.lock().unwrap().get(&id), Some((_, Asked::Wanted(_))))
+    }
+
+    /// The connection broke while it was fetched.
+    fn lost(&self, id: MessageId) {
+        if let Some((_, asked)) = self.0.lock().unwrap().get_mut(&id) {
+            if let Asked::Wanted(lost) = asked {
+                *lost += 1;
+                if *lost >= LOST_TRIES {
+                    *asked = Asked::Failed("The connection to the mail server broke each time this message was downloaded".into());
+                }
+            }
+        }
+    }
+
+    /// Stored, or failed with why. A body no longer asked for stays so.
+    pub fn finish(&self, id: MessageId, outcome: std::result::Result<(), String>) {
+        let mut bodies = self.0.lock().unwrap();
+        match outcome {
+            Ok(()) => {
+                bodies.remove(&id);
+            }
+            Err(why) => {
+                if let Some((_, asked)) = bodies.get_mut(&id) {
+                    *asked = Asked::Failed(why);
+                }
+            }
+        }
+    }
+}
 
 
 /// Dropping it stops the thread at its next step, without waiting: a thread may be inside a
@@ -179,9 +242,7 @@ fn offline(t: &Thread, wait: Option<Duration>) -> std::result::Result<(), Stoppe
 fn online(t: &Thread, backend: &mut dyn Backend) -> Result<Stopped> {
     replay(t, backend)?;
     // Before the folders, which may take a while: someone is looking at these.
-    let wanted: Vec<MessageId> =
-        t.shared.bodies.lock().unwrap().iter().filter(|(_, asked)| matches!(asked, Asked::Wanted(_))).map(|(id, _)| *id).collect();
-    for id in wanted {
+    for id in t.shared.bodies.wanted(t.account.id) {
         fetch_body(t, backend, id)?;
     }
     // Folders first: a message waiting from before is filed in a Sent folder mail.db knows.
@@ -293,7 +354,11 @@ fn sync_folder(t: &Thread, backend: &mut dyn Backend, folder: &StoredFolder) -> 
     // read for codes (`Store::code_candidates`).
     if !changes.new.is_empty() && !matches!(folder.role, Role::Sent | Role::Drafts | Role::Trash) {
         for id in t.store.code_mail_without_body(folder.id, CODE_BODIES)? {
-            let _ = store_body(t, backend, id)?;
+            match store_body(t, backend, id) {
+                Err(Error::Offline) => return Err(Error::Offline),
+                Err(error) => log::debug!("mail: a body for codes was not stored: {error}"),
+                Ok(()) => {}
+            }
         }
     }
     if changed {
@@ -302,54 +367,33 @@ fn sync_folder(t: &Thread, backend: &mut dyn Backend, folder: &StoredFolder) -> 
     Ok(())
 }
 
-/// A body asked for, if it is this account's and still wanted: stored, or failed with why,
-/// and the views hear of either.
+/// A body asked for, if it is still wanted: stored, or failed with why, and the views hear of
+/// either.
 fn fetch_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<()> {
-    if !matches!(t.shared.bodies.lock().unwrap().get(&id), Some(Asked::Wanted(_))) {
+    if !t.shared.bodies.is_wanted(id) {
         return Ok(());
     }
-    if t.store.locate(id)?.is_some_and(|at| at.account != t.account.id) {
-        return Ok(());
-    }
-    let stored = match store_body(t, backend, id) {
+    let outcome = match store_body(t, backend, id) {
+        Ok(()) => Ok(()),
         Err(Error::Offline) => {
-            let mut bodies = t.shared.bodies.lock().unwrap();
-            if let Some(Asked::Wanted(lost)) = bodies.get_mut(&id) {
-                *lost += 1;
-                if *lost >= LOST_TRIES {
-                    bodies.insert(id, Asked::Failed("The connection to the mail server broke each time this message was downloaded".into()));
-                }
-            }
+            t.shared.bodies.lost(id);
             return Err(Error::Offline);
         }
-        stored => stored?,
+        Err(error) => {
+            log::debug!("mail: a body was not stored: {error}");
+            Err(error.to_string())
+        }
     };
-    let mut bodies = t.shared.bodies.lock().unwrap();
-    match stored {
-        Ok(()) => bodies.remove(&id),
-        Err(why) => bodies.insert(id, Asked::Failed(why)),
-    };
-    drop(bodies);
+    t.shared.bodies.finish(id, outcome);
     t.notify(Event::Changed { account: t.account.id });
     Ok(())
 }
 
-/// `Ok(Err(why))`: the server would not give the body, or mail.db would not keep it. Only a
-/// lost connection is an error.
-fn store_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<std::result::Result<(), String>> {
-    let Some(at) = t.store.locate(id)? else { return Ok(Err(crate::GONE.into())) };
-    let raw = match backend.fetch_body(&at.path, &at.uid) {
-        Ok(raw) => raw,
-        Err(Error::Offline) => return Err(Error::Offline),
-        Err(error) => {
-            log::debug!("mail: a body was not fetched: {error}");
-            return Ok(Err(error.to_string()));
-        }
-    };
-    Ok(t.store.put_body(id, &raw).map_err(|error| {
-        log::debug!("mail: a body was not kept: {error}");
-        error.to_string()
-    }))
+/// [`Error::Offline`]: the connection was lost; any other error is the server's or mail.db's.
+fn store_body(t: &Thread, backend: &mut dyn Backend, id: MessageId) -> Result<()> {
+    let at = t.store.locate(id)?.ok_or_else(|| Error::Other(crate::GONE.into()))?;
+    let raw = backend.fetch_body(&at.path, &at.uid)?;
+    t.store.put_body(id, &raw)
 }
 
 #[cfg(test)]

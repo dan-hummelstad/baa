@@ -18,7 +18,7 @@ pub mod testing;
 mod thread;
 
 use std::{
-    collections::{hash_map::Entry, HashMap},
+    collections::HashMap,
     ops::Range,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc, Mutex, OnceLock},
@@ -434,7 +434,7 @@ impl Mail {
                 model: None,
                 categorizer: OnceLock::new(),
                 categories: AtomicBool::new(true),
-                bodies: Mutex::default(),
+                bodies: sync::Bodies::default(),
             }),
             threads: Mutex::default(),
             checked: Mutex::default(),
@@ -636,29 +636,20 @@ impl Mail {
             return BodyState::Here(mime::body(&raw));
         }
         let Some(at) = self.read(|s| s.locate(id)) else { return BodyState::Failed(GONE.into()) };
-        let ask = match self.shared.bodies.lock().unwrap().entry(id) {
-            Entry::Occupied(asked) => match asked.get() {
-                sync::Asked::Failed(why) => return BodyState::Failed(why.clone()),
-                sync::Asked::Wanted(_) => false,
-            },
-            Entry::Vacant(entry) => {
-                entry.insert(sync::Asked::Wanted(0));
-                true
+        match self.shared.bodies.want(id, at.account) {
+            Err(why) => BodyState::Failed(why),
+            Ok(asked) => {
+                if asked {
+                    self.job(at.account, sync::Job::Body(id));
+                }
+                BodyState::Loading
             }
-        };
-        if ask {
-            self.job(at.account, sync::Job::Body(id));
         }
-        BodyState::Loading
     }
 
     /// Asks the server again for a body that failed.
     pub fn retry_body(&self, id: MessageId) {
-        let mut bodies = self.shared.bodies.lock().unwrap();
-        if matches!(bodies.get(&id), Some(sync::Asked::Failed(_))) {
-            bodies.remove(&id);
-        }
-        drop(bodies);
+        self.shared.bodies.retry(id);
         self.body(id);
     }
 
