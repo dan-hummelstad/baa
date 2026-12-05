@@ -66,7 +66,7 @@ impl<H: WebHost> Browser<H> {
     pub(super) fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = ("mail-file", i as u64);
         let name = file_name(path);
-        let (stem, ext) = crate::mail::reader::shown_name(&name);
+        let (stem, ext) = crate::mail::reader::attachments::shown_name(&name);
         let glyph = if size.is_none() { "triangle-alert" } else { crate::library::file_kind(&path.to_string_lossy()).2 };
         let warn: Hsla = surface::warn().into();
         let el = self

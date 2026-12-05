@@ -468,7 +468,7 @@ fn a_dangerous_attachment_saves_only_on_a_second_press_after_a_pause_and_the_arm
     press(&b, cx);
     assert!(files(&dir).is_empty(), "a double-click is not a second decision");
 
-    cx.executor().advance_clock(super::reader::ARMED_FOR + std::time::Duration::from_millis(100));
+    cx.executor().advance_clock(super::reader::attachments::ARMED_FOR + std::time::Duration::from_millis(100));
     cx.run_until_parked();
     assert!(b.read_with(cx, |b, _| b.mail.as_ref().unwrap().reader.as_ref().unwrap().save_anyway.is_none()), "unanswered, it goes back to Save");
     press(&b, cx);
@@ -600,7 +600,7 @@ fn a_cut_recipients_line_opens_to_every_address_each_with_its_menu(cx: &mut gpui
 
 #[test]
 fn an_attachments_shown_name_keeps_its_real_extension_apart() {
-    use super::reader::shown_name;
+    use super::reader::attachments::shown_name;
     assert_eq!(shown_name("invoice.pdf.exe"), ("invoice.pdf".into(), ".exe".into()));
     assert_eq!(shown_name("invoice\u{202E}fdp.exe"), ("invoicefdp".into(), ".exe".into()), "no override hides the extension");
     assert_eq!(shown_name("README"), ("README".into(), String::new()));
