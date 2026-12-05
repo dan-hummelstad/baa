@@ -94,7 +94,6 @@ pub struct GoToTab(pub usize);
 #[action(namespace = baa)]
 pub struct GoToSpace(pub usize);
 
-/// A command of the rich-text editor's table, bound in the `RichText` context.
 #[derive(
     Clone, PartialEq, Debug, Deserialize, gpui::private::schemars::JsonSchema, gpui::Action,
 )]

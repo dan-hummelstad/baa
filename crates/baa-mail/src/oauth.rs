@@ -34,7 +34,6 @@ const SCOPE: &str = "https://mail.google.com/ openid email";
 /// `Debug`: it is a secret.
 pub struct Tokens {
     pub(crate) refresh: String,
-    /// From the id token; `None` when Google sent none baa could read.
     pub(crate) email: Option<String>,
 }
 
@@ -57,7 +56,6 @@ pub struct GoogleSignIn {
 
 impl GoogleSignIn {
     /// Binds the loopback listener. [`Error::NotSetUp`] when this build has no Google client.
-    /// `login_hint`: the address Google's page offers first.
     pub fn start(login_hint: Option<&str>) -> Result<GoogleSignIn> {
         Self::start_with(client(), login_hint)
     }
@@ -286,7 +284,6 @@ impl Tokens {
 
 #[cfg(feature = "test-support")]
 impl GoogleSignIn {
-    /// Its `finish` gives `tokens` at once.
     pub fn fake(tokens: Tokens) -> GoogleSignIn {
         let client = Client { id: "fake.apps.googleusercontent.com".into(), secret: String::new() };
         GoogleSignIn { fake: Some(tokens), ..Self::start_with(Some(client), None).expect("a loopback port") }

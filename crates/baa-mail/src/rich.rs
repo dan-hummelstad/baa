@@ -12,7 +12,6 @@ use base64::Engine;
 
 use crate::html::{tokens, Token};
 
-/// A picture larger than this is refused rather than sent inline.
 pub(crate) const MAX_PICTURE: usize = 10 << 20;
 
 /// What a message's text looks like when nothing in it sets a font. The composer gives its
@@ -21,7 +20,6 @@ pub const BODY_STYLE: &str = "font-family: -apple-system, 'Segoe UI', Helvetica,
 
 const MAX_DEPTH: usize = 256;
 
-/// Dropped with everything inside them.
 const DROP: &[&str] = &[
     "script", "style", "template", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript", "plaintext", "object",
     "applet", "svg", "math", "select", "button", "option", "optgroup", "datalist", "frameset", "audio", "video", "canvas",
@@ -75,7 +73,6 @@ fn escape(s: &str, out: &mut String) {
     }
 }
 
-/// `src` gives what an `<img src>` becomes, or `None` to leave the picture out.
 fn rewrite(html: &str, mut src: impl FnMut(&str) -> Option<String>) -> String {
     let mut w = Writer { out: String::with_capacity(html.len()), open: Vec::new() };
     let mut skip: Option<(String, usize)> = None;
@@ -164,8 +161,6 @@ impl Writer {
         self.out.push('>');
     }
 
-    /// Closes the innermost open element named in `targets`, and all inside it, unless an element
-    /// in `boundary` comes first.
     fn close(&mut self, targets: &[&str], boundary: &[&str]) {
         for i in (0..self.open.len()).rev() {
             if targets.contains(&self.open[i]) {
@@ -249,7 +244,6 @@ fn url(value: &str, schemes: &[&str]) -> Option<String> {
     schemes.contains(&parsed.scheme()).then_some(v)
 }
 
-/// The type and bytes of a `data:` picture of an accepted type whose base64 decodes.
 fn picture(value: &str) -> Option<(&'static str, Vec<u8>)> {
     let (head, data) = value.trim_matches(|c: char| c <= ' ').split_once(',')?;
     let mime = match head.to_ascii_lowercase().as_str() {
@@ -280,14 +274,11 @@ impl Picture {
 }
 
 pub(crate) struct Outgoing {
-    /// A whole document.
     pub html: String,
     pub text: String,
-    /// Each distinct picture once, in the order of first use.
     pub pictures: Vec<Picture>,
 }
 
-/// `new_cid` names each distinct picture.
 pub(crate) fn outgoing(html: &str, mut new_cid: impl FnMut() -> String) -> Outgoing {
     let mut pictures: Vec<Picture> = Vec::new();
     let body = rewrite(html, |src| match picture(src) {

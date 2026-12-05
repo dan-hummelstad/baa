@@ -84,11 +84,8 @@ pub enum Error {
     Offline,
     /// This build has no OAuth client for the provider.
     NotSetUp,
-    /// The provider signed in an account other than the one signing in again: the address it
-    /// named, if it named one.
     WrongAccount(Option<String>),
     Smtp(Box<Error>),
-    /// A picture in the body is larger than the 10 MB baa sends inline: its size in bytes.
     PictureTooLarge(u64),
     Other(String),
 }

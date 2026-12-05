@@ -569,7 +569,6 @@ fn the_unread_dot_toggles_read(cx: &mut TestAppContext) {
     assert!(mail.conversation(t[0])[0].unread);
 }
 
-/// Mail as a user gets to it: a page open, ⌘⇧M, then three conversations.
 fn three_by_hand(cx: &mut TestAppContext) -> (B, &mut gpui::VisualTestContext, std::sync::Arc<baa_mail::Mail>, Vec<baa_mail::ThreadId>) {
     let (b, cx) = with_mail(cx);
     open(&b, cx, "https://a.com/");

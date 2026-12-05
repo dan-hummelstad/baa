@@ -13,7 +13,6 @@ use crate::browser::Browser;
 
 pub(crate) const MAX_PICTURE: u64 = 10 * 1024 * 1024;
 
-/// The types every mail client shows, from the file's first bytes.
 pub(crate) fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
@@ -30,7 +29,6 @@ pub(crate) fn looks_like_picture(path: &Path) -> bool {
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "heif")
 }
 
-/// The picture as a `data:` URL and its alt text (the file's name), or why it cannot go in.
 pub(crate) fn picture_source(path: &Path) -> Result<(String, String), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let alt = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -60,8 +58,6 @@ impl<H: WebHost> Browser<H> {
         .detach();
     }
 
-    /// Puts each picture file of `paths` in, at the caret or at `at` (a drop, in window
-    /// coordinates), and returns the files that are not pictures for the owner to attach.
     pub(crate) fn insert_pictures(&mut self, id: EditorId, paths: &[PathBuf], at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> Vec<PathBuf> {
         let Some(origin) = self.editor(id).map(|e| e.page_bounds.get().origin) else { return paths.to_vec() };
         let dropped = at.is_some();

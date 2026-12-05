@@ -71,12 +71,10 @@ pub(crate) struct TableAt {
     pub(crate) borders: bool,
 }
 
-/// What the page last said about its selection (`state()` in `editor.js`).
 #[derive(Clone, Default, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub(crate) struct Selection {
     pub(crate) ready: bool,
-    /// The document's serial and its count of changes.
     pub(crate) stamp: (u64, u64),
     pub(crate) on: Vec<String>,
     pub(crate) font: String,
@@ -104,9 +102,7 @@ pub(crate) struct Editor<H: WebHost> {
     pub(crate) id: EditorId,
     pub(crate) page: Entity<H::Page>,
     pub(crate) state: Selection,
-    /// The stamp the owner last heard of; `None` until the document is ready.
     seen: Option<(u64, u64)>,
-    /// Ticks a state read has been out for.
     reading: u8,
     had_keyboard: bool,
     pub(crate) bar: Option<Bar>,
@@ -114,13 +110,11 @@ pub(crate) struct Editor<H: WebHost> {
     pub(crate) ribbon: usize,
     pub(crate) toolbar_width: Rc<Cell<Pixels>>,
     pub(crate) page_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// The owner's default look for unformatted text, as CSS for the page's body.
     body_style: &'static str,
     on_change: OnChange<H>,
 }
 
 impl<H: WebHost> Editor<H> {
-    /// The content as HTML and as plain text, or `None` when the page could not say.
     pub(crate) fn read(&self, cx: &App, done: impl FnOnce(Option<(String, String)>, &mut App) + 'static) {
         let keep = self.page.clone();
         self.page.read(cx).eval_value(
@@ -166,8 +160,6 @@ impl<H: WebHost> Browser<H> {
         self.editors_mut().find(|e| e.id == id)
     }
 
-    /// An editor holding `html`, in `profile`'s storage, showing unformatted text in
-    /// `body_style`. `on_change` runs after each change the page reports, typing included.
     pub(crate) fn new_editor(&self, profile: ProfileId, html: &str, body_style: &'static str, on_change: OnChange<H>, window: &mut Window, cx: &mut Context<Self>) -> Editor<H> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = EditorId(NEXT.fetch_add(1, Ordering::Relaxed));
@@ -222,7 +214,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Runs `baaEd.<name>(args)` in the page, gives it the keyboard back, and reads its state.
     pub(crate) fn editor_call(&mut self, id: EditorId, name: &str, args: &[Value], window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.editor(id) else { return };
         e.eval(&script::call(name, args), cx);
@@ -301,8 +292,6 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// The editor page, filling its parent. Its shortcuts (`RichText` in the keymap) work
-    /// while it has the keyboard.
     pub(crate) fn render_editor_page(&self, e: &Editor<H>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let (id, bounds) = (e.id, e.page_bounds.clone());
         div()

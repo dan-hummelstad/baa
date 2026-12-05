@@ -418,7 +418,6 @@ fn an_account_rows_menu_copies_its_address_and_asks_to_remove(cx: &mut TestAppCo
     assert_eq!(s.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("dan@example.com"));
 }
 
-/// A server that takes only `secret`, as a password or a refresh token.
 fn taking(secret: &'static str) -> Connect {
     Box::new(move |account, secrets| {
         let held = [Secret::Password, Secret::RefreshToken].map(|kind| secrets.get(account.id, kind));

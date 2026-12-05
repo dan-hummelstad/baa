@@ -1,6 +1,3 @@
-//! The command table drawn per skin: ASCII draws Outlook's ribbon (Message, Insert, Format
-//! Text), Arc draws pills in groups and moves what does not fit into the "…" menu.
-
 use baa_web::WebHost;
 use gpui::{canvas, div, prelude::*, px, AnyElement, ClickEvent, Context, Div, Hsla, Pixels, Stateful, Window};
 
@@ -65,7 +62,6 @@ fn width(cmd: Cmd) -> f32 {
     }
 }
 
-/// The Arc groups that fit in `room`, in order; the rest are in the "…" menu.
 fn fitting(room: Pixels) -> usize {
     if room <= px(0.) {
         return ARC.len();
@@ -160,8 +156,6 @@ impl<H: WebHost> Browser<H> {
         }))
     }
 
-    /// The toolbar, with the bar or strip for the caret's link, picture or table under it.
-    /// `trailing` is the owner's own control at its end (mail's Attach).
     pub(crate) fn render_editor_toolbar(&self, e: &Editor<H>, trailing: Option<AnyElement>, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = e.id;
         let groups: Vec<&[Cmd]> = if ascii() { RIBBON[e.ribbon.min(RIBBON.len() - 1)].1.to_vec() } else { ARC[..fitting(e.toolbar_width.get() - px(if trailing.is_some() { 110. } else { 0. }))].to_vec() };

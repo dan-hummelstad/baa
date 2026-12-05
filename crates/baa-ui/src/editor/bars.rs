@@ -49,7 +49,6 @@ pub(crate) fn link_target(typed: &str) -> Result<String, &'static str> {
     }
 }
 
-/// The link's destination as it is shown: the host, or the email address.
 fn destination(href: &str) -> String {
     match href.strip_prefix("mailto:") {
         Some(address) => address.split('?').next().unwrap_or_default().to_owned(),

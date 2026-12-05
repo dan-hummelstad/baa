@@ -578,8 +578,6 @@ fn a_refused_sign_in_asks_to_sign_in_again_and_keeps_the_mail() {
     assert_eq!(rig.net.connects.load(SeqCst), tried + 1);
 }
 
-/// A server that takes only the password in `accepted`, or with `Secret::RefreshToken` only
-/// that token.
 fn taking(net: &Arc<Net>, kind: Secret, accepted: &Arc<Mutex<String>>) -> Connect {
     let (connect, accepted) = (net.connector(), accepted.clone());
     Box::new(move |account, secrets| match secrets.get(account.id, kind) {

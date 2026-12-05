@@ -101,7 +101,6 @@ pub(crate) struct Command {
     pub(crate) label: &'static str,
     /// A Lucide icon for the Arc skin; "" draws `glyph` instead.
     pub(crate) icon: &'static str,
-    /// The ASCII skin's text.
     pub(crate) glyph: &'static str,
     pub(crate) run: Run,
     /// The key in the page's state that lights it ("" for none): see `state()` in `editor.js`.
@@ -201,7 +200,6 @@ pub(crate) const FONTS: &[(&str, Option<&str>)] = &[
     ("Courier New", Some("'Courier New', Courier, monospace")),
 ];
 
-/// Outlook's point sizes.
 pub(crate) const SIZES: &[f32] = &[8., 9., 10., 10.5, 11., 12., 14., 16., 18., 20., 22., 24., 26., 28., 36., 48., 72.];
 
 pub(crate) const COLORS: &[(&str, Option<&str>)] = &[

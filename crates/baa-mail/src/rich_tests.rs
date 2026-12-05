@@ -3,7 +3,6 @@ use crate::html::{tokens, Token};
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/// The draft's HTML cleaned, its pictures still `data:`.
 fn clean(html: &str) -> String {
     rewrite(html, |src| match picture(src) {
         Some(_) => Some(src.trim_matches(|c: char| c <= ' ').to_owned()),

@@ -19,7 +19,6 @@ pub(crate) const STATE: &str = "window.baaEd ? baaEd.state() : null";
 pub(crate) const READ: &str =
     "window.baaEd ? baaEd.read() : (() => { const b = frames[0].document.body; return { html: b.innerHTML, text: b.innerText }; })()";
 
-/// What a call carries, read back the way JavaScript would read its argument list.
 #[cfg(test)]
 pub(crate) fn args_of(script: &str, name: &str) -> Vec<Value> {
     let inner = script.strip_prefix(&format!("baaEd.{name}(")).and_then(|s| s.strip_suffix(')')).unwrap_or_else(|| panic!("not a {name} call: {script}"));

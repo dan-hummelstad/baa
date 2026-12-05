@@ -1,6 +1,3 @@
-//! The editor's native menus: its pickers, the "…" menu, and the link, picture and table
-//! controls' menus.
-
 use baa_web::WebHost;
 use serde_json::{json, Value};
 
@@ -20,7 +17,6 @@ pub(crate) enum EditorMenu {
     Table,
 }
 
-/// The "…" menu's sections, as Outlook's ribbon names them.
 const MORE: &[(&str, &[Cmd])] = &[
     ("Insert", &[Cmd::Picture, Cmd::Table, Cmd::Link, Cmd::Rule, Cmd::Quote, Cmd::Emoji, Cmd::Date]),
     (
@@ -35,7 +31,6 @@ const WIDTHS: &[(&str, &str)] = &[("Small", "small"), ("Medium", "medium"), ("Or
 const PIXELS: &[u32] = &[100, 200, 320, 480, 640];
 const POSITIONS: &[(&str, &str)] = &[("In Line with Text", "inline"), ("Left", "left"), ("Centre", "center"), ("Right", "right")];
 
-/// A command as a menu row: a picker becomes a submenu of its choices.
 fn entry<H: WebHost>(id: EditorId, cmd: Cmd, state: &Selection) -> MenuEntry<H> {
     let c = command(cmd);
     match c.run {
@@ -69,8 +64,6 @@ fn pick_entries<H: WebHost>(id: EditorId, pick: Pick, state: &Selection) -> Vec<
     }
 }
 
-/// The font as the toolbar names it: one of `FONTS`, the page's own name for another, or
-/// "Default" for the body's.
 pub(crate) fn font_name(state: &Selection) -> &str {
     let first = state.font.trim_matches(['"', '\'']);
     match FONTS[1..].iter().find(|(name, _)| name.eq_ignore_ascii_case(first)) {
@@ -81,7 +74,6 @@ pub(crate) fn font_name(state: &Selection) -> &str {
     }
 }
 
-/// Today in a few common forms, in local time.
 fn date_choices(now: u64) -> Vec<String> {
     const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

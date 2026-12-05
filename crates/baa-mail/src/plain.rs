@@ -47,18 +47,15 @@ const PARAGRAPHS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6", "p", "table", 
 #[derive(Default)]
 struct Writer {
     out: String,
-    /// `None` for bullets, else the next number.
     lists: Vec<Option<u32>>,
     quote: usize,
     pre: usize,
     newlines: usize,
-    /// The quote depth for the blank lines of `newlines`: the shallower of before and after.
     break_quote: usize,
     line_start: bool,
     space: bool,
     marker: Option<String>,
     cell: bool,
-    /// Each open link's address, and where its text starts once some is written.
     links: Vec<(String, Option<usize>)>,
 }
 

@@ -186,7 +186,6 @@ impl<'a> Tokens<'a> {
     }
 }
 
-/// Just past the `-->` or `--!>` that closes a comment.
 fn comment_end(comment: &str) -> Option<usize> {
     let mut at = 0;
     while let Some(n) = comment[at..].find("--") {

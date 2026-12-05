@@ -30,7 +30,6 @@ pub(crate) struct Setup {
     /// The Space of the tab Google's sign-in is in, and the address Google sends it back to.
     pub(crate) google_tab: Option<(SpaceId, String)>,
     pub(crate) menu_for: Option<AccountId>,
-    /// The form signs this account in again instead of adding one; the Space is one it is of.
     pub(crate) again: Option<(Account, MailSpace)>,
 }
 
@@ -92,7 +91,6 @@ impl<H: WebHost> Browser<H> {
         self.open_settings_at(Some(Tab::Mail), Some("mail_accounts"), cx);
     }
 
-    /// Settings › Mail with the form open on signing `account` in again.
     pub(crate) fn open_mail_sign_in(&mut self, account: AccountId, cx: &mut Context<Self>) {
         self.open_mail_settings(cx);
         let browser = cx.entity();

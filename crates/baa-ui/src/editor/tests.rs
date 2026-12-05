@@ -104,7 +104,6 @@ fn state(extra: Value) -> Value {
     base
 }
 
-/// Answers the state read that is out, waiting for the next tick when none is.
 fn answer_state(ed: &Ed, cx: &mut VisualTestContext, answer: Value) {
     for _ in 0..3 {
         let pending = ed.page.read_with(cx, |p, _| {
@@ -160,7 +159,6 @@ fn item_id(items: &[MenuItem], path: &[&str]) -> usize {
     panic!("{path:?} is not in {items:?}")
 }
 
-/// Opens a menu with `open` to read its items, opens it again with `path` picked.
 fn choose(b: &B, cx: &mut VisualTestContext, open: impl Fn(&mut VisualTestContext), path: &[&str]) {
     open(cx);
     let id = item_id(&last_menu(b, cx), path);
