@@ -177,6 +177,11 @@ fn a_refused_smtp_sign_in_shows_in_the_form_and_adds_nothing(cx: &mut TestAppCon
 
 #[gpui::test]
 fn google_without_a_client_says_it_is_not_set_up(cx: &mut TestAppContext) {
+    // A checkout whose `.env` names a Google client builds it in (`baa-mail/build.rs`), and
+    // then there is nothing here to test.
+    if GoogleSignIn::start(None).is_ok() {
+        return;
+    }
     let (b, vcx) = window(cx, store_with_mail(true), accepting());
     let h = open_mail_settings(&b, vcx);
     let mut s = tall(h, cx);
