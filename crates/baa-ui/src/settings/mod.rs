@@ -7,6 +7,7 @@
 //! entity, so the browser window and this one cannot disagree.
 
 mod claude;
+mod dark;
 mod developer;
 mod extensions;
 pub(crate) mod mail;
@@ -58,6 +59,11 @@ pub(crate) enum Field {
     EnvOrigin,
     ClaudePath,
     WebKitSite,
+    DarkFrom,
+    DarkTo,
+    DarkFont,
+    DarkThemeSite,
+    DarkSite,
     Mail(crate::mail::setup::MailField),
 }
 
@@ -101,6 +107,8 @@ pub(crate) struct SettingsView<H: WebHost> {
     /// Why the exception form could not add its rule.
     add_error: Option<String>,
     pub(crate) mail_setup: crate::mail::setup::Setup,
+    /// The site whose own Dark Reader theme the Appearance tab edits; `None`: the one for all sites.
+    pub(crate) dark_site: Option<String>,
     _activation: Subscription,
 }
 
@@ -241,6 +249,7 @@ impl<H: WebHost> SettingsView<H> {
             dns_pending: false,
             add_error: None,
             mail_setup: Default::default(),
+            dark_site: None,
             _activation: cx.observe_window_activation(window, |this, _, cx| this.on_activate(cx)),
         };
         view.seed_fields(cx);
@@ -256,6 +265,7 @@ impl<H: WebHost> SettingsView<H> {
         if let baa_model::SecureDns::Custom(t) = &s.web.secure_dns {
             *self.field_mut(Field::DnsTemplate) = TextField { text: t.clone(), ..Default::default() };
         }
+        self.seed_dark_fields(cx);
     }
 
     pub(crate) fn text(&self, field: Field) -> &str {
@@ -342,6 +352,7 @@ impl<H: WebHost> SettingsView<H> {
                 self.dns_pending = false;
                 self.change(cx, |s| s.web.secure_dns = baa_model::SecureDns::Custom(text));
             }
+            Field::DarkFrom | Field::DarkTo | Field::DarkFont => self.commit_dark(field, cx),
             _ => {}
         }
     }
@@ -518,7 +529,10 @@ impl<H: WebHost> SettingsView<H> {
             Field::SpaceName(id) => self.finish_rename(id, cx),
             Field::EngineName | Field::EngineUrl => self.add_engine(cx),
             Field::EnvProject | Field::EnvLabel | Field::EnvOrigin => self.add_env(cx),
-            Field::Languages | Field::DnsTemplate | Field::ClaudePath => self.commit(field, cx),
+            Field::Languages | Field::DnsTemplate | Field::ClaudePath | Field::DarkFrom | Field::DarkTo | Field::DarkFont => self.commit(field, cx),
+            Field::DarkThemeSite => self.add_dark_theme(cx),
+            // Enter adds to the list that decides now.
+            Field::DarkSite => self.add_dark_site(self.browser.read(cx).settings.dark.listed_only, cx),
             Field::Mail(_) => self.mail_add_account(cx),
             Field::WebKitSite => self.add_webkit_site(cx),
             _ => {}

@@ -134,6 +134,10 @@ pub(super) struct Dispatch {
     /// `Settings::page_scheme`, kept as the user chose it until it is sent to the engine.
     pub(super) page_scheme: Cell<baa_model::PageScheme>,
     pub(super) webkit: super::webkit::Engine,
+    /// Dark Reader's settings while it is on.
+    pub(super) dark: RefCell<Option<baa_model::DarkReader>>,
+    /// The init script of each tab baa made or took.
+    pub(super) inits: RefCell<HashMap<TabId, super::dark::Init>>,
 }
 
 impl Dispatch {
@@ -160,6 +164,8 @@ impl Dispatch {
             root: OnceCell::new(),
             page_scheme: Cell::default(),
             webkit: Default::default(),
+            dark: RefCell::default(),
+            inits: RefCell::default(),
         }
     }
 
@@ -284,6 +290,7 @@ impl Dispatch {
     /// A tab's snapshot. A changed view is swapped in now: Chrome frees the
     /// old one as soon as this callback returns.
     fn tab_state(&self, tab: TabId, snapshot: Snapshot) {
+        self.navigated(tab, &snapshot.url);
         let live = self.tabs.borrow().get(&tab).map(|l| (l.shared.clone(), l.page.clone()));
         let Some((shared, page)) = live else { return };
         let view_changed = shared.container.swap_page(snapshot.view);
@@ -406,6 +413,7 @@ impl Dispatch {
         self.popups.borrow_mut().retain(|p| p.tab != tab);
         self.early_sizes.borrow_mut().remove(&tab);
         self.early_dialogs.borrow_mut().remove(&tab);
+        self.inits.borrow_mut().remove(&tab);
         let Some(live) = self.tabs.borrow_mut().remove(&tab) else { return };
         // Now, not next turn: its view is freed once this callback returns.
         live.shared.release();

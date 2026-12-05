@@ -4,6 +4,7 @@
 //! [`Settings`] to SQLite. Times are unix seconds passed in by the caller so the
 //! archive policy is testable.
 
+pub mod dark;
 pub mod import;
 pub mod live;
 mod permission;
@@ -11,6 +12,7 @@ mod settings;
 mod store;
 mod tolerant;
 
+pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
 pub use permission::{Permission, PermissionState};
 pub use settings::{
     Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, Https, MailSettings, PageScheme, Preload,

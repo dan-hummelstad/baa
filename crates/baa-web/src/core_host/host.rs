@@ -515,6 +515,10 @@ impl WebHost for CoreWebHost {
             self.send_schemes(profile, handle);
         }
     }
+
+    fn set_dark_reader(&self, dark: Option<&baa_model::DarkReader>) {
+        self.dispatch.set_dark(dark.cloned());
+    }
 }
 
 fn is_web_or_blank(url: &str) -> bool {

@@ -18,6 +18,11 @@ motion, on baa's own Chromium build.
   Origin (Helium's build, vendored in `chromium/vendor`) is built in, one per Space, also in
   ephemeral Spaces. Its default filter lists are bundled and change only when that archive does; a list you add in its settings downloads from that
   list's own site. Open "Chrome Web Store" or "Extensions" from the command bar (⌘T).
+- Dark Reader: built in, off by default (Settings › Appearance). It is the extension's own engine
+  and site fixes (`vendor/darkreader`): on, off or automatic (while baa is dark, or on a schedule),
+  brightness, contrast, sepia, grayscale, font and text stroke, the four theme generation modes,
+  settings per site and lists of sites to always or never recolour. Limits for now: the page's
+  main frame only, and not a page whose content security policy forbids inline styles.
 - Targets: macOS (Apple silicon). Windows later, through the same `//baa`. Helium's patch
   set is frozen at `chromium/HELIUM_RELEASE`. A daily bot follows Chromium's builds inside that
   milestone by itself; a new milestone needs a Helium release taken by hand (`.github/helium-take.sh`).
@@ -327,6 +332,7 @@ When it stops:
 | `crates/baa-privacy` | Chromium switches and prefs, the CI proxy allowlist |
 | `crates/baa-chromium` | the test harness for `//baa`: a small gpui shell (`spike`) and `tests/*.expect`, run by `ci.sh` against an engine |
 | `vendor/gpui_apple` | gpui's macOS backend with the punch-hole surface |
+| `vendor/darkreader` | Dark Reader's library and site lists, unchanged; `baa-web` embeds them (its `README.md` has versions and checksums) |
 | `chromium/baa` | `//baa`: the C ABI (`baa.h`) and its implementation inside the Chromium tree |
 | `chromium/patches` | baa's patches to Chromium |
 | `chromium/helium*`, `chromium/vendor` | vendored Helium + helium-macos (frozen at `chromium/HELIUM_RELEASE`); archives the engine build takes from the repository |
@@ -459,7 +465,8 @@ the Space name.
 ## Third-party notices
 
 Chromium's and Helium's notices are in the app at `baa://credits`; the Rust crates' are in
-`Contents/Resources/rust-credits.html`. GPUI is Apache-2.0.
+`Contents/Resources/rust-credits.html`. GPUI is Apache-2.0. [Dark Reader](https://darkreader.org)
+is MIT; its library and site lists are in `vendor/darkreader` with their licence.
 
 ## Licence
 

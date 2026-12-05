@@ -329,6 +329,7 @@ pub struct Settings {
     pub extension_updates: bool,
     pub revocation_updates: bool,
     pub mail: MailSettings,
+    pub dark: crate::DarkReader,
 }
 
 /// The mail client (PLAN-mail.md). Off by default: with it off no part of mail is drawn and
@@ -455,6 +456,7 @@ impl Default for Settings {
             extension_updates: true,
             revocation_updates: true,
             mail: MailSettings::default(),
+            dark: crate::DarkReader::default(),
         }
     }
 }

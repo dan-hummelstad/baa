@@ -60,6 +60,8 @@ pub struct MockHost {
     pub refuse_rules: Cell<bool>,
     pub default_browser: Cell<bool>,
     pub made_default: Cell<u32>,
+    /// The last `set_dark_reader`: `None` is off.
+    pub dark: RefCell<Option<baa_model::DarkReader>>,
     /// (profile, css, dark) of each `set_webui_skin`.
     pub skins: RefCell<Vec<(ProfileId, String, bool)>>,
     pub change_result: Cell<bool>,
@@ -327,6 +329,7 @@ impl MockHost {
             refuse_rules: Cell::default(),
             default_browser: Cell::default(),
             made_default: Cell::default(),
+            dark: RefCell::default(),
             skins: RefCell::default(),
             change_result: Cell::new(true),
             extension_actions_changed: cx.new(|_| baa_web::ExtensionActionsChanged),
@@ -506,6 +509,9 @@ impl WebHost for MockHost {
     }
     fn set_webui_skin(&self, profile: ProfileId, css: String, dark: bool) {
         self.skins.borrow_mut().push((profile, css, dark));
+    }
+    fn set_dark_reader(&self, dark: Option<&baa_model::DarkReader>) {
+        *self.dark.borrow_mut() = dark.cloned();
     }
     fn extension_actions(&self, _: ProfileId, page: Option<&MockPage>) -> Vec<baa_web::ExtensionAction> {
         let actions = self.actions.borrow();

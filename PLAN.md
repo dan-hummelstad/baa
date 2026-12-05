@@ -98,6 +98,8 @@ Must-haves (in the brief) are bold.
 **Explicitly out of scope for v1**: Boosts (CSS/JS injection), Easels, Notes, Arc Max/AI, sync, iOS companion,
 extensions UI, password manager.
 Not out of scope: ad blocking. uBlock Origin (Helium's) is built in, one per Space, with bundled filter lists.
+Nor dark pages (user, 2026-12-05): Dark Reader's engine and site lists are built in (`vendor/darkreader`), set up in
+Settings › Appearance, off by default. A page gets its own site's settings only.
 Added after v1's list was written: mail, a client inside baa with accounts a Space (`PLAN-mail.md`).
 
 ---

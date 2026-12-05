@@ -3,6 +3,7 @@
 //! NSView sits under gpui's view, seen through the hole each page element punches.
 
 mod cdp;
+mod dark;
 mod dispatch;
 pub(crate) mod document;
 mod extensions;

@@ -596,7 +596,7 @@ impl<H: WebHost> Browser<H> {
 }
 
 /// The ✕ that removes one line of a list; `selector` is also its element id.
-fn remove_button(selector: String, on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> AnyElement {
+pub(super) fn remove_button(selector: String, on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static) -> AnyElement {
     div()
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)

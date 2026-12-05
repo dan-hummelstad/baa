@@ -518,6 +518,10 @@ pub trait WebHost: 'static {
     /// A stylesheet over `profile`'s Chrome pages (`baa://...`); `dark` says
     /// whether its colours are dark, so Chrome's own light/dark rules match.
     fn set_webui_skin(&self, profile: ProfileId, css: String, dark: bool);
+    /// Dark Reader's settings while it is on, `None` while it is off: the caller resolves its
+    /// Auto mode. The pages that are open follow at once. A page gets what the settings hold
+    /// for its own site and nothing about another.
+    fn set_dark_reader(&self, dark: Option<&baa_model::DarkReader>);
 }
 
 /// Chrome's content-setting pattern for what a person typed: a bare host or `*.host`

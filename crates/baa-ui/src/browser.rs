@@ -596,6 +596,7 @@ impl<H: WebHost> Browser<H> {
         })
         .detach();
         this.sync_dark(window);
+        this.start_dark_reader(cx);
         this.sync(window, cx);
         // Launch shows the Space's colour, not a crossfade from the placeholder, and its
         // sidebar in place, not sliding in.
@@ -648,6 +649,7 @@ impl<H: WebHost> Browser<H> {
         self.unshared = true;
         cx.set_reduce_motion(self.settings.reduce_motion);
         self.host.apply_settings(&self.settings);
+        self.sync_dark_reader();
         let had_mail = self.mail.is_some();
         self.sync_mail(cx);
         if self.mail.is_some() != had_mail {
@@ -768,6 +770,7 @@ impl<H: WebHost> Browser<H> {
         if dark != self.dark {
             self.dark = dark;
             self.retheme();
+            self.sync_dark_reader();
         }
     }
 

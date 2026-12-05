@@ -1,7 +1,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
-    ChromeStyle, Cookies, DevToolsDock, ExternalLinks, Https, PageScheme, PermissionState, Preload, RemoteImages,
+    ChromeStyle, Cookies, DarkAuto, DarkEngine, DarkMode, DevToolsDock, ExternalLinks, Https, PageScheme, PermissionState, Preload, RemoteImages,
     SecureDns, Showing, SidebarSide, ThemeMode, Zone,
 };
 
@@ -42,6 +42,9 @@ tolerant! {
     PermissionState => PermissionState::Ask,
     Showing => Showing::default(),
     RemoteImages => RemoteImages::Never,
+    DarkMode => DarkMode::Off,
+    DarkAuto => DarkAuto::default(),
+    DarkEngine => DarkEngine::default(),
 }
 
 pub(crate) fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {

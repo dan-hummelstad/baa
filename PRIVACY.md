@@ -44,6 +44,11 @@ goes only to GitHub. Turn it off: delete the folder.
 are not downloaded. A list that you add in uBlock Origin's settings is downloaded from that list's
 own site. Turn it off: remove the list.
 
+**Dark Reader.** Off by default. Its site lists are bundled with baa and update with baa. They are
+not downloaded. While it is on, a page fetches again the stylesheets and background images that it
+uses from other sites, without cookies and from the cache when they are there, so that their
+colours can be read. Turn it off: Settings › Appearance.
+
 **Claude (Anthropic).** Off by default and experimental. When you turn it on in Settings › Claude,
 baa runs your own `claude` command-line tool, signed in with your own account. What you ask
 Claude, and the pages you let it read, go to Anthropic through that tool. baa adds no account or

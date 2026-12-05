@@ -80,7 +80,7 @@ impl Dispatch {
 
     pub(super) fn prepare_tab(&self, tab: TabId, url: &str, css: &str, adopted: bool) {
         let script = loader(css);
-        (self.core.tab_set_init_script)(tab, c_string(&script).as_ptr());
+        self.set_init(tab, script.clone(), url, adopted);
         if !is_webui(url) {
             return;
         }
@@ -98,7 +98,7 @@ impl Dispatch {
             let shared = &live.shared;
             if shared.profile == profile && shared.kind == PageKind::Tab {
                 shared.run(|core, tab| {
-                    (core.tab_set_init_script)(tab, c_string(&script).as_ptr());
+                    self.set_skin(tab, script.clone());
                     (core.tab_eval)(tab, c_string(&now).as_ptr(), false);
                 });
             }

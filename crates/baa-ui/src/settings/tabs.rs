@@ -23,7 +23,7 @@ pub struct KeymapPath(pub std::path::PathBuf);
 
 impl gpui::Global for KeymapPath {}
 
-fn labels<T: Copy>(options: &[(T, &str)]) -> Vec<(T, SharedString)> {
+pub(super) fn labels<T: Copy>(options: &[(T, &str)]) -> Vec<(T, SharedString)> {
     options.iter().map(|(v, l)| (*v, SharedString::from(l.to_string()))).collect()
 }
 
@@ -143,7 +143,7 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     pub(super) fn appearance(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
-        vec![
+        let mut out = vec![
             self.section("Window"),
             self.row(
                 "appearance",
@@ -187,11 +187,15 @@ impl<H: WebHost> SettingsView<H> {
                 "",
                 self.segments("pref-min-font", labels(&[(0, "Off"), (9, "9"), (12, "12"), (16, "16")]), s.web.min_font_size, |v, s| s.web.min_font_size = v, cx),
             ),
+        ];
+        out.extend(self.dark_reader(s, cx));
+        out.extend([
             self.section("Accessibility"),
             self.row("reduce_motion", "Also follows the system setting.", self.toggle("pref-motion", s.reduce_motion, |s, v| s.reduce_motion = v, cx)),
             self.row("focus_highlight", "", self.toggle("pref-focus", s.web.focus_highlight, |s, v| s.web.focus_highlight = v, cx)),
             self.row("caret_browsing", "Move through pages with a text cursor.", self.toggle("pref-caret", s.web.caret_browsing, |s, v| s.web.caret_browsing = v, cx)),
-        ]
+        ]);
+        out
     }
 
     pub(super) fn search_tab(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {

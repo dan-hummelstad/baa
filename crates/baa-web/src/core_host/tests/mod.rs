@@ -566,6 +566,7 @@ mod cdp_tests;
 mod devtools_tests;
 mod dialogs;
 mod code_tests;
+mod dark_tests;
 mod document_tests;
 mod extension_tests;
 mod m3;

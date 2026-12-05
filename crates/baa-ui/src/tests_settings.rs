@@ -716,3 +716,127 @@ fn extensions_changed_rereads_that_spaces_list(cx: &mut TestAppContext) {
     assert!(b.read_with(&s, |b, _| b.extensions_page.list.as_ref().is_some_and(|l| l.len() == 1 && l[0].needs_approval)));
     assert!(drawn(&mut s, "ext-review"));
 }
+
+#[gpui::test]
+fn dark_reader_is_set_up_in_appearance_and_reaches_the_engine(cx: &mut TestAppContext) {
+    use baa_model::{DarkAuto, DarkEngine, DarkMode};
+    let (b, vcx) = browser(cx);
+    b.update_in(vcx, |b, window, cx| b.open_url("https://www.example.com/a", window, cx));
+    let h = open_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "tab:Appearance");
+    b.read_with(&s, |b, _| assert_eq!(*b.host.dark.borrow(), None, "off until it is turned on"));
+
+    click(&mut s, "pref-dark:1");
+    click(&mut s, "dark-brightness:more");
+    click(&mut s, "dark-sepia:more");
+    click(&mut s, "dark-sepia:less");
+    click(&mut s, "dark-sepia:less");
+    click(&mut s, "dark-stroke:more");
+    click(&mut s, "pref-dark-engine:2");
+    click(&mut s, "pref-dark-mode:1");
+    b.read_with(&s, |b, _| {
+        let dark = &b.settings.dark;
+        assert_eq!(dark.mode, DarkMode::On);
+        assert_eq!((dark.theme.brightness, dark.theme.sepia, dark.theme.text_stroke), (105, 0, 1), "sepia stops at its floor");
+        assert_eq!((dark.theme.engine, dark.theme.dark), (DarkEngine::FilterPlus, false));
+        assert_eq!(b.host.dark.borrow().as_ref(), Some(dark), "the engine has what the window shows");
+    });
+
+    click(&mut s, "pref-dark-here:2");
+    b.read_with(&s, |b, _| assert_eq!((b.settings.dark.never.clone(), b.settings.dark.always.len()), (vec!["example.com".to_string()], 0)));
+    click(&mut s, "pref-dark-here:1");
+    b.read_with(&s, |b, _| assert_eq!((b.settings.dark.always.clone(), b.settings.dark.never.len()), (vec!["example.com".to_string()], 0)));
+    click(&mut s, "dark-site-remove:example.com");
+    b.read_with(&s, |b, _| assert_eq!(b.settings.dark.choice("example.com"), None));
+
+    // Settings of its own for that site start as the ones for all sites and change alone.
+    click(&mut s, "dark-theme-here");
+    click(&mut s, "dark-contrast:less");
+    b.read_with(&s, |b, _| {
+        let dark = &b.settings.dark;
+        assert_eq!(dark.site_themes.len(), 1);
+        let (site, own) = &dark.site_themes[0];
+        assert_eq!((site.as_str(), own.contrast, own.brightness, dark.theme.contrast), ("example.com", 95, 105, 100));
+    });
+    click(&mut s, "pref-dark-theme:0");
+    click(&mut s, "dark-contrast:more");
+    b.read_with(&s, |b, _| assert_eq!((b.settings.dark.theme.contrast, b.settings.dark.site_themes[0].1.contrast), (105, 95)));
+    click(&mut s, "pref-dark-theme:1");
+    click(&mut s, "dark-theme-remove");
+    b.read_with(&s, |b, _| assert!(b.settings.dark.site_themes.is_empty()));
+
+    click(&mut s, "dark-site");
+    s.simulate_input("https://News.Example.org/");
+    click(&mut s, "dark-site-never");
+    click(&mut s, "dark-site");
+    s.simulate_input("not a site");
+    click(&mut s, "dark-site-always");
+    b.read_with(&s, |b, _| assert_eq!((b.settings.dark.never.clone(), b.settings.dark.always.len()), (vec!["news.example.org".to_string()], 0)));
+
+    // A font goes in on leaving the field, without what would end its declaration.
+    click(&mut s, "dark-font");
+    s.simulate_input("Georgia; } body {");
+    click(&mut s, "dark-site");
+    b.read_with(&s, |b, _| assert_eq!(b.settings.dark.theme.font, "Georgia  body"));
+
+    // Auto, on a schedule that covers no minute: off, whatever the hour.
+    click(&mut s, "pref-dark:2");
+    click(&mut s, "pref-dark-auto:1");
+    for (field, time) in [("dark-from", "7:15"), ("dark-to", "7:15"), ("dark-to", "25:00")] {
+        click(&mut s, field);
+        s.simulate_keystrokes("cmd-a");
+        s.simulate_input(time);
+        s.simulate_keystrokes("enter");
+    }
+    b.read_with(&s, |b, _| {
+        let dark = &b.settings.dark;
+        assert_eq!((dark.mode, dark.auto, dark.from, dark.to), (DarkMode::Auto, DarkAuto::Time, 7 * 60 + 15, 7 * 60 + 15), "25:00 is no time");
+        assert_eq!(*b.host.dark.borrow(), None);
+    });
+    h.read_with(&s, |v, _| assert_eq!(v.text(crate::settings::Field::DarkTo), "7:15", "the field shows what was kept")).unwrap();
+}
+
+#[gpui::test]
+fn dark_reader_follows_baas_look_on_auto(cx: &mut TestAppContext) {
+    let (b, vcx) = browser(cx);
+    b.update_in(vcx, |b, window, cx| {
+        b.settings.dark.mode = baa_model::DarkMode::Auto;
+        b.settings.appearance = baa_model::PageScheme::Light;
+        b.save_settings(cx);
+        b.sync_dark(window);
+        assert_eq!(*b.host.dark.borrow(), None, "light");
+        b.settings.appearance = baa_model::PageScheme::Dark;
+        b.save_settings(cx);
+        b.sync_dark(window);
+        assert!(b.host.dark.borrow().is_some(), "dark");
+    });
+}
+
+#[gpui::test]
+fn a_site_visited_in_incognito_is_not_offered_to_dark_readers_lists(cx: &mut TestAppContext) {
+    let (b, vcx) = browser(cx);
+    b.update_in(vcx, |b, window, cx| {
+        b.open_url("https://saved.example/", window, cx);
+        assert_eq!(b.dark_site(), Some("saved.example".into()));
+        b.open_url("baa://flags", window, cx);
+        assert_eq!(b.dark_site(), None, "a page of Chrome's own is no site");
+        let id = b.session.add_ephemeral_space("Incognito", baa_web::WebHost::ephemeral_profile(&*b.host));
+        b.activate_space(id, window, cx);
+        b.open_url("https://secret.example/", window, cx);
+        assert_eq!(b.dark_site(), None, "an incognito Space");
+    });
+    let h = open_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "tab:Appearance");
+    assert!(drawn(&mut s, "row:dark_theme") && drawn(&mut s, "dark-theme-site"));
+    assert!(!drawn(&mut s, "dark-here") && !drawn(&mut s, "dark-theme-here"), "no row and no button names the site");
+
+    let (p, pcx) = crate::tests_windows::open(&mut s, true);
+    p.update_in(pcx, |p, window, cx| {
+        p.open_url("https://secret.example/", window, cx);
+        assert_eq!(p.dark_site(), None, "a private window");
+    });
+    let stored = b.read_with(&s, |b, _| b.store().unwrap().load_settings().unwrap());
+    assert_eq!(stored.dark, baa_model::DarkReader::default());
+}
