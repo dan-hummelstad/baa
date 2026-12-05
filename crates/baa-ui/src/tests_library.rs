@@ -285,6 +285,15 @@ fn a_removed_row_closes_up_instead_of_vanishing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_row_closing_up_stays_in_its_own_list(cx: &mut TestAppContext) {
+    let (b, cx) = downloads(cx, &["/tmp/a.zip"]);
+    b.update(cx, |b, cx| b.remove_downloads(&["/tmp/a.zip".into()], cx));
+    b.update_in(cx, |b, window, cx| b.open_library(Section::Archive, window, cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("library-group-0").is_none(), "Archived Tabs has no rows, the removed download included");
+}
+
+#[gpui::test]
 fn a_held_download_says_so_and_a_click_opens_keep_or_discard(cx: &mut TestAppContext) {
     let (b, cx) = downloads(cx, &[]);
     let list = b.read_with(cx, |b, _| baa_web::WebHost::downloads(&*b.host));

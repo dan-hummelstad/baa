@@ -269,6 +269,7 @@ impl<H: WebHost> Browser<H> {
                     library.highlight = None;
                     library.search = TextField::default();
                     library.query.clear();
+                    library.leaving.clear();
                 }
                 library.section = section;
             }
