@@ -354,12 +354,32 @@ fn a_chips_menu_moves_it_to_cc_and_a_double_click_makes_it_text_again(cx: &mut g
     assert_eq!(chips(&b, cx, Field::To), ["ola@example.com"], "Tab commits it again");
 }
 
-// ponytail: the drop itself is not tested: the shell's split-drop overlay occludes the page area
-// during any drag, so a file drop never reaches the composer until that overlay is limited to tabs.
+#[gpui::test]
+fn a_chip_dragged_to_cc_lands_there(cx: &mut gpui::TestAppContext) {
+    let (b, cx, _mail, _) = with_account(cx);
+    new_message(&b, cx);
+    cx.simulate_input("a@x.com, ola@example.com,");
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(2)));
+    right_click(cx, "mail-chip-257");
+    assert_eq!(chips(&b, cx, Field::Cc), ["ola@example.com"]);
+    let (from, to) = (cx.debug_bounds("mail-chip-256").unwrap().center(), cx.debug_bounds("mail-chip-512").unwrap().center());
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::none());
+    for at in [from + gpui::point(gpui::px(0.), gpui::px(8.)), to, to] {
+        cx.simulate_mouse_move(at, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+    assert!(cx.update(|_, cx| cx.has_active_drag()), "a drag starts");
+    assert!(!drawn(cx, "split-drop"), "a chip is not a tab: the page area offers no split");
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(chips(&b, cx, Field::To).is_empty());
+    assert_eq!(chips(&b, cx, Field::Cc), ["ola@example.com", "a@x.com"]);
+}
+
 #[gpui::test]
 fn files_dragged_over_show_a_target_and_files_are_attached_once_while_a_folder_says_why_not(cx: &mut gpui::TestAppContext) {
     let (b, cx, _mail, _) = with_account(cx);
-    let id = new_message(&b, cx);
+    new_message(&b, cx);
     let (pdf, folder) = (file("Plan.pdf", b"%PDF"), std::env::temp_dir());
     let at = cx.debug_bounds("mail-send").unwrap().center();
     cx.simulate_event(gpui::FileDropEvent::Entered { position: at, paths: gpui::ExternalPaths(vec![pdf.clone()].into()) });
@@ -368,7 +388,11 @@ fn files_dragged_over_show_a_target_and_files_are_attached_once_while_a_folder_s
     cx.simulate_event(gpui::FileDropEvent::Exited);
     assert!(!drawn(cx, "mail-drop-target"), "and goes with the drag");
 
-    b.update(cx, |b, cx| b.add_attachments(id, vec![pdf.clone(), folder, pdf.clone()], cx));
+    cx.simulate_event(gpui::FileDropEvent::Entered { position: at, paths: gpui::ExternalPaths(vec![pdf.clone(), folder, pdf.clone()].into()) });
+    cx.simulate_event(gpui::FileDropEvent::Pending { position: at });
+    assert!(!drawn(cx, "split-drop"), "a file is not a tab: the page area offers no split");
+    cx.simulate_event(gpui::FileDropEvent::Submit { position: at });
+    cx.run_until_parked();
     b.read_with(cx, |b, _| {
         let c = b.mail.as_ref().unwrap().front_draft().unwrap();
         assert_eq!(c.attachments, [(pdf.clone(), Some(4))], "once, and no folder");

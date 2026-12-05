@@ -184,6 +184,8 @@ pub struct Browser<H: WebHost> {
     /// being dragged, and the panes' row last frame.
     split_w: Vec<(Pane, Spring)>,
     split_drag: Option<usize>,
+    /// A sidebar tab is being dragged: only then does the page area offer a split.
+    tab_drag: bool,
     split_area: std::rc::Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
     zoom: HashMap<TabId, f64>,
     pub(crate) bar: Option<Bar>,
@@ -481,6 +483,7 @@ impl<H: WebHost> Browser<H> {
             tab_area: Default::default(),
             split_w: Vec::new(),
             split_drag: None,
+            tab_drag: false,
             split_area: Default::default(),
             zoom: HashMap::new(),
             bar: None,
@@ -1503,6 +1506,7 @@ impl<H: WebHost> Render for Browser<H> {
         // A drag that ended anywhere but on the lists leaves its slot behind.
         if !cx.has_active_drag() {
             self.drop_at = None;
+            self.tab_drag = false;
         }
         self.tick_motion(window, cx);
         self.share_session(cx);

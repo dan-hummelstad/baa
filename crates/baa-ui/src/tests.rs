@@ -1518,6 +1518,33 @@ fn a_tab_dropped_on_the_page_joins_the_split(cx: &mut TestAppContext) {
     assert_eq!(shown(&b, cx).len(), 2);
 }
 
+#[gpui::test]
+fn a_tab_dragged_onto_the_page_offers_a_split_and_dropped_on_the_left_half_joins_it(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    for url in ["a.example", "b.example"] {
+        cx.simulate_keystrokes("secondary-t");
+        cx.simulate_input(url);
+        cx.simulate_keystrokes("enter");
+    }
+    let (a, second) = b.read_with(cx, |b, _| {
+        let s = b.session();
+        let ids: Vec<_> = s.tabs(s.active_space().unwrap(), Zone::Today).map(|t| t.id).collect();
+        (ids[1], ids[0])
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("split-drop").is_none());
+    let area = b.read_with(cx, |b, _| b.page_area.get());
+    let left = area.origin + gpui::point(area.size.width / 4., area.size.height / 2.);
+    drag_tab_to(cx, a, left);
+    assert!(cx.debug_bounds("split-drop").is_some(), "a tab over the page offers a split");
+    let_go(cx, left);
+    assert!(cx.debug_bounds("split-drop").is_none());
+    b.read_with(cx, |b, _| {
+        let s = b.session();
+        assert_eq!(s.shown_split(s.active_space().unwrap()).unwrap().tabs().collect::<Vec<_>>(), [a, second]);
+    });
+}
+
 /// Presses on `tab`'s row and drags it to `to`, without letting go.
 fn drag_tab_to(cx: &mut VisualTestContext, tab: baa_model::TabId, to: gpui::Point<gpui::Pixels>) {
     use gpui::{point, px, Modifiers, MouseButton};

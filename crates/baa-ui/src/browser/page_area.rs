@@ -158,9 +158,8 @@ impl<H: WebHost> Browser<H> {
             self.render_split(&panes, focused, focused_pane, &shares, inner, theme, window, cx)
         };
         // A tab dragged from the sidebar onto the page opens beside it: left or right half.
-        // ponytail: any drag counts (tabs are the only thing the window drags); the drop
-        // itself only takes a `DraggedTab`.
-        let drop_zone = (cx.has_active_drag() && (has_page || front == Some(Pane::Mail))).then(|| {
+        // Only for a tab: the overlay would take a file or a recipient chip from the composer.
+        let drop_zone = (self.tab_drag && cx.has_active_drag() && (has_page || front == Some(Pane::Mail))).then(|| {
             let accent = theme.accent;
             let half = |left: bool| {
                 div()
@@ -173,7 +172,7 @@ impl<H: WebHost> Browser<H> {
                     }))
             };
             // Occludes, or the page under it would take the hover (slot.rs forwards it to Chromium).
-            div().id("split-drop").absolute().inset_0().occlude().flex().child(half(true)).child(half(false))
+            div().id("split-drop").debug_selector(|| "split-drop".into()).absolute().inset_0().occlude().flex().child(half(true)).child(half(false))
         });
         let split_drag = self.split_drag.map(|seam| {
             let area = self.split_area.clone();
@@ -240,6 +239,12 @@ impl<H: WebHost> Browser<H> {
             .h_full()
             .flex()
             .flex_col()
+            .on_drag_move(cx.listener(|this, _: &gpui::DragMoveEvent<crate::sidebar::DraggedTab>, _, cx| {
+                if !this.tab_drag {
+                    this.tab_drag = true;
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .relative()
