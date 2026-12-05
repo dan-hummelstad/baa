@@ -148,9 +148,10 @@ fn the_from_field_offers_only_the_spaces_accounts(cx: &mut gpui::TestAppContext)
         b.activate_space(first, window, cx);
         b.show_mail(true, window, cx);
     });
-    let id = new_message(&b, cx);
+    new_message(&b, cx);
 
-    b.update_in(cx, |b, window, cx| b.open_from_menu(id, window, cx));
+    let from = cx.debug_bounds("mail-from-0").expect("the From button");
+    cx.simulate_click(from.center(), gpui::Modifiers::none());
     cx.run_until_parked();
     b.read_with(cx, |b, _| {
         let menus = b.host.menus.borrow();

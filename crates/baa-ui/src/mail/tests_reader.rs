@@ -231,7 +231,7 @@ fn the_commands_reach_mail(cx: &mut gpui::TestAppContext) {
     let thread = thread_of(&mail, &b, cx);
     select(&b, cx, thread);
     let act = |b: &B, cx: &mut VisualTestContext, action| {
-        b.update_in(cx, |b, window, cx| b.act_on_selected_thread(action, window, cx));
+        b.update_in(cx, |b, window, cx| b.act_on_thread(b.selected_thread().unwrap(), action, window, cx));
         cx.executor().advance_clock(crate::tools::UNDO_FOR);
         cx.run_until_parked();
     };

@@ -259,7 +259,6 @@ fn account_label(account: &Account) -> String {
     address_text(&Address { name: account.name.clone(), email: account.address.clone() })
 }
 
-
 /// The script for Link: the selection becomes a link to its own text when that is an
 /// http(s) URL, else nothing happens.
 fn link_script() -> String {
@@ -628,8 +627,9 @@ impl<H: WebHost> Browser<H> {
         true
     }
 
-    fn commit_all(&mut self, id: DraftId) -> bool {
-        [Field::To, Field::Cc, Field::Bcc].into_iter().fold(false, |any, f| self.commit_field(id, f) | any)
+    /// `commit_field` for each of `fields`; true when anything moved.
+    fn commit_fields(&mut self, id: DraftId, fields: impl IntoIterator<Item = Field>) -> bool {
+        fields.into_iter().fold(false, |any, f| self.commit_field(id, f) | any)
     }
 
     fn remove_chip(&mut self, id: DraftId, field: Field, i: usize, cx: &mut Context<Self>) {
@@ -772,17 +772,13 @@ impl<H: WebHost> Browser<H> {
             }
             Key::Submit => self.focus_body(id, window, cx),
             Key::Cancel => {
-                if self.commit_all(id) {
+                if self.commit_fields(id, RECIPIENTS) {
                     self.mark_unsaved(id, cx);
                 }
                 self.leave_mail_field(window, cx);
             }
             _ => {}
         }
-    }
-
-    pub(crate) fn open_from_menu(&mut self, id: DraftId, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_menu_for(("mail-from", 0), MenuKind::MailFrom(id), window.mouse_position(), window, cx);
     }
 
     /// From: the Space's own accounts and those of every Space, never another Space's.
@@ -1056,8 +1052,7 @@ impl<H: WebHost> Browser<H> {
             let text = if invalid { self.tip(text, format!("“{rest}” is not an email address"), None) } else { text };
             row()
                 .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
-                    let others = RECIPIENTS.into_iter().filter(|f| *f != field);
-                    if others.fold(false, |any, f| this.commit_field(id, f) | any) {
+                    if this.commit_fields(id, RECIPIENTS.into_iter().filter(|f| *f != field)) {
                         this.mark_unsaved(id, cx);
                     }
                 }))

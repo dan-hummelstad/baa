@@ -46,24 +46,6 @@ impl<H: WebHost> Browser<H> {
         (ui.state.folder != Some(archive)).then_some(archive)
     }
 
-    pub(crate) fn act_on_selected_thread(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(thread) = self.selected_thread() {
-            self.act_on_thread(thread, action, window, cx);
-        }
-    }
-
-    pub(crate) fn toggle_read_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(thread) = self.selected_thread() {
-            self.toggle_read(thread, window, cx);
-        }
-    }
-
-    pub(crate) fn toggle_flag_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(thread) = self.selected_thread() {
-            self.toggle_flag(thread, window, cx);
-        }
-    }
-
     pub(crate) fn toggle_read(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
         let unread = ui.mail.conversation(thread).iter().any(|m| m.unread);

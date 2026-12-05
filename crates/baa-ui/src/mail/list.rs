@@ -153,8 +153,7 @@ impl<H: WebHost> Browser<H> {
         let Some(ui) = &mut self.mail else { return };
         ui.state.folder = folder;
         ui.filter = if inbox { inbox_filter(categories) } else { filter };
-        ui.state.scroll = 0;
-        ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        ui.scroll_to_top();
         self.show_tab(Tab::List, cx);
     }
 
@@ -191,8 +190,7 @@ impl<H: WebHost> Browser<H> {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(ui) = &mut this.mail {
                         ui.filter = filter;
-                        ui.state.scroll = 0;
-                        ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+                        ui.scroll_to_top();
                     }
                     cx.notify();
                 }));
@@ -211,8 +209,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn set_scope(&mut self, account: Option<AccountId>, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         ui.state.account = account;
-        ui.state.scroll = 0;
-        ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        ui.scroll_to_top();
         self.show_tab(Tab::List, cx);
     }
 
@@ -508,8 +505,7 @@ impl<H: WebHost> Browser<H> {
     fn clear_search(&mut self, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         ui.search = TextField::default();
-        ui.state.scroll = 0;
-        ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        ui.scroll_to_top();
         cx.notify();
     }
 
@@ -517,10 +513,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn on_search_key(&mut self, key: Key, before: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &mut self.mail else { return };
         match key {
-            Key::Edited if ui.search.text != before => {
-                ui.state.scroll = 0;
-                ui.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
-            }
+            Key::Edited if ui.search.text != before => ui.scroll_to_top(),
             Key::Cancel if !ui.search.text.is_empty() => self.clear_search(cx),
             Key::Cancel => self.leave_mail_field(window, cx),
             Key::Submit | Key::Down => {

@@ -28,7 +28,7 @@ mod tests_tabs;
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-use baa_mail::{AccountId, Address, DraftId, Event, Filter, Mail, MailSpace, SyncState, Tab, View, ViewState};
+use baa_mail::{AccountId, Address, DraftId, Event, Filter, Mail, MailSpace, SyncState, Tab, ThreadId, View, ViewState};
 use baa_model::{Pane, Showing, SpaceId};
 use baa_web::{PageHandle, WebHost};
 use futures::StreamExt;
@@ -171,6 +171,12 @@ impl<H: WebHost> MailUi<H> {
         if let Some(space) = self.space {
             self.mail.set_view_state(space, &self.state);
         }
+    }
+
+    /// The list shows something else now (a folder, a filter, a search): it starts at its top.
+    pub(crate) fn scroll_to_top(&mut self) {
+        self.state.scroll = 0;
+        self.list.scroll_to_item(0, gpui::ScrollStrategy::Top);
     }
 
     pub(crate) fn wide(&self) -> bool {
@@ -530,10 +536,10 @@ impl<H: WebHost> Browser<H> {
             .on_action(hook::<H, ReplyAll>(|b, w, cx| b.reply_to_selected(true, w, cx), cx))
             .on_action(hook::<H, ForwardMessage>(|b, w, cx| b.forward_selected(w, cx), cx))
             .on_action(hook::<H, SendMessage>(|b, w, cx| b.send_front_draft(w, cx), cx))
-            .on_action(hook::<H, DeleteMessage>(|b, w, cx| b.act_on_selected_thread(baa_mail::Action::Delete, w, cx), cx))
-            .on_action(hook::<H, ArchiveMessage>(|b, w, cx| b.act_on_selected_thread(baa_mail::Action::Archive, w, cx), cx))
-            .on_action(hook::<H, ToggleRead>(|b, w, cx| b.toggle_read_selected(w, cx), cx))
-            .on_action(hook::<H, ToggleFlag>(|b, w, cx| b.toggle_flag_selected(w, cx), cx))
+            .on_action(on_selected::<H, DeleteMessage>(|b, t, w, cx| b.act_on_thread(t, baa_mail::Action::Delete, w, cx), cx))
+            .on_action(on_selected::<H, ArchiveMessage>(|b, t, w, cx| b.act_on_thread(t, baa_mail::Action::Archive, w, cx), cx))
+            .on_action(on_selected::<H, ToggleRead>(|b, t, w, cx| b.toggle_read(t, w, cx), cx))
+            .on_action(on_selected::<H, ToggleFlag>(|b, t, w, cx| b.toggle_flag(t, w, cx), cx))
             .on_action(hook::<H, NextMessage>(|b, w, cx| b.step_selection(1, w, cx), cx))
             .on_action(hook::<H, PreviousMessage>(|b, w, cx| b.step_selection(-1, w, cx), cx))
             .on_action(hook::<H, OpenMessage>(|b, w, cx| b.open_selected(w, cx), cx))
@@ -609,6 +615,15 @@ fn hook<H: WebHost, A: gpui::Action>(on: Hook<H>, cx: &mut Context<Browser<H>>) 
     Box::new(cx.listener(move |this, _: &A, window, cx| {
         if this.mail_here() {
             on(this, window, cx);
+        }
+    }))
+}
+
+/// `hook` for an action on the selected conversation; none is selected with a draft in front.
+fn on_selected<H: WebHost, A: gpui::Action>(on: fn(&mut Browser<H>, ThreadId, &mut Window, &mut Context<Browser<H>>), cx: &mut Context<Browser<H>>) -> Listener<A> {
+    Box::new(cx.listener(move |this, _: &A, window, cx| {
+        if let Some(thread) = this.selected_thread().filter(|_| this.mail_here()) {
+            on(this, thread, window, cx);
         }
     }))
 }
