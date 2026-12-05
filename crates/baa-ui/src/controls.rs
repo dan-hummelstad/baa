@@ -39,6 +39,14 @@ pub(crate) enum Look {
     /// A button that opens a menu of choices, with this icon; tinted with the accent while
     /// `true`, as a filter that narrows a list.
     Picker(&'static str, bool),
+    /// A button with no well until the pointer is on it, with this icon before its label
+    /// (none in ASCII): mail's command row.
+    Bare(Option<&'static str>),
+    /// The small × of a tab or a chip, faint unless `true` or under the pointer. Tint it with
+    /// the theme it is given.
+    Close(bool),
+    /// A chip on paper: a recipient, an attached file.
+    Tag,
 }
 
 /// A fill under the pointer: hover leans it toward `toward`, a press further.
@@ -195,6 +203,36 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(if on { t.accent } else { t.ink })
             .child(icon(name, 13., if on { t.accent } else { t.ink_muted })),
+        Look::Bare(glyph) => el
+            .h(px(26.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .text_size(px(12.))
+            .bg(lean(fade(t.glass, h), t.ink_muted, 0., p))
+            .when(!ascii(), |d| d.rounded(r(7.)).children(glyph.map(|g| icon(g, 13., t.ink)))),
+        Look::Close(shown) => {
+            let tone = mix(t.ink_muted, t.ink, h);
+            el.size(px(16.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(r(4.))
+                .bg(fade(t.glass, h))
+                .child(icon("x", 11., if shown { tone } else { fade(tone, 0.35) }))
+        }
+        Look::Tag => el
+            .h(px(22.))
+            .px(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .text_size(px(12.))
+            .when(ascii(), |d| d.border_1().border_color(surface::border()))
+            .when(!ascii(), |d| d.rounded(r(11.)).bg(lean(t.glass, t.ink_muted, h, p))),
     }
 }
 
