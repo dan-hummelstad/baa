@@ -132,6 +132,30 @@ fn closing_a_changed_draft_asks_first(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
+fn a_chip_is_as_wide_as_what_it_holds_and_a_long_name_is_cut_inside_it(cx: &mut gpui::TestAppContext) {
+    cx.executor().allow_parking();
+    let (b, cx, _mail, _) = with_account(cx);
+    let id = new_message(&b, cx);
+    cx.simulate_input("Ola Nordmann of the Accounts Office <ola@example.com>,");
+    let long = format!("{}.pdf", "Quarterly report ".repeat(8).trim_end());
+    b.update(cx, |b, cx| b.add_attachments(id, vec![file("Quarterly report.pdf", &[0; 60_000]), file(&long, &[0; 60_000])], cx));
+    cx.run_until_parked();
+    let at = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"));
+
+    let (chip, stem, ext, size, x) = (at(cx, "mail-file-0"), at(cx, "mail-file-stem-0"), at(cx, "mail-file-ext-0"), at(cx, "mail-file-size-0"), at(cx, "mail-file-x-0"));
+    assert!(stem.size.width > gpui::px(60.), "the name is shown whole: {stem:?}");
+    assert!(stem.right() <= ext.left() + gpui::px(0.5) && ext.right() <= size.left() && size.right() <= x.left(), "{stem:?} {ext:?} {size:?} {x:?}");
+    assert!(x.right() <= chip.right(), "all of it inside the chip: {x:?} {chip:?}");
+
+    let (chip, stem, ext, x) = (at(cx, "mail-file-1"), at(cx, "mail-file-stem-1"), at(cx, "mail-file-ext-1"), at(cx, "mail-file-x-1"));
+    assert!(chip.size.width <= gpui::px(300.) && stem.size.width > gpui::px(60.), "a long name is cut, not dropped: {chip:?} {stem:?}");
+    assert!(stem.right() <= ext.left() + gpui::px(0.5) && x.right() <= chip.right(), "{stem:?} {ext:?} {x:?} {chip:?}");
+
+    let (chip, x) = (at(cx, "mail-chip-256"), at(cx, "mail-chip-x-256"));
+    assert!(chip.size.width > gpui::px(150.) && x.right() <= chip.right(), "a recipient's name is not squeezed either: {chip:?} {x:?}");
+}
+
+#[gpui::test]
 fn the_format_buttons_are_under_the_subject_not_above_from(cx: &mut gpui::TestAppContext) {
     cx.executor().allow_parking();
     let (b, cx, _mail, _) = with_account(cx);

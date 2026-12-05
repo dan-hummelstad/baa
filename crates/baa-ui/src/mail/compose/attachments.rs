@@ -77,13 +77,20 @@ impl<H: WebHost> Browser<H> {
         let el = self
             .pressable(key, Look::Tag, true, paper, cx)
             .h(px(24.))
-            .px(px(7.))
+            .pl(px(7.))
+            .pr(px(4.))
             .max_w(px(300.))
             .when(ascii() && size.is_none(), |d| d.border_color(warn))
             .when(!ascii(), |d| d.rounded(r(7.)))
             .child(icon(glyph, 13., if size.is_none() { warn } else { surface::icon().into() }))
-            .child(div().flex().min_w_0().child(div().min_w_0().truncate().child(stem)).child(div().flex_none().child(ext)))
-            .child(div().flex_none().text_color(if size.is_none() { warn } else { dim }).child(match size {
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .child(div().min_w_0().truncate().debug_selector(move || format!("mail-file-stem-{i}")).child(stem))
+                    .child(div().flex_none().debug_selector(move || format!("mail-file-ext-{i}")).child(ext)),
+            )
+            .child(div().flex_none().debug_selector(move || format!("mail-file-size-{i}")).text_color(if size.is_none() { warn } else { dim }).child(match size {
                 Some(size) => crate::prompts::bytes(size as i64),
                 None => "can't be read".into(),
             }))

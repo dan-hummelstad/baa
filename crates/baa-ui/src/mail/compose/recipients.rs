@@ -179,8 +179,10 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// A chip's small ×: its click removes and goes no further.
+    /// The chip gives it room with a smaller right padding, not a negative margin here: with
+    /// one, the chip is laid out too narrow for its text, which then draws over itself.
     pub(super) fn chip_x(&self, key: crate::motion::Key, theme: &Theme, on_remove: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.pressable(key, Look::Close(true), true, theme, cx).mr(px(-3.)).on_click(cx.listener(move |this, _, _, cx| {
+        self.pressable(key, Look::Close(true), true, theme, cx).on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             on_remove(this, cx)
         }))
@@ -195,6 +197,7 @@ impl<H: WebHost> Browser<H> {
         let label: SharedString = display_name(a).to_owned().into();
         let el = self
             .pressable(key, Look::Tag, true, paper, cx)
+            .pr(px(5.))
             .max_w(px(280.))
             .when(picked && ascii(), |d| d.border_color(accent).text_color(accent))
             .when(picked && !ascii(), |d| d.bg(accent).text_color(on_accent()))
