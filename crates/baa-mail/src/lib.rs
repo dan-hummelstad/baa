@@ -493,8 +493,6 @@ impl Mail {
     /// Tests the sign-in first, at the IMAP server and then the SMTP server, and stores nothing
     /// if either fails.
     pub fn add_account(&self, new: NewAccount) -> Result<AccountId> {
-        new.servers.imap.check(Protocol::Imap)?;
-        new.servers.smtp.check(Protocol::Smtp)?;
         let store = self.store()?;
         let account = Account {
             id: store.next_account_id()?,
@@ -533,8 +531,6 @@ impl Mail {
             }
         }
         let account = Account { servers: servers.unwrap_or(account.servers), ..account };
-        account.servers.imap.check(Protocol::Imap)?;
-        account.servers.smtp.check(Protocol::Smtp)?;
         self.try_sign_in(&account, &sign_in)?;
         store.put_account(&account)?;
         self.job(id, sync::Job::Check);
@@ -544,6 +540,8 @@ impl Mail {
     /// The sign-in is tried from memory at the IMAP server, then the SMTP server (which is sent
     /// nothing), and reaches [`Secrets`] only once both took it.
     fn try_sign_in(&self, account: &Account, sign_in: &NewSignIn) -> Result<()> {
+        account.servers.imap.check(Protocol::Imap)?;
+        account.servers.smtp.check(Protocol::Smtp)?;
         let (kind, secret) = match sign_in {
             NewSignIn::Password(password) => (Secret::Password, password),
             NewSignIn::Google(tokens) => (Secret::RefreshToken, &tokens.refresh),
