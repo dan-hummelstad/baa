@@ -293,19 +293,7 @@ impl<H: WebHost> Browser<H> {
         let Some(from) = mail.accounts(space).first().map(|a| a.id) else {
             return self.open_mail_settings(cx);
         };
-        let draft = Draft {
-            id: None,
-            from,
-            to: Vec::new(),
-            cc: Vec::new(),
-            bcc: Vec::new(),
-            subject: String::new(),
-            html: String::new(),
-            text: String::new(),
-            attachments: Vec::new(),
-            in_reply_to: None,
-        };
-        self.open_draft(draft, window, cx);
+        self.open_draft(Draft::new(from), window, cx);
         self.focus_mail_field(Field::To, window, cx);
     }
 
@@ -936,6 +924,7 @@ impl<H: WebHost> Browser<H> {
     fn attachment_chip(&self, id: DraftId, i: usize, path: &Path, size: Option<u64>, dim: Hsla, paper: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let key = ("mail-file", i as u64);
         let name = file_name(path);
+        let (stem, ext) = super::reader::shown_name(&name);
         let glyph = if size.is_none() { "triangle-alert" } else { crate::library::file_kind(&path.to_string_lossy()).2 };
         let warn: Hsla = surface::warn().into();
         let el = self
@@ -946,7 +935,7 @@ impl<H: WebHost> Browser<H> {
             .when(ascii() && size.is_none(), |d| d.border_color(warn))
             .when(!ascii(), |d| d.rounded(r(7.)))
             .child(icon(glyph, 13., if size.is_none() { warn } else { surface::icon().into() }))
-            .child(div().min_w_0().truncate().child(name.clone()))
+            .child(div().flex().min_w_0().child(div().min_w_0().truncate().child(stem)).child(div().flex_none().child(ext)))
             .child(div().flex_none().text_color(if size.is_none() { warn } else { dim }).child(match size {
                 Some(size) => crate::prompts::bytes(size as i64),
                 None => "can't be read".into(),

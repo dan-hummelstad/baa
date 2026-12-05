@@ -207,18 +207,21 @@ fn with_prefix(subject: &str, own: &str, known: &[&str]) -> String {
     }
 }
 
-fn empty_draft(account: AccountId, subject: String) -> Draft {
-    Draft {
-        id: None,
-        from: account,
-        to: Vec::new(),
-        cc: Vec::new(),
-        bcc: Vec::new(),
-        subject,
-        html: String::new(),
-        text: String::new(),
-        attachments: Vec::new(),
-        in_reply_to: None,
+impl Draft {
+    /// An empty draft from `from`, not saved yet.
+    pub fn new(from: AccountId) -> Draft {
+        Draft {
+            id: None,
+            from,
+            to: Vec::new(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: String::new(),
+            html: String::new(),
+            text: String::new(),
+            attachments: Vec::new(),
+            in_reply_to: None,
+        }
     }
 }
 
@@ -232,7 +235,7 @@ pub(crate) fn reply(
     all: bool,
 ) -> Draft {
     let subject = with_prefix(&original.subject, "Re:", &["re:", "sv:", "aw:"]);
-    let mut draft = empty_draft(account, subject);
+    let mut draft = Draft { subject, ..Draft::new(account) };
     draft.to = if original.reply_to.is_empty() {
         vec![original.from.clone()]
     } else {
@@ -268,7 +271,7 @@ fn display_name(a: &Address) -> &str {
 
 pub(crate) fn forward(original: &Original, account: AccountId) -> Draft {
     let subject = with_prefix(&original.subject, "Fwd:", &["fwd:", "fw:", "wg:"]);
-    let mut draft = empty_draft(account, subject);
+    let mut draft = Draft { subject, ..Draft::new(account) };
     let from = display(&original.from);
     let date = date_text(original.date);
     let to = original.to.iter().map(display).collect::<Vec<_>>().join(", ");
@@ -351,7 +354,7 @@ mod tests {
             subject: "Hello".into(),
             text: "plain".into(),
             html: "<p>rich</p>".into(),
-            ..empty_draft(AccountId(1), String::new())
+            ..Draft::new(AccountId(1))
         }
     }
 

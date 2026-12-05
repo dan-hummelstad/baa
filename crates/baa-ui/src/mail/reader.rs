@@ -87,7 +87,7 @@ fn people(list: &[Address]) -> String {
 }
 
 
-/// The sender's name made safe to show, split so the extension is never what gets cut:
+/// A file name made safe to show, split so the extension is never what gets cut:
 /// "a-very-long-na… .exe".
 pub(crate) fn shown_name(name: &str) -> (String, String) {
     let name = plain_text(name);
@@ -455,19 +455,7 @@ impl<H: WebHost> Browser<H> {
     /// A new message to `to`, from the account the message came to: the address is typed into
     /// the draft, nothing is looked up.
     fn new_message_to(&mut self, to: Address, from: AccountId, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = Draft {
-            id: None,
-            from,
-            to: vec![to],
-            cc: Vec::new(),
-            bcc: Vec::new(),
-            subject: String::new(),
-            html: String::new(),
-            text: String::new(),
-            attachments: Vec::new(),
-            in_reply_to: None,
-        };
-        self.open_draft(draft, window, cx);
+        self.open_draft(Draft { to: vec![to], ..Draft::new(from) }, window, cx);
         self.focus_mail_field(Field::Subject, window, cx);
     }
 
