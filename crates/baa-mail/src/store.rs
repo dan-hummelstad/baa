@@ -631,14 +631,12 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    #[cfg(test)]
-    pub(crate) fn rows(&self, view: &View, range: std::ops::Range<usize>) -> Result<Vec<Row>> {
-        Ok(self.listed(view)?.iter().skip(range.start).take(range.len()).cloned().collect())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn count(&self, view: &View) -> Result<usize> {
-        Ok(self.listed(view)?.len())
+    pub(crate) fn unread_of(&self, threads: &[ThreadId]) -> Result<Vec<MessageId>> {
+        let threads = json(&threads.iter().map(|t| t.0).collect::<Vec<_>>())?;
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached("SELECT id FROM message WHERE NOT seen AND thread IN (SELECT value FROM json_each(?1))")?;
+        let rows = stmt.query_map([threads], |r| Ok(MessageId(r.get(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ponytail: the whole list is read on each change; a 100k-thread folder syncing costs one

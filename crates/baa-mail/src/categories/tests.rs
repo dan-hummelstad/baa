@@ -68,7 +68,7 @@ fn put(store: &Store, folder: crate::FolderId, uid: &str, from: &str, extra: &st
 
 fn subjects(store: &Store, home: MailSpace, filter: Filter) -> Vec<String> {
     let view = View { space: home, folder: None, account: None, filter, search: String::new() };
-    store.rows(&view, 0..10).unwrap().into_iter().map(|r| r.subject).collect()
+    store.listed(&view).unwrap().iter().map(|r| r.subject.clone()).collect()
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn a_move_sorts_the_senders_mail_now_and_later() {
     let (store, inbox, home) = rig();
     put(&store, inbox, "1", "Shop <deals@shop.example>", "List-Id: <x>\r\n");
     put(&store, inbox, "2", "Shop <news@Shop.Example>", "");
-    let thread = store.rows(&View { space: home, folder: None, account: None, filter: Filter::All, search: String::new() }, 0..1).unwrap()[0].thread;
+    let thread = store.listed(&View { space: home, folder: None, account: None, filter: Filter::All, search: String::new() }).unwrap()[0].thread;
     assert_eq!(store.move_to_category(thread, Category::Promotions).unwrap(), [AccountId(1)]);
     assert_eq!(subjects(&store, home, Filter::Category(Category::Promotions)), ["2", "1"]);
     assert!(store.next_to_categorize().unwrap().is_none(), "the user's choice is not asked of the model");

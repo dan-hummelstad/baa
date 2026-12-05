@@ -46,7 +46,7 @@ pub(crate) fn temp_dir(name: &str) -> std::path::PathBuf {
 }
 
 fn subjects(store: &Store, view: &View) -> Vec<String> {
-    store.rows(view, 0..10).unwrap().into_iter().map(|r| r.subject).collect()
+    store.listed(view).unwrap().iter().map(|r| r.subject.clone()).collect()
 }
 
 #[test]
@@ -65,14 +65,14 @@ fn all_inboxes_of_two_accounts_is_one_list_by_date_and_the_scope_chip_narrows_it
 
     let all = view(home);
     assert_eq!(subjects(&store, &all), ["Newest", "Middle", "Oldest"]);
-    assert_eq!(store.count(&all).unwrap(), 3);
-    assert_eq!(store.rows(&all, 1..2).unwrap()[0].subject, "Middle");
+    assert_eq!(store.listed(&all).unwrap().len(), 3);
+    assert_eq!(store.listed(&all).unwrap()[1].subject, "Middle");
     assert_eq!(subjects(&store, &View { account: Some(AccountId(1)), ..all.clone() }), ["Middle", "Oldest"]);
     assert_eq!(subjects(&store, &View { filter: Filter::Unread, ..all.clone() }), ["Middle", "Oldest"]);
     assert_eq!(subjects(&store, &View { filter: Filter::Flagged, ..all.clone() }), ["Middle"]);
     let archive = store.folder_by_role(AccountId(1), Role::Archive).unwrap().unwrap().id;
     assert!(subjects(&store, &View { folder: Some(archive), ..all.clone() }).is_empty());
-    let row = &store.rows(&all, 0..1).unwrap()[0];
+    let row = &store.listed(&all).unwrap()[0];
     assert_eq!((row.from.as_str(), row.account, row.date, row.unread), ("Ola", AccountId(2), 1_795_341_600, false));
     assert_eq!(store.folder(a).unwrap().unwrap().cursor.as_deref(), Some("2"));
     let inboxes: Vec<(AccountId, u32)> =
@@ -94,15 +94,15 @@ fn a_space_sees_its_own_accounts_and_the_shared_ones_never_another_spaces() {
     let work_inbox = inbox(&store, AccountId(2));
     let mail = Changes { new: vec![new("1", header("w@x", "Work only", "Sun, 22 Nov 2026 10:00:00 +0000", ""), Flags::default())], ..Changes::default() };
     store.apply_changes(work_inbox, &mail).unwrap();
-    assert_eq!(store.count(&view(home)).unwrap(), 0);
-    assert_eq!(store.count(&View { folder: Some(work_inbox), ..view(home) }).unwrap(), 0, "a folder of another Space's account");
-    assert_eq!(store.count(&view(work)).unwrap(), 1);
+    assert_eq!(store.listed(&view(home)).unwrap().len(), 0);
+    assert_eq!(store.listed(&View { folder: Some(work_inbox), ..view(home) }).unwrap().len(), 0, "a folder of another Space's account");
+    assert_eq!(store.listed(&view(work)).unwrap().len(), 1);
     assert!(store.folders(home).unwrap().iter().all(|f| f.account != AccountId(2)));
     assert_eq!(store.other_spaces(home).unwrap(), [(work.id(), 1)]);
     assert_eq!(store.other_spaces(work).unwrap(), [(home.id(), 0)]);
 
     store.delete_account(AccountId(2)).unwrap();
-    assert_eq!(store.count(&view(work)).unwrap(), 0);
+    assert_eq!(store.listed(&view(work)).unwrap().len(), 0);
     assert!(store.account_folders(AccountId(2)).unwrap().is_empty() && store.account(AccountId(2)).unwrap().is_none());
 }
 
@@ -130,7 +130,7 @@ fn a_reply_joins_its_conversation_by_references_or_by_the_servers_thread() {
     ];
     store.apply_changes(a, &Changes { new: messages, ..Changes::default() }).unwrap();
 
-    let rows = store.rows(&view(home), 0..10).unwrap();
+    let rows = store.listed(&view(home)).unwrap();
     assert_eq!(rows.iter().map(|r| r.subject.as_str()).collect::<Vec<_>>(), ["Gmail again", "Re: Plans", "Other"]);
     let plans = store.conversation(rows[1].thread).unwrap();
     assert_eq!(plans.iter().map(|m| m.subject.as_str()).collect::<Vec<_>>(), ["Plans", "Re: Plans", "Re: Plans"]);
@@ -152,7 +152,7 @@ fn changes_update_flags_remove_mail_and_a_reset_starts_the_folder_over() {
 
     let seen = Flags { seen: true, ..Flags::default() };
     store.apply_changes(a, &Changes { changed: vec![("1".into(), seen)], removed: vec!["2".into()], ..Changes::default() }).unwrap();
-    let rows = store.rows(&view(home), 0..10).unwrap();
+    let rows = store.listed(&view(home)).unwrap();
     assert_eq!((rows.len(), rows[0].subject.as_str(), rows[0].unread), (1, "One", false));
     assert_eq!(store.locate(added[0]).unwrap().map(|l| (l.path, l.uid)), Some(("INBOX".into(), "1".into())));
     assert_eq!(store.locate(added[1]).unwrap(), None);
@@ -161,11 +161,11 @@ fn changes_update_flags_remove_mail_and_a_reset_starts_the_folder_over() {
     store.apply_changes(a, &Changes { new: vec![fresh], reset: true, cursor: "v2".into(), ..Changes::default() }).unwrap();
     assert_eq!(subjects(&store, &view(home)), ["Nine"]);
 
-    let nine = store.conversation(store.rows(&view(home), 0..1).unwrap()[0].thread).unwrap()[0].id;
+    let nine = store.conversation(store.listed(&view(home)).unwrap()[0].thread).unwrap()[0].id;
     store.set_seen_flagged(nine, None, Some(true)).unwrap();
-    assert!(store.rows(&view(home), 0..1).unwrap()[0].flagged);
+    assert!(store.listed(&view(home)).unwrap()[0].flagged);
     store.remove_message(nine).unwrap();
-    assert_eq!(store.count(&view(home)).unwrap(), 0);
+    assert_eq!(store.listed(&view(home)).unwrap().len(), 0);
 
     store.put_folders(AccountId(1), &[RemoteFolder { path: "Archive".into(), name: "Archive".into(), role: Role::Archive }]).unwrap();
     assert_eq!(store.folder(a).unwrap(), None, "a folder the server no longer lists goes");
@@ -183,10 +183,10 @@ fn search_finds_a_word_of_the_body_and_of_the_subject() {
     raw.extend_from_slice(b"Bring the clapperboard at 09:10.\r\n");
     store.put_body(id, &raw).unwrap();
 
-    let search = |text: &str| store.count(&View { search: text.into(), ..view(home) }).unwrap();
+    let search = |text: &str| store.listed(&View { search: text.into(), ..view(home) }).unwrap().len();
     assert_eq!((search("clapper"), search("CALL"), search("ola"), search("nothing")), (1, 1, 1, 0));
     assert_eq!(search("\"unbalanced OR NEAR( *"), 0, "FTS syntax in the text is only text");
-    assert_eq!(store.rows(&view(home), 0..1).unwrap()[0].snippet, "Bring the clapperboard at 09:10.");
+    assert_eq!(store.listed(&view(home)).unwrap()[0].snippet, "Bring the clapperboard at 09:10.");
     assert_eq!(store.raw(id).unwrap(), Some(raw));
 }
 
@@ -244,7 +244,7 @@ fn a_newer_file_is_refused_untouched_and_an_older_one_keeps_what_no_server_holds
 
     Connection::open(&db).unwrap().pragma_update(None, "user_version", 0).unwrap();
     let store = Store::open(Some(&dir)).unwrap();
-    assert_eq!(store.count(&view(home)).unwrap(), 0, "the cache is dropped");
+    assert_eq!(store.listed(&view(home)).unwrap().len(), 0, "the cache is dropped");
     assert!(store.account_folders(AccountId(1)).unwrap().is_empty());
     assert_eq!(store.accounts(None).unwrap().len(), 1);
     assert_eq!(store.draft(DraftId(1)).unwrap().map(|d| d.subject).as_deref(), Some("kept"));
@@ -265,14 +265,14 @@ fn the_list_and_the_folders_are_read_again_after_a_write_on_any_connection() {
     let changes = |new, cursor: &str| Changes { new, cursor: cursor.into(), ..Changes::default() };
     let unread = |store: &Store| store.folders(home).unwrap().iter().find(|f| f.id == a).unwrap().unread;
     thread.apply_changes(a, &changes(vec![new("1", header("a1@x", "One", "Sun, 1 Nov 2026 10:00:00 +0000", ""), Flags::default())], "1")).unwrap();
-    assert_eq!((store.count(&view(home)).unwrap(), unread(&store)), (1, 1));
+    assert_eq!((store.listed(&view(home)).unwrap().len(), unread(&store)), (1, 1));
 
     thread.apply_changes(a, &changes(vec![new("2", header("a2@x", "Two", "Sun, 2 Nov 2026 10:00:00 +0000", ""), Flags::default())], "2")).unwrap();
     assert_eq!(subjects(&store, &view(home)), ["Two", "One"], "another connection's commit");
     assert_eq!(unread(&store), 2);
 
     store.apply_changes(a, &changes(vec![new("3", header("a3@x", "Three", "Sun, 3 Nov 2026 10:00:00 +0000", ""), Flags::default())], "3")).unwrap();
-    assert_eq!((store.count(&view(home)).unwrap(), unread(&store)), (3, 3), "this connection's own write");
+    assert_eq!((store.listed(&view(home)).unwrap().len(), unread(&store)), (3, 3), "this connection's own write");
     drop((store, thread));
     std::fs::remove_dir_all(&dir).unwrap();
 }

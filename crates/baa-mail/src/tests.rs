@@ -383,6 +383,20 @@ fn a_held_conversation_leaves_every_list_until_released_and_only_the_first_relea
 }
 
 #[test]
+fn a_held_list_is_filtered_once_until_the_list_or_the_hold_changes() {
+    let (mail, view) = two_in_the_inbox();
+    let rows = mail.rows(&view, 0..2);
+    let hold = mail.hold(&[rows[0].thread]);
+    let first = mail.listed(&view);
+    assert!(Arc::ptr_eq(&first, &mail.listed(&view)), "a second read copies nothing");
+
+    deliver(&mail, "3", &[header("c@x", "Three", "Sun, 1 Nov 2026 12:00:00 +0000", ""), b"Hi\r\n".to_vec()].concat());
+    assert_eq!(mail.count(&view), 2, "new mail shows, the held one still does not");
+    mail.release(&[rows[0].thread], hold);
+    assert_eq!(mail.count(&view), 3);
+}
+
+#[test]
 fn a_release_is_only_for_its_own_hold() {
     let (mail, view) = two_in_the_inbox();
     let thread = mail.rows(&view, 0..1)[0].thread;
