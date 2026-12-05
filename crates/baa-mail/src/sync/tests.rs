@@ -418,6 +418,26 @@ fn a_body_asked_for_again_just_after_it_was_stored_is_not_downloaded_again() {
 }
 
 #[test]
+fn removing_an_account_lets_go_of_its_bodies_asked_for_and_failed() {
+    let rig = Rig::standard();
+    rig.net.deliver("one");
+    rig.net.deliver("two");
+    rig.start_default();
+    rig.synced();
+    let (one, two) = (rig.message(Role::Inbox, "one"), rig.message(Role::Inbox, "two"));
+    rig.net.up.store(false, SeqCst);
+    until(&rig.rx, status(SyncState::Offline));
+    rig.mail.body(one);
+    rig.mail.shared.bodies.want(two, AccountId(1)).unwrap();
+    rig.mail.shared.bodies.finish(two, Err("refused".into()));
+    let other = MessageId(u64::MAX);
+    rig.mail.shared.bodies.want(other, AccountId(2)).unwrap();
+
+    rig.mail.remove_account(AccountId(1));
+    assert_eq!(rig.mail.shared.bodies.0.lock().unwrap().keys().collect::<Vec<_>>(), [&other]);
+}
+
+#[test]
 fn a_connection_lost_while_fetching_a_body_fetches_it_after_reconnecting_and_fails_it_after_three() {
     let rig = Rig::standard();
     rig.net.deliver("one");

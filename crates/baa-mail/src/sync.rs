@@ -97,6 +97,10 @@ impl Bodies {
         }
     }
 
+    pub fn forget(&self, account: AccountId) {
+        self.0.lock().unwrap().retain(|_, (of, _)| *of != account);
+    }
+
     fn wanted(&self, account: AccountId) -> Vec<MessageId> {
         let bodies = self.0.lock().unwrap();
         bodies.iter().filter(|(_, (of, asked))| *of == account && matches!(asked, Asked::Wanted(_))).map(|(id, _)| *id).collect()

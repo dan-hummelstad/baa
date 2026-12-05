@@ -519,6 +519,7 @@ impl Mail {
         // still write the account's folders once. The ceiling is a check of the account row
         // inside the store's writes.
         self.threads.lock().unwrap().remove(&id);
+        self.shared.bodies.forget(id);
         if let Some(store) = self.store.get() {
             let _ = store.delete_account(id);
         }
