@@ -1,8 +1,12 @@
 //! Outgoing mail (PLAN-mail.md §11 WP-B): a draft to RFC 822, and the drafts of a reply or a
 //! forward.
 
-use crate::{store::Store, AccountId, Address, Draft, Error, MessageId, Result};
-use mail_builder::{MessageBuilder, headers::address::Address as BuilderAddress};
+use crate::{rich, store::Store, AccountId, Address, Draft, Error, MessageId, Result};
+use mail_builder::{
+    headers::{address::Address as BuilderAddress, content_type::ContentType},
+    mime::MimePart,
+    MessageBuilder,
+};
 use std::collections::HashSet;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,9 +88,11 @@ pub(crate) fn outgoing(store: &Store, draft: &Draft, now: SystemTime) -> Result<
     Ok((raw, from.email, to))
 }
 
-/// Multipart/alternative of the draft's text and HTML (one part when the other is empty), its
-/// files attached under their last path component, a fresh Message-ID on the sender's domain,
-/// and the thread headers of `answered`. Bcc is never written into the bytes.
+/// The draft's text, or with HTML multipart/alternative of the text written from the HTML and
+/// the cleaned HTML (PLAN-mail.md §8): multipart/related with its pictures as inline parts when
+/// it has any, inside multipart/mixed with the files attached under their last path component.
+/// A fresh Message-ID on the sender's domain, and the thread headers of `answered`. Bcc is never
+/// written into the bytes.
 pub(crate) fn rfc822(
     draft: &Draft,
     from: &Address,
@@ -94,8 +100,9 @@ pub(crate) fn rfc822(
     now: SystemTime,
 ) -> Result<Vec<u8>> {
     let secs = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let domain = sender_domain(from);
     let mut msg = MessageBuilder::new()
-        .message_id(new_message_id(sender_domain(from)))
+        .message_id(new_message_id(domain))
         .date(secs)
         .from(builder_address(from))
         .subject(draft.subject.clone());
@@ -115,22 +122,65 @@ pub(crate) fn rfc822(
             .collect();
         msg = msg.in_reply_to(a.message_id.as_str()).references(refs.as_slice());
     }
-    if !draft.text.is_empty() || draft.html.is_empty() {
-        msg = msg.text_body(draft.text.clone());
+    let mut body = if draft.html.is_empty() {
+        MimePart::new("text/plain", draft.text.clone())
+    } else {
+        let rich = rich::outgoing(&draft.html, || new_message_id(domain));
+        if let Some(big) = rich.pictures.iter().find(|p| p.bytes.len() > rich::MAX_PICTURE) {
+            return Err(Error::PictureTooLarge(big.bytes.len() as u64));
+        }
+        let text = if rich.text.trim().is_empty() { draft.text.clone() } else { rich.text };
+        let mut html = MimePart::new("text/html", rich.html);
+        if !rich.pictures.is_empty() {
+            let mut related = vec![html];
+            for (n, picture) in rich.pictures.into_iter().enumerate() {
+                let disposition = ContentType::new("inline").attribute("filename", picture.file_name(n + 1));
+                related.push(MimePart::new(picture.mime, picture.bytes).header("Content-Disposition", disposition).cid(picture.cid));
+            }
+            html = MimePart::new("multipart/related", related);
+        }
+        MimePart::new("multipart/alternative", vec![MimePart::new("text/plain", text), html])
+    };
+    if !draft.attachments.is_empty() {
+        let mut mixed = vec![body];
+        for path in &draft.attachments {
+            let name = attachment_name(path);
+            let bytes = std::fs::read(path)
+                .map_err(|e| Error::Other(format!("The attachment {name} cannot be read: {e}")))?;
+            mixed.push(MimePart::new(content_type(&name), bytes).attachment(name));
+        }
+        body = MimePart::new("multipart/mixed", mixed);
     }
-    if !draft.html.is_empty() {
-        msg = msg.html_body(draft.html.clone());
+    msg.body(body)
+        .write_to_vec()
+        .map_err(|e| Error::Other(format!("The message cannot be written: {e}")))
+}
+
+fn attachment_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| "attachment".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// What [`rfc822`] gives for `draft`, from above: every body part as base64 with its line
+/// breaks, which is never smaller than what mail-builder picks, plus room for the headers.
+pub(crate) fn size(draft: &Draft) -> Result<u64> {
+    const HEADERS: u64 = 4096;
+    const PART: u64 = 512;
+    let encoded = |n: u64| n.div_ceil(3) * 4 / 76 * 78 + 82;
+    let mut total = HEADERS + draft.to.iter().chain(&draft.cc).map(|a| a.name.len() as u64 + a.email.len() as u64 + 8).sum::<u64>();
+    if draft.html.is_empty() {
+        total += encoded(draft.text.len() as u64);
+    } else {
+        let rich = rich::outgoing(&draft.html, || "x".repeat(80));
+        total += encoded(rich.html.len() as u64) + encoded(rich.text.len().max(draft.text.len()) as u64);
+        total += rich.pictures.iter().map(|p| encoded(p.bytes.len() as u64) + PART).sum::<u64>();
     }
     for path in &draft.attachments {
-        let name = path
-            .file_name()
-            .map_or_else(|| "attachment".into(), |n| n.to_string_lossy().into_owned());
-        let bytes = std::fs::read(path)
-            .map_err(|e| Error::Other(format!("The attachment {name} cannot be read: {e}")))?;
-        msg = msg.attachment(content_type(&name), name, bytes);
+        let len = std::fs::metadata(path)
+            .map_err(|e| Error::Other(format!("The attachment {} cannot be read: {e}", attachment_name(path))))?
+            .len();
+        total += encoded(len) + PART;
     }
-    msg.write_to_vec()
-        .map_err(|e| Error::Other(format!("The message cannot be written: {e}")))
+    Ok(total)
 }
 
 /// Common extensions and their types, both ways: an outgoing attachment's type from its name,
@@ -332,6 +382,10 @@ fn parse_one(entry: &str) -> Option<Address> {
 }
 
 #[cfg(test)]
+#[path = "compose_rich_tests.rs"]
+mod rich_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use mail_parser::MessageParser;
@@ -392,8 +446,8 @@ mod tests {
         assert_eq!(m.cc().unwrap().first().unwrap().address(), Some("cy@there.org"));
         assert!(m.message_id().unwrap().ends_with("@here.org"));
         assert!(m.date().is_some());
-        assert_eq!(m.body_text(0).unwrap().trim(), "plain");
-        assert_eq!(m.body_html(0).unwrap().trim(), "<p>rich</p>");
+        assert_eq!(m.body_text(0).unwrap().trim(), "rich", "written from the HTML");
+        assert!(m.body_html(0).unwrap().contains("<p>rich</p></div></body></html>"));
         assert_eq!(m.attachments().len(), 1);
         let name = format!("baa-compose-{}.pdf", std::process::id());
         assert_eq!(m.attachments().next().unwrap().attachment_name(), Some(name.as_str()));

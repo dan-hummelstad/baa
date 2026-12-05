@@ -6,9 +6,12 @@ mod backend;
 mod categories;
 mod codes;
 mod compose;
+mod html;
 mod mime;
 pub mod oauth;
+mod plain;
 pub mod provider;
+mod rich;
 mod secrets;
 mod send;
 mod store;
@@ -38,6 +41,7 @@ pub use categories::{model_status, Category, ModelStatus};
 pub use compose::parse_addresses;
 /// Public for the name a save panel suggests; [`Mail::save_attachment`] applies it itself.
 pub use mime::file_name;
+pub use rich::BODY_STYLE;
 #[cfg(target_os = "macos")]
 pub use secrets::Keychain;
 pub use secrets::{MemorySecrets, Secret, Secrets};
@@ -84,6 +88,8 @@ pub enum Error {
     /// named, or empty when it named none.
     WrongAccount(String),
     Smtp(Box<Error>),
+    /// A picture in the body is larger than the 10 MB baa sends inline: its size in bytes.
+    PictureTooLarge(u64),
     Other(String),
 }
 
@@ -100,6 +106,11 @@ impl std::fmt::Display for Error {
             Error::WrongAccount(other) if other.is_empty() => f.write_str("Google did not say which account signed in, so baa kept the old sign-in"),
             Error::WrongAccount(other) => write!(f, "You signed in as {other}, not as this account: sign in with this account's address"),
             Error::Smtp(e) => write!(f, "Outgoing mail (SMTP): {e}"),
+            Error::PictureTooLarge(bytes) => write!(
+                f,
+                "A picture in the message is {:.1} MB, and pictures over 10 MB are not sent in the text: attach it as a file instead",
+                *bytes as f64 / (1 << 20) as f64
+            ),
             Error::Other(what) => f.write_str(what),
         }
     }
@@ -729,6 +740,13 @@ impl Mail {
     /// Private mode: a draft is of an account, which only a [`MailSpace`] has.
     pub fn save_draft(&self, draft: &Draft) -> Result<DraftId> {
         self.store()?.save_draft(draft)
+    }
+
+    /// About what `draft` will weigh as sent, in bytes, pictures and attachments encoded: a little
+    /// over, never under. Writes nothing, and counts a picture over the inline limit, which only
+    /// sending refuses.
+    pub fn outgoing_size(&self, draft: &Draft) -> Result<u64> {
+        compose::size(draft)
     }
 
     pub fn draft(&self, id: DraftId) -> Option<Draft> {

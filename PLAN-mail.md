@@ -608,6 +608,18 @@ small, lands often and rebases before every push.
 - Tests: a corpus in `tests/mail/` (nested multiparts, bad charsets, a 10 MB attachment, a header
   folded mid-word, a body that is only HTML); a parse of each never panics, also after random byte
   changes; a reply's headers thread; a file name with `../` comes out as its last component.
+- A rich body (2026-12) is sent as the composer's HTML rewritten to an allow-list (`rich.rs`,
+  over the tokenizer in `html.rs`): only listed elements and attributes are written, every text
+  and value escaped again, so a stranger's quote can lose markup but never add any. Scripts,
+  styles, frames, forms, SVG and MathML go with their content; links keep `http`, `https` and
+  `mailto` only; `style` loses anything that loads, runs or covers the page. Each `data:` picture
+  (PNG, JPEG, GIF, WebP; nothing else) becomes one inline part with a `Content-ID` on the
+  sender's domain: `multipart/alternative` of a text part written from the HTML (`plain.rs`:
+  lists, quotes, links, tables) and `multipart/related` of the HTML and its pictures, inside
+  `multipart/mixed` with attachments. A picture over 10 MB is `Error::PictureTooLarge`;
+  `Mail::outgoing_size` gives the sent size, pictures counted. Drafts keep `data:` pictures in
+  `mail.db`, and a received `cid:` picture is `data:` in a reply or forward, so the editor
+  shows them both.
 
 **WP-C IMAP sync** (`baa-mail`)
 - The account thread: connect, folder list with special-use (and the Gmail preset's label folders),

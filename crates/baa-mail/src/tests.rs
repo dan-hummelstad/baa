@@ -416,3 +416,56 @@ fn read_all_reads_every_unread_conversation_of_the_view() {
     mail.read_all(&view);
     assert_eq!(mail.unread(&view), 0);
 }
+
+const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_draft_with_pictures_reopens_as_it_was_and_sends_them_as_inline_parts() {
+    let mail = with_account(space(1));
+    let html = format!("<h2>Hi</h2><p><img src=\"data:image/png;base64,{DOT}\" alt=\"dot\" width=\"1\" height=\"1\"></p>");
+    let draft = Draft { to: parse_addresses("ola@example.com"), html: html.clone(), ..Draft::new(AccountId(1)) };
+    let size = mail.outgoing_size(&draft).unwrap();
+    let id = mail.save_draft(&draft).unwrap();
+    assert_eq!(mail.draft(id).unwrap().html, html, "the editor gets its data: pictures back");
+    mail.send(id);
+    let queued = mail.store().unwrap().outbox(AccountId(1)).unwrap();
+    let raw = &queued[0].raw;
+    assert!(size >= raw.len() as u64);
+    let sent = mail_parser::MessageParser::new().parse(raw).unwrap();
+    let picture = sent.parts().find(|p| p.content_id().is_some()).unwrap();
+    assert_eq!(picture.decoded().as_ref(), base64::Engine::decode(&base64::engine::general_purpose::STANDARD, DOT).unwrap().as_slice());
+    assert!(sent.body_html(0).unwrap().contains(&format!("src=\"cid:{}\"", picture.content_id().unwrap())));
+    assert!(mime::body(raw).html.contains(&format!("data:image/png;base64,{DOT}")), "and the sent copy reads back with it");
+}
+
+#[test]
+fn a_reply_to_mail_with_a_cid_picture_quotes_it_and_sends_it_again() {
+    let mail = with_account(space(1));
+    let raw = [
+        header("pic@x", "Logo", "Sun, 1 Nov 2026 10:00:00 +0000", "MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=r\r\n"),
+        format!(
+            "--r\r\nContent-Type: text/html\r\n\r\n<p>Our logo: <img src=\"cid:logo@x\" alt=\"logo\"></p>\r\n\
+             --r\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Transfer-Encoding: base64\r\n\r\n{DOT}\r\n--r--\r\n"
+        )
+        .into_bytes(),
+    ]
+    .concat();
+    let id = deliver(&mail, "1", &raw);
+    for draft in [mail.reply(id, false).unwrap(), mail.forward(id).unwrap()] {
+        assert!(draft.html.contains(&format!("data:image/png;base64,{DOT}")), "{}", draft.html);
+        let (bytes, _, _) = compose::outgoing(mail.store().unwrap(), &Draft { to: parse_addresses("o@example.com"), ..draft }, SystemTime::now()).unwrap();
+        let sent = mail_parser::MessageParser::new().parse(&bytes).unwrap();
+        let cid = sent.parts().find_map(|p| p.content_id().map(str::to_owned)).expect("the picture is a part again");
+        assert!(sent.body_html(0).unwrap().contains(&format!("cid:{cid}")));
+        assert!(sent.body_text(0).unwrap().contains("Our logo: [logo]"));
+    }
+}
+
+#[test]
+fn the_outgoing_size_writes_nothing() {
+    let dir = temp_dir("outgoing-size");
+    let mail = Mail::open(&dir, Box::new(MemorySecrets::default()), Box::new(|_| {})).unwrap();
+    let draft = Draft { html: format!("<img src=\"data:image/png;base64,{DOT}\">"), ..Draft::new(AccountId(1)) };
+    assert!(mail.outgoing_size(&draft).unwrap() > 0);
+    assert!(!dir.exists());
+}
