@@ -117,17 +117,19 @@ pub(crate) fn shown_name(name: &str) -> (String, String) {
 fn attachment_icon(a: &Attachment) -> &'static str {
     let ext = a.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let (kind, sub) = a.mime.split_once('/').unwrap_or((&a.mime, ""));
+    let by_name = crate::library::file_kind(&a.name).2;
     match (kind, sub, ext.as_str()) {
         _ if a.dangerous => "triangle-alert",
         ("image", ..) => "file-image",
         ("audio", ..) => "file-music",
         ("video", ..) => "file-video-camera",
-        (_, "calendar", _) | (.., "ics") => "calendar",
+        (_, "calendar", _) => "calendar",
         (_, "vcard", _) | (.., "vcf") => "user",
         ("message", ..) | (.., "eml") => "mail",
-        (_, "zip" | "gzip" | "x-tar" | "x-7z-compressed", _) | (.., "zip" | "gz" | "tar" | "7z") => "file-archive",
-        (_, "csv", _) | (.., "csv" | "xls" | "xlsx" | "numbers") => "file-spreadsheet",
-        (_, "pdf", _) | ("text", ..) | (.., "doc" | "docx" | "pages" | "rtf" | "txt") => "file-text",
+        (_, "zip" | "gzip" | "x-tar" | "x-7z-compressed", _) => "file-archive",
+        (_, "csv", _) => "file-spreadsheet",
+        _ if by_name != "file" => by_name,
+        (_, "pdf", _) | ("text", ..) => "file-text",
         _ => "file",
     }
 }

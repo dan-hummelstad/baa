@@ -209,20 +209,6 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-// ponytail: the Library's file_kind has the same table; share it when that file's owner exports it.
-fn file_icon(path: &Path) -> &'static str {
-    match path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default().as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "avif" | "bmp" | "svg" => "file-image",
-        "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" => "file-video-camera",
-        "mp3" | "wav" | "m4a" | "flac" | "aac" | "ogg" => "file-music",
-        "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" => "file-archive",
-        "csv" | "xls" | "xlsx" | "numbers" => "file-spreadsheet",
-        "ics" => "calendar",
-        "pdf" | "txt" | "md" | "doc" | "docx" | "pages" | "rtf" => "file-text",
-        _ => "file",
-    }
-}
-
 /// A chip's address as it would be typed: `Name <a@b>`, or the address alone.
 fn address_text(a: &Address) -> String {
     match a.name.as_str() {
@@ -998,7 +984,7 @@ impl<H: WebHost> Browser<H> {
         let key = ("mail-file", i as u64);
         let (h, p) = self.touch(key, true);
         let name = file_name(path);
-        let glyph = if size.is_none() { "triangle-alert" } else { file_icon(path) };
+        let glyph = if size.is_none() { "triangle-alert" } else { crate::library::file_kind(&path.to_string_lossy()).2 };
         let warn: Hsla = surface::warn().into();
         let el = div()
             .id(key)

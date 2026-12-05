@@ -180,7 +180,7 @@ struct Row {
 }
 
 /// What a file is, from its extension: (kind, "Zip Archive", icon).
-fn file_kind(path: &str) -> (Kind, &'static str, &'static str) {
+pub(crate) fn file_kind(path: &str) -> (Kind, &'static str, &'static str) {
     let ext = Path::new(path)
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
