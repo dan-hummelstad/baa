@@ -13,7 +13,7 @@ use baa_model::{now, DownloadRecord, RemoteImages};
 use baa_web::{DocumentKind, PageEvent, PageHandle, WebHost};
 use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, Div, Entity, Hsla, SharedString, Subscription, Transformation, Window};
 
-use super::Field;
+use super::{address_text, display_name, Field};
 use crate::{
     browser::{appear, feel, menus::MenuEntry, plain_text, Browser, MenuKind},
     controls::{view_state, Look, State},
@@ -76,10 +76,6 @@ pub(crate) enum ReaderMenu {
     Subject,
     Attachment(usize),
     Message(MessageId),
-}
-
-fn sender(a: &Address) -> String {
-    if a.name.is_empty() { a.email.clone() } else { a.name.clone() }
 }
 
 fn escape_html(text: &str) -> String {
@@ -495,7 +491,7 @@ impl<H: WebHost> Browser<H> {
             ReaderMenu::Person(a) => {
                 let mut items = vec![MenuEntry::copy("Copy Address", a.email.clone())];
                 if !a.name.is_empty() {
-                    items.push(MenuEntry::copy("Copy Name and Address", format!("{} <{}>", a.name, a.email)));
+                    items.push(MenuEntry::copy("Copy Name and Address", address_text(a)));
                 }
                 let (to, from) = (a.clone(), message.account);
                 items.push(MenuEntry::Separator);
@@ -523,7 +519,7 @@ impl<H: WebHost> Browser<H> {
             &ReaderMenu::Message(id) => {
                 let Some(m) = reader.messages.iter().find(|m| m.id == id) else { return Vec::new() };
                 let show = MenuEntry::item("Show Message", move |this, window, cx| this.show_message(id, false, None, window, cx)).enabled(id != reader.shown);
-                vec![show, MenuEntry::copy("Copy Sender Address", m.from.email.clone())]
+                vec![show, MenuEntry::copy("Copy Sender's Address", m.from.email.clone())]
             }
         }
     }
@@ -583,7 +579,7 @@ impl<H: WebHost> Browser<H> {
             self.tip(dot, accounts[i].address.clone(), None)
         });
         let (key, kind) = person(("mail-sender", 0), &message.from);
-        let name = self.with_menu(div().id("mail-sender-name").min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(sender(&message.from)), key, kind.clone(), cx);
+        let name = self.with_menu(div().id("mail-sender-name").min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(display_name(&message.from).to_owned()), key, kind.clone(), cx);
         // The real address always, never cut: a display name proves nothing.
         let address = self.with_menu(
             div().id("mail-sender-address").debug_selector(|| "mail-sender-address".into()).flex_none().text_color(surface::muted()).child(message.from.email.clone()),
@@ -880,7 +876,7 @@ impl<H: WebHost> Browser<H> {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .on_click(cx.listener(move |this, _, window, cx| this.show_message(id, false, None, window, cx)))
-                    .child(div().w(px(160.)).flex_none().truncate().when(id == reader.shown, |d| d.font_weight(gpui::FontWeight::SEMIBOLD)).child(sender(&m.from)))
+                    .child(div().w(px(160.)).flex_none().truncate().when(id == reader.shown, |d| d.font_weight(gpui::FontWeight::SEMIBOLD)).child(display_name(&m.from).to_owned()))
                     .child(div().flex_1().min_w_0().truncate().text_color(surface::muted()).child(SharedString::from(m.subject.clone())))
                     .child(div().flex_none().text_color(surface::muted()).child(crate::mail::list::when(m.date)));
                 self.with_menu(row, key, MenuKind::MailReader(ReaderMenu::Message(id)), cx)

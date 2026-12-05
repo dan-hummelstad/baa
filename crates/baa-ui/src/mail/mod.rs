@@ -28,7 +28,7 @@ mod tests_tabs;
 
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
-use baa_mail::{AccountId, DraftId, Event, Filter, Mail, MailSpace, SyncState, Tab, View, ViewState};
+use baa_mail::{AccountId, Address, DraftId, Event, Filter, Mail, MailSpace, SyncState, Tab, View, ViewState};
 use baa_model::{Pane, Showing, SpaceId};
 use baa_web::{PageHandle, WebHost};
 use futures::StreamExt;
@@ -618,6 +618,21 @@ pub(crate) fn delete_warning(lost_accounts: &[String]) -> String {
         [] => String::new(),
         [one] => format!(" Its mail account {one} is removed from baa, with its mail here; accounts in All Spaces stay."),
         many => format!(" Its mail accounts {} are removed from baa, with their mail here; accounts in All Spaces stay.", many.join(", ")),
+    }
+}
+
+/// The name to show for an address: its name, else the address itself.
+pub(crate) fn display_name(a: &Address) -> &str {
+    if a.name.is_empty() { &a.email } else { &a.name }
+}
+
+/// An address as it would be typed, so it pastes back whole: `Name <a@b>`, quoted when the
+/// name holds a separator (`"Doe, John" <a@b>`), or the address alone.
+pub(crate) fn address_text(a: &Address) -> String {
+    match a.name.as_str() {
+        "" => a.email.clone(),
+        name if name.contains([',', ';', '"']) => format!("\"{}\" <{}>", name.replace('"', "\\\""), a.email),
+        name => format!("{name} <{}>", a.email),
     }
 }
 

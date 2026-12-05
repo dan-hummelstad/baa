@@ -12,7 +12,7 @@ use gpui::{
     MouseButton, PathPromptOptions, SharedString, Stateful, Window,
 };
 
-use super::Field;
+use super::{address_text, display_name, Field};
 use crate::{
     browser::{drop_in, feel, menus::MenuEntry, shadow, Browser, MenuKind, Tip},
     controls::{lean, on_accent, spinner, Look},
@@ -209,15 +209,6 @@ fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// A chip's address as it would be typed: `Name <a@b>`, or the address alone.
-fn address_text(a: &Address) -> String {
-    match a.name.as_str() {
-        "" => a.email.clone(),
-        name if name.contains([',', ';', '"']) => format!("\"{}\" <{}>", name.replace('"', "\\\""), a.email),
-        name => format!("{name} <{}>", a.email),
-    }
-}
-
 /// The addresses in `text`, and what is left of it. Entries are cut at `,` and `;`; text
 /// with a quoted name is parsed whole, since a comma may be inside the quotes.
 fn split_addresses(text: &str) -> (Vec<Address>, String) {
@@ -263,7 +254,7 @@ impl Render for DraggedChip {
 }
 
 fn account_label(account: &Account) -> String {
-    if account.name.is_empty() { account.address.clone() } else { format!("{} <{}>", account.name, account.address) }
+    address_text(&Address { name: account.name.clone(), email: account.address.clone() })
 }
 
 fn saved_label(at: Option<Instant>) -> String {
@@ -935,7 +926,7 @@ impl<H: WebHost> Browser<H> {
         let key = ("mail-chip", n);
         let (h, p) = self.touch(key, true);
         let accent = self.theme().accent;
-        let label: SharedString = if a.name.is_empty() { a.email.clone().into() } else { a.name.clone().into() };
+        let label: SharedString = display_name(a).to_owned().into();
         let el = div()
             .id(key)
             .debug_selector(move || format!("mail-chip-{n}"))

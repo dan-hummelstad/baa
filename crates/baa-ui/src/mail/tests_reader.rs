@@ -408,7 +408,28 @@ fn the_senders_menu_copies_the_address_and_starts_a_message_to_it(cx: &mut gpui:
     assert!(draft.in_reply_to.is_none() && draft.subject.is_empty());
 }
 
-const FILES: &str = "Content-Type: multipart/mixed; boundary=m\r\n";
+#[gpui::test]
+fn a_name_and_address_copied_from_the_reader_pastes_into_to_as_one_recipient(cx: &mut gpui::TestAppContext) {
+    let (b, cx, mail, folders) = with_account(cx);
+    deliver(&mail, folders[0], "1", "\"Doe, John\" <john@example.com>", "<p>one</p>", true);
+    let thread = thread_of(&mail, &b, cx);
+    select(&b, cx, thread);
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(1)));
+    right_click(cx, "mail-sender-address");
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("\"Doe, John\" <john@example.com>"));
+
+    b.update_in(cx, |b, window, cx| b.new_message(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-v");
+    b.read_with(cx, |b, _| {
+        let c = b.mail.as_ref().unwrap().front_draft().unwrap();
+        let to: Vec<_> = c.chips(Field::To).iter().map(|a| (a.name.as_str(), a.email.as_str())).collect();
+        assert_eq!(to, [("Doe, John", "john@example.com")]);
+        assert_eq!(c.to.text, "");
+    });
+}
+
+const FILES: &str ="Content-Type: multipart/mixed; boundary=m\r\n";
 const PARTS: &str = "--m\r\nContent-Type: text/plain\r\n\r\nSee attached\r\n\
     --m\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\n\r\n%PDF\r\n\
     --m\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"map.png\"\r\n\r\nPNG\r\n\
