@@ -82,34 +82,50 @@ impl<H: WebHost> SettingsView<H> {
         pick: impl Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let was = options.iter().position(|(v, _)| *v == on);
         div()
             .id(id)
-            .p(px(2.))
+            .p(px(3.))
             .flex()
-            .flex_wrap()
+            .flex_none()
             .gap(px(2.))
-            .rounded(r(8.))
+            .rounded(r(9.))
             .when(!ascii(), |d| d.bg(surface::key()))
             .children(options.into_iter().enumerate().map(|(i, (value, label))| {
                 let selected = value == on;
                 let key = (id, i as u64);
                 let h = self.motion.get(key, Feel::Hover);
+                // The chosen segment fades in as the one before fades out.
+                let lit = match self.motion.target(key, Feel::Glide) {
+                    Some(target) if (target > 0.5) == selected => self.motion.get(key, Feel::Glide).clamp(0., 1.),
+                    _ => selected as u8 as f32,
+                };
                 let pick = pick.clone();
                 let el = div()
                     .id((id, i))
                     .debug_selector(|| format!("{id}:{i}"))
                     .h(px(24.))
-                    .px(px(10.))
+                    .px(px(11.))
                     .flex()
+                    .flex_none()
                     .items_center()
                     .rounded(r(6.))
-                    .text_size(px(12.))
-                    .when(selected, |d| d.bg(surface::raised()).shadow(vec![shadow(gpui::rgba(0x0000001F).into(), 1., 2.)]))
-                    .when(!selected, |d| d.bg(fade(surface::raised().into(), 0.5 * h)))
-                    .text_color(if selected { surface::ink() } else { surface::muted() })
+                    .text_size(px(12.5))
+                    .whitespace_nowrap()
+                    .bg(mix(fade(surface::raised().into(), 0.5 * h), surface::raised().into(), lit))
+                    .when(selected, |d| d.shadow(vec![shadow(gpui::rgba(0x0000001F).into(), 1., 2.)]))
+                    .text_color(mix(surface::muted().into(), surface::ink().into(), lit.max(h * 0.6)))
                     .when(ascii() && selected, |d| d.bg(surface::key()).text_color(self.theme.accent))
                     .when(!selected, |d| d.cursor_pointer())
-                    .on_click(cx.listener(move |this, _, _, cx| pick(this, value, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if was != Some(i) {
+                            this.motion.from(key, Feel::Glide, 0., 1.);
+                            if let Some(was) = was {
+                                this.motion.from((id, was as u64), Feel::Glide, 1., 0.);
+                            }
+                        }
+                        pick(this, value, cx)
+                    }))
                     .child(if ascii() {
                         SharedString::from(format!("[{} {label} ]", if selected { "◉" } else { " " }))
                     } else {
@@ -186,19 +202,24 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     pub(crate) fn section(&self, title: &'static str) -> Item {
-        let el = if ascii() {
-            crate::theme::ascii::rule_label(title, surface::icon().into()).pt(px(16.)).pb(px(2.))
-        } else {
-            div()
-                .pt(px(18.))
-                .pb(px(2.))
-                .px(px(10.))
-                .text_size(px(11.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(surface::muted())
-                .child(title.to_uppercase())
-        };
-        (None, el.into_any_element())
+        if ascii() {
+            return (HEADING, crate::theme::ascii::rule_label(title, surface::icon().into()).pt(px(16.)).pb(px(2.)).into_any_element());
+        }
+        self.heading(title.to_uppercase(), None)
+    }
+
+    pub(crate) fn heading(&self, title: String, right: Option<AnyElement>) -> Item {
+        let el = div()
+            .flex_none()
+            .pt(px(14.))
+            .pb(px(8.))
+            .px(px(2.))
+            .flex()
+            .items_end()
+            .justify_between()
+            .child(div().text_size(px(10.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(surface::muted()).child(title))
+            .children(right);
+        (HEADING, el.into_any_element())
     }
 
     /// One setting: its label from the index, a hint, and the control.
@@ -209,14 +230,17 @@ impl<H: WebHost> SettingsView<H> {
         let el = div()
             .id(("row", rows::ROWS.iter().position(|r| r.id == id).unwrap_or(0)))
             .debug_selector(|| format!("row:{id}"))
-            .py(px(9.))
-            .px(px(10.))
+            .min_h(px(48.))
+            .py(px(10.))
+            .mx(px(-8.))
+            .px(px(8.))
             .rounded(r(8.))
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(16.))
+            .gap(px(14.))
             .bg(fade(self.theme.accent, 0.16 * flash.clamp(0., 1.)))
+            .children(featured_icon(id).filter(|_| !ascii()).map(super::icon_tile))
             .child(
                 div()
                     .flex_1()
@@ -224,10 +248,10 @@ impl<H: WebHost> SettingsView<H> {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(div().text_size(px(13.)).child(rows::label(id)))
+                    .child(div().text_size(px(13.5)).child(rows::label(id)))
                     .children(detail.map(|d| div().text_size(px(11.5)).text_color(surface::muted()).child(d))),
             )
-            .child(div().flex_none().max_w(px(430.)).flex().justify_end().child(control));
+            .child(div().flex_none().max_w(px(460.)).flex().justify_end().child(control));
         (Some(id), el.into_any_element())
     }
 
@@ -236,24 +260,23 @@ impl<H: WebHost> SettingsView<H> {
         let el = div()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
-            .py(px(5.))
-            .pl(px(26.))
-            .pr(px(10.))
+            .min_h(px(44.))
+            .py(px(8.))
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(left))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(left))
             .child(div().flex_none().flex().items_center().gap(px(8.)).child(right));
         (None, el.into_any_element())
     }
 
     pub(crate) fn note(&self, text: impl Into<SharedString>) -> Item {
-        (None, div().py(px(14.)).px(px(10.)).text_size(px(12.5)).text_color(surface::muted()).child(text.into()).into_any_element())
+        (None, div().py(px(12.)).text_size(px(12.)).text_color(surface::muted()).child(text.into()).into_any_element())
     }
 
     /// The Spaces of the per-Space tabs, to pick from.
-    pub(crate) fn space_picker(&self, cx: &mut Context<Self>) -> Item {
+    pub(crate) fn space_picker(&self, right: Option<AnyElement>, cx: &mut Context<Self>) -> Item {
         let b = self.browser.read(cx);
         let options: Vec<(SpaceId, SharedString)> = b
             .session
@@ -263,13 +286,79 @@ impl<H: WebHost> SettingsView<H> {
             .map(|s| (s.id, SharedString::from(format!("{} {}", s.icon, s.name))))
             .collect();
         let el = div()
-            .py(px(8.))
-            .px(px(10.))
+            .flex_none()
+            .pb(px(6.))
             .flex()
             .items_center()
             .gap(px(12.))
             .child(div().text_size(px(12.5)).text_color(surface::muted()).child("Space"))
-            .child(self.segments_with("space-picker", options, self.space, |this, id, cx| this.pick_space(id, cx), cx));
-        (None, el.into_any_element())
+            .child(self.segments_with("space-picker", options, self.space, |this, id, cx| this.pick_space(id, cx), cx))
+            .child(div().flex_1())
+            .children(right);
+        (BARE, el.into_any_element())
     }
+
+    /// Five or more options: the one chosen, and a menu of all of them on click.
+    pub(crate) fn select<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: Vec<(T, SharedString)>,
+        on: T,
+        pick: impl Fn(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = (id, 0);
+        let h = self.motion.get(key, Feel::Hover);
+        let shown = options.iter().find(|(v, _)| *v == on).map(|(_, l)| l.clone()).unwrap_or_default();
+        let pick = std::rc::Rc::new(pick);
+        let el = div()
+            .id(id)
+            .debug_selector(|| id.to_string())
+            .h(px(28.))
+            .pl(px(11.))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(r(8.))
+            .bg(mix(surface::key().into(), surface::line().into(), h))
+            .text_size(px(12.5))
+            .cursor_pointer()
+            .child(shown)
+            .child(icon("chevron-down", 13., surface::icon().into()))
+            .on_click(cx.listener(move |_, e: &gpui::ClickEvent, window, cx| {
+                let Some(crate::input::Menus(show)) = cx.try_global::<crate::input::Menus>().cloned() else { return };
+                let items = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (v, label))| baa_web::MenuItem::Action { label: label.to_string(), enabled: true, checked: *v == on, id: i })
+                    .collect();
+                let values: Vec<T> = options.iter().map(|(v, _)| *v).collect();
+                let (view, pick) = (cx.entity().downgrade(), pick.clone());
+                show(e.position(), items, window, cx, Box::new(move |picked, _, cx| {
+                    let Some(value) = picked.and_then(|i| values.get(i).copied()) else { return };
+                    view.update(cx, |this, cx| {
+                        pick(this, value, cx);
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }));
+        self.feel(el, key, cx).into_any_element()
+    }
+}
+
+fn featured_icon(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "default_browser" => "globe",
+        "on_launch" => "power",
+        "archive" => "archive",
+        "appearance" => "sun-moon",
+        "chrome" => "panel-left",
+        "zoom" => "zoom-in",
+        "cookies" => "cookie",
+        "https" => "shield-check",
+        "dns" => "server",
+        _ => return None,
+    })
 }

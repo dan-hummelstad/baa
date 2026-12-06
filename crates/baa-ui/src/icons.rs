@@ -25,6 +25,7 @@ icons!(
     "text-align-start", "text-align-center", "text-align-end", "text-align-justify", "undo-2", "redo-2", "image", "table", "text-quote", "smile",
     "baseline", "highlighter", "remove-formatting", "paintbrush", "case-sensitive", "pilcrow-left", "pilcrow-right", "list-collapse", "a-arrow-up",
     "a-arrow-down", "heading", "type", "calendar-clock", "separator-horizontal", "clipboard-paste",
+    "cookie", "shield-check", "server", "power", "zoom-in", "sun-moon", "keyboard", "cpu", "layers",
 );
 
 /// baa's own mark ("The leap, solid" in baa.pen, also the app icon: assets/baa.icns), for `img(MARK)`.

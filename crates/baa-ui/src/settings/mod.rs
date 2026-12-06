@@ -1,5 +1,5 @@
-//! The settings window (⌘,): its own gpui window, like Safari's, with a
-//! toolbar of tabs and a search button that opens a Search page. One per app. Every change is written
+//! The settings window (⌘,): its own gpui window, with a sidebar of grouped tabs under a
+//! search field, and each tab's settings in cards. One per app. Every change is written
 //! to baa-model's `Settings` at once and pushed to the engine through
 //! `WebHost::apply_settings`; there is no Apply.
 //!
@@ -11,6 +11,7 @@ mod controls;
 mod dark;
 mod developer;
 mod extensions;
+mod frame;
 pub(crate) mod mail;
 mod privacy;
 pub(crate) mod rows;
@@ -32,6 +33,7 @@ pub use tabs::KeymapPath;
 pub(crate) use tabs::ensure_keymap;
 pub(crate) use tabs::shortcut_label;
 pub(crate) use rows::{Row, Tab};
+use frame::{icon_tile, into_cards, nav_slot, panel};
 
 use crate::{
     browser::{shadow, Browser},
@@ -42,9 +44,16 @@ use crate::{
 };
 
 /// A row of a tab's body, with its id when the index has it (for jumping to it).
+/// Consecutive rows share a card; [`HEADING`] and [`BARE`] items stand outside one.
 type Item = (Option<&'static str>, AnyElement);
 
-const TAB_W: f32 = 62.;
+const HEADING: Option<&str> = Some("\u{0}heading");
+/// Drawn as it is: something that is a card itself (an extension), or a bar over the cards.
+const BARE: Option<&str> = Some("\u{0}bare");
+
+const SIDEBAR_W: f32 = 232.;
+const NAV_ROW: f32 = 30.;
+const NAV_HEADING: f32 = 30.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Field {
@@ -108,15 +117,22 @@ pub(crate) struct SettingsView<H: WebHost> {
     /// Why the exception form could not add its rule.
     add_error: Option<String>,
     pub(crate) mail_setup: crate::mail::setup::Setup,
-    /// The site whose own Dark Reader theme the Appearance tab edits; `None`: the one for all sites.
+    /// The site whose own Dark Reader theme the sub-page edits; `None`: the one for all sites.
     pub(crate) dark_site: Option<String>,
+    pub(crate) dark_page: bool,
+    /// Where the page that just opened slides in from: 1 a sub-page, -1 back, 0 another tab.
+    page_dir: f32,
     _activation: Subscription,
 }
 
 pub(crate) fn window_options(cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(920.), px(640.)), cx))),
-        titlebar: Some(TitlebarOptions { title: Some("Settings".into()), appears_transparent: false, traffic_light_position: None }),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1000.), px(720.)), cx))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Settings".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(gpui::point(px(16.), px(16.))),
+        }),
         is_resizable: false,
         is_minimizable: true,
         ..Default::default()
@@ -219,7 +235,7 @@ impl<H: WebHost> SettingsView<H> {
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<crate::UpdateCheck>(|_, cx| cx.notify()).detach();
         let mut motion = Motion::default();
-        let i = tab.index() as f32;
+        let i = nav_slot(tab, false);
         motion.from(("settings-pill", 0), Feel::Glide, i, i);
         motion.from(("settings-tab", 0), Feel::Glide, 1., 1.);
         let mut view = Self {
@@ -251,6 +267,8 @@ impl<H: WebHost> SettingsView<H> {
             add_error: None,
             mail_setup: Default::default(),
             dark_site: None,
+            dark_page: false,
+            page_dir: 0.,
             _activation: cx.observe_window_activation(window, |this, _, cx| this.on_activate(cx)),
         };
         view.seed_fields(cx);
@@ -305,6 +323,9 @@ impl<H: WebHost> SettingsView<H> {
             if let Some(id) = b.session.active_space().filter(|id| b.session.space(*id).is_some_and(|s| !s.ephemeral)) {
                 self.space = id;
             }
+        }
+        if row.is_some_and(rows::on_dark_page) {
+            self.open_dark_page(cx);
         }
         self.jump = row;
         self.flash = None;
@@ -369,14 +390,33 @@ impl<H: WebHost> SettingsView<H> {
         self.reset = None;
         self.confirm_delete = None;
         self.renaming = false;
-        if tab != self.tab {
+        if tab != self.tab || self.dark_page {
             self.tab = tab;
-            self.scroll.set_offset(gpui::point(px(0.), px(0.)));
-            self.motion.from(("settings-tab", 0), Feel::Glide, 0., 1.);
-            self.motion.to(("settings-pill", 0), Feel::Glide, tab.index() as f32);
+            self.dark_page = false;
+            self.turn_page(0.);
         }
         self.refresh(cx);
         cx.notify();
+    }
+
+    pub(crate) fn open_dark_page(&mut self, cx: &mut Context<Self>) {
+        if !(self.tab == Tab::Appearance && self.dark_page) {
+            self.select_tab(Tab::Appearance, cx);
+            self.dark_page = true;
+            self.turn_page(1.);
+        }
+    }
+
+    pub(crate) fn back(&mut self, cx: &mut Context<Self>) {
+        self.dark_page = false;
+        self.turn_page(-1.);
+        cx.notify();
+    }
+
+    fn turn_page(&mut self, dir: f32) {
+        self.page_dir = dir;
+        self.scroll.set_offset(gpui::point(px(0.), px(0.)));
+        self.motion.from(("settings-tab", 0), Feel::Glide, 0., 1.);
     }
 
     /// Reads what the tab shows from the engine.
@@ -450,6 +490,12 @@ impl<H: WebHost> SettingsView<H> {
         if m.secondary() && ks.key == "w" {
             return self.close(window, cx);
         }
+        if m.secondary() && ks.key == "f" {
+            return self.open_search(cx);
+        }
+        if m.secondary() && ks.key == "[" && self.dark_page {
+            return self.back(cx);
+        }
         if m.control && ks.key == "tab" {
             let n = Tab::ALL.len() as isize;
             let i = (self.tab.index() as isize + if m.shift { -1 } else { 1 }).rem_euclid(n);
@@ -492,6 +538,9 @@ impl<H: WebHost> SettingsView<H> {
         }
         if self.mail_escape() {
             return;
+        }
+        if self.dark_page {
+            return self.back(cx);
         }
         self.close(window, cx);
     }
@@ -539,6 +588,9 @@ impl<H: WebHost> SettingsView<H> {
 
     fn tabs_for(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let s = self.browser.read(cx).settings.clone();
+        if self.dark_page {
+            return self.dark_page(&s, cx);
+        }
         match self.tab {
             Tab::General => self.general(&s, cx),
             Tab::Appearance => self.appearance(&s, cx),
@@ -555,144 +607,6 @@ impl<H: WebHost> SettingsView<H> {
             Tab::System => self.system(&s, cx),
         }
     }
-
-    fn render_results(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let empty = TextField::default();
-        let field = div()
-            .id("settings-search-field")
-            .debug_selector(|| "search-field".to_string())
-            .mt(px(6.))
-            .mb(px(8.))
-            .h(px(40.))
-            .px(px(12.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(9.))
-            .rounded(r(10.))
-            .border_1()
-            .border_color(if self.active == Field::Search { self.theme.accent } else { surface::border().into() })
-            .bg(surface::key())
-            .text_size(px(15.))
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| this.focus_field(Field::Search, cx)))
-            .child(icon("search", 16., surface::icon().into()))
-            .child(
-                self.fields
-                    .get(&Field::Search)
-                    .unwrap_or(&empty)
-                    .render(self.active == Field::Search, "Search settings", surface::ink().into(), surface::muted().into(), Hsla { a: 0.25, ..self.theme.accent }),
-            )
-            .children(self.fields.get(&Field::Search).and_then(|f| f.clear_button(surface::muted().into())));
-        let mut out: Vec<Item> = vec![(None, field.into_any_element())];
-        let hits = self.results();
-        if hits.is_empty() {
-            let text = if self.text(Field::Search).trim().is_empty() { "Type to find a setting." } else { "No settings match." };
-            out.push(self.note(text));
-            return out;
-        }
-        let mut group = None;
-        for (i, row) in hits.into_iter().enumerate() {
-            if group != Some(row.tab) {
-                group = Some(row.tab);
-                out.push((None, div().pt(px(14.)).pb(px(2.)).px(px(10.)).text_size(px(11.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(surface::muted()).child(row.tab.title().to_uppercase()).into_any_element()));
-            }
-            let (tab, id) = (row.tab, row.id);
-            let on = i == self.selected;
-            let el = div()
-                .id(("result", i))
-                .debug_selector(|| format!("result:{id}"))
-                .h(px(34.))
-                .px(px(10.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .rounded(r(8.))
-                .bg(if on { surface::key() } else { gpui::transparent_black().into() })
-                .hover(|d| d.bg(surface::key()))
-                .on_click(cx.listener(move |this, _, _, cx| this.go_to(Some(tab), Some(id), cx)))
-                .child(row.label);
-            out.push((None, el.into_any_element()));
-        }
-        out
-    }
-
-    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let pill = self.motion.get(("settings-pill", 0), Feel::Glide);
-        let tabs = Tab::ALL.into_iter().enumerate().map(|(i, tab)| {
-            let on = tab == self.tab && !self.searching();
-            let key = ("settings-tab-button", i as u64);
-            let h = self.motion.get(key, Feel::Hover);
-            let ink = mix(surface::muted().into(), surface::ink().into(), if on { 1. } else { h });
-            let el = div()
-                .id(("settings-tab-button", i))
-                .debug_selector(|| format!("tab:{}", tab.label()))
-                .w(px(TAB_W))
-                .h(px(52.))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(4.))
-                .text_color(ink)
-                .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)))
-                .child(icon(tab.icon(), 18., mix(surface::icon().into(), if on { self.theme.accent } else { ink }, if on { 1. } else { h })))
-                // Tabs are one width (the pill slides by it); the ASCII theme's monospace
-                // "Appearance" and "Extensions" only fit it at 10px.
-                .child(div().whitespace_nowrap().text_size(px(if crate::theme::ascii() { 10. } else { 11. })).child(tab.label()));
-            self.feel(el, key, cx)
-        }).collect::<Vec<_>>();
-        let on = self.searching();
-        let key = ("settings-search-button", 0u64);
-        let h = self.motion.get(key, Feel::Hover);
-        let ink = mix(surface::muted().into(), surface::ink().into(), if on { 1. } else { h });
-        let search = div()
-            .id("settings-search")
-            .debug_selector(|| "search".to_string())
-            .w(px(TAB_W))
-            .h(px(52.))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(4.))
-            .rounded(r(9.))
-            .text_color(ink)
-            .when(on, |d| d.bg(surface::key()))
-            .on_click(cx.listener(|this, _, _, cx| this.open_search(cx)))
-            .child(icon("search", 18., mix(surface::icon().into(), if on { self.theme.accent } else { ink }, if on { 1. } else { h })))
-            .child(div().whitespace_nowrap().text_size(px(if crate::theme::ascii() { 10. } else { 11. })).child("Search"));
-        let search = self.feel(search, key, cx);
-        div()
-            .h(px(64.))
-            .px(px(10.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .border_b_1()
-            .border_color(surface::line())
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .h(px(52.))
-                            .w(px(TAB_W))
-                            .left(px(TAB_W * pill))
-                            .rounded(r(9.))
-                            .bg(surface::key())
-                            .opacity(if self.searching() { 0. } else { 1. }),
-                    )
-                    .children(tabs),
-            )
-            .child(div().flex_1())
-            .child(search)
-    }
 }
 
 impl<H: WebHost> gpui::Focusable for SettingsView<H> {
@@ -706,6 +620,10 @@ impl<H: WebHost> Render for SettingsView<H> {
         self.theme = self.browser.read(cx).theme();
         crate::theme::set_ascii(self.browser.read(cx).settings.chrome == baa_model::ChromeStyle::Ascii);
         crate::theme::set_dark(self.browser.read(cx).dark_in(window));
+        let searching = self.searching();
+        self.motion.to(("settings-pill", 0), Feel::Glide, nav_slot(self.tab, self.dark_page));
+        self.motion.to(("settings-sub", 0), Feel::Glide, self.dark_page as u8 as f32);
+        self.motion.to(("settings-searching", 0), Feel::Glide, searching as u8 as f32);
         self.tick(window, cx);
         if !self.browser.read(cx).session.space(self.space).is_some_and(|s| !s.ephemeral) {
             let first = self.browser.read(cx).session.spaces().iter().find(|s| !s.ephemeral).map(|s| s.id);
@@ -713,10 +631,10 @@ impl<H: WebHost> Render for SettingsView<H> {
                 self.space = first;
             }
         }
-        let items = if self.searching() { self.render_results(cx) } else { self.tabs_for(cx) };
+        let items = if searching { self.render_results(cx) } else { self.tabs_for(cx) };
         if let Some(id) = self.jump.take() {
             if let Some(i) = items.iter().position(|(row, _)| *row == Some(id)) {
-                // The title is the body's first child.
+                // The header is the body's first child.
                 self.scroll.scroll_to_item(i + 1);
                 self.flash = Some(id);
                 self.motion.from(("settings-flash", 0), Feel::Glide, 1., 0.);
@@ -724,23 +642,35 @@ impl<H: WebHost> Render for SettingsView<H> {
             }
         }
         let t = self.motion.get(("settings-tab", 0), Feel::Glide).clamp(0., 1.);
-        let title = if self.searching() { "Search" } else { self.tab.title() };
         let sheet = self.render_clear_sheet(cx);
+        let header = self.header(cx);
         let body = div()
             .id("settings-body")
             .debug_selector(|| "body".to_string())
+            .relative()
+            .left(px(28. * self.page_dir * (1. - t)))
+            .mt(px(if self.page_dir == 0. { 6. * (1. - t) } else { 0. }))
+            .opacity(t)
             .flex_1()
             .min_h_0()
-            .px(px(26.))
-            .pb(px(24.))
-            .mt(px(6. * (1. - t)))
-            .opacity(t)
+            .px(px(36.))
+            .pb(px(28.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .flex()
             .flex_col()
-            .child(div().pt(px(16.)).pb(px(4.)).px(px(10.)).flex_none().text_size(px(20.)).font_weight(gpui::FontWeight::SEMIBOLD).child(title))
-            .children(items.into_iter().map(|(_, el)| el));
+            .child(header)
+            .children(into_cards(items));
+        let content = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(div().h(px(36.)).flex_none().on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.start_window_move()))
+            .child(body)
+            .when(searching, |d| d.child(self.search_hints()));
         let root = div()
             .key_context("Settings")
             .track_focus(&self.focus)
@@ -748,13 +678,12 @@ impl<H: WebHost> Render for SettingsView<H> {
             .relative()
             .size_full()
             .flex()
-            .flex_col()
             .bg(gpui::Rgba { a: 1., ..surface::bg() })
             .text_color(surface::ink())
             .text_size(px(13.))
             .when(ascii(), |d| d.font_family(crate::theme::MONO).text_size(px(12.5)))
-            .child(self.toolbar(cx))
-            .child(body)
+            .child(self.sidebar(cx))
+            .child(content)
             .children(sheet)
             .children(self.picker.as_ref().map(|p| p.render()));
         let focus = self.focus.clone();

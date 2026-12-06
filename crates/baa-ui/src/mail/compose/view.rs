@@ -147,6 +147,7 @@ impl<H: WebHost> Browser<H> {
             let chips = c.attachments.iter().enumerate().map(|(i, (path, size))| self.attachment_chip(id, i, path, *size, dim, paper, cx).into_any_element()).collect::<Vec<_>>();
             let large = (total > LARGE).then(|| {
                 div()
+                    .debug_selector(|| "mail-large".into())
                     .text_size(px(11.5))
                     .text_color(surface::warn())
                     .child(format!("{} in all: many servers refuse a message over 25 MB.", crate::prompts::bytes(total as i64)))

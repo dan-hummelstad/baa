@@ -6,7 +6,7 @@ use baa_web::ProfileId;
 use baa_web::{ExtensionChange, ExtensionCommand, ExtensionInfo, SiteAccess, WebHost};
 use gpui::{div, prelude::*, px, AnyElement, Context, PathPromptOptions, SharedString, Window};
 
-use super::{tabs::key_chips, Item, SettingsView};
+use super::{tabs::{key_chips, labels}, Item, SettingsView, BARE, HEADING};
 use crate::{
     browser::{ext_actions::{baa_binding, chrome_key, command_keystroke}, plain_text, Browser},
     command_bar::stroke_chips,
@@ -184,11 +184,24 @@ impl<H: WebHost> SettingsView<H> {
         let space = self.space;
         let page = &self.browser.read(cx).extensions_page;
         let (list, loading, error) = (page.list.clone(), page.loading, page.error.clone());
-        let mut out = vec![self.space_picker(cx)];
-        let mut tools = div().flex().items_center().gap(px(8.));
-        if s.web.developer_mode {
-            tools = tools.child(self.button("ext-load", "Load unpacked…", false, cx).on_click(cx.listener(|this, _, _, cx| this.choose_unpacked(cx))));
+        let store = self.button("ext-store", "Chrome Web Store", false, cx).on_click(cx.listener(|this, _, _, cx| {
+            this.in_browser(cx, true, |b, w, cx| b.open_url("https://chromewebstore.google.com/", w, cx))
+        }));
+        let mut out = vec![self.space_picker(Some(store.into_any_element()), cx)];
+        let count = list.as_ref().map_or(String::new(), |l| format!(" · {}", l.len()));
+        let (_, installed) = self.heading(format!("INSTALLED{count}"), None);
+        out.push((HEADING, div().debug_selector(|| "row:ext_list".to_string()).child(installed).into_any_element()));
+        match list {
+            Some(list) if list.is_empty() => out.push(self.note("No extensions yet. Find some in the Chrome Web Store.")),
+            Some(list) => {
+                for (i, e) in list.iter().enumerate() {
+                    out.push((BARE, self.render_extension(i, e, space, s.web.developer_mode, cx)));
+                }
+            }
+            None if loading => out.push(self.note("Loading…")),
+            None => out.push(self.note("Couldn't read your extensions.")),
         }
+        out.push(self.section("Developer"));
         out.push(self.row(
             "dev_mode",
             "Load extensions from a folder and reload them while you work on them.",
@@ -197,25 +210,13 @@ impl<H: WebHost> SettingsView<H> {
         out.push(self.row(
             "load_unpacked",
             "Pick the folder that holds the extension's manifest.json.",
-            tools
-                .child(self.button("ext-store", "Chrome Web Store", false, cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.in_browser(cx, true, |b, w, cx| b.open_url("https://chromewebstore.google.com/", w, cx))
-                })))
-                .into_any_element(),
+            match s.web.developer_mode {
+                true => self.button("ext-load", "Choose folder…", false, cx).on_click(cx.listener(|this, _, _, cx| this.choose_unpacked(cx))).into_any_element(),
+                false => div().into_any_element(),
+            },
         ));
         if let Some(error) = error {
             out.push(self.note(format!("Couldn't load it: {error}")));
-        }
-        out.push(self.row("ext_list", "", div().into_any_element()));
-        match list {
-            Some(list) if list.is_empty() => out.push(self.note("No extensions yet. Find some in the Chrome Web Store.")),
-            Some(list) => {
-                for (i, e) in list.iter().enumerate() {
-                    out.push((None, self.render_extension(i, e, space, s.web.developer_mode, cx)));
-                }
-            }
-            None if loading => out.push(self.note("Loading…")),
-            None => out.push(self.note("Couldn't read your extensions.")),
         }
         out
     }
@@ -290,19 +291,27 @@ impl<H: WebHost> SettingsView<H> {
             );
         }
         let id = e.id.clone();
-        actions.push(
-            self.button("ext-pin", if pinned { "Unpin from Toolbar" } else { "Pin to Toolbar" }, false, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.browser.update(cx, |b, cx| b.toggle_extension_pin(&id, cx))))
-                .into_any_element(),
+        let share = self.segments_with(
+            "ext-share",
+            labels(&[(false, "This Space"), (true, "All Spaces")]),
+            shared,
+            move |this, all, cx| this.browser.update(cx, |b, cx| b.set_extension_shared(&id, all, cx)),
+            cx,
         );
         let id = e.id.clone();
-        actions.push(
-            self.button("ext-share", if shared { "✓ In All Spaces" } else { "Add to All Spaces" }, false, cx)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.browser.update(cx, |b, cx| b.set_extension_shared(&id, !shared, cx))
-                }))
-                .into_any_element(),
+        let pin = self.segments_with(
+            "ext-pin",
+            labels(&[(false, "Hidden"), (true, "Pinned")]),
+            pinned,
+            move |this, on, cx| {
+                if on != pinned {
+                    this.browser.update(cx, |b, cx| b.toggle_extension_pin(&id, cx))
+                }
+            },
+            cx,
         );
+        actions.insert(0, div().flex().gap(px(8.)).child(share).child(pin).into_any_element());
+        actions.insert(1, div().flex_1().into_any_element());
         if developer && e.unpacked {
             let id = e.id.clone();
             actions.push(
@@ -313,7 +322,6 @@ impl<H: WebHost> SettingsView<H> {
                     .into_any_element(),
             );
         }
-        actions.push(div().flex_1().into_any_element());
         let id = e.id.clone();
         if confirming {
             actions.push(
@@ -357,7 +365,7 @@ impl<H: WebHost> SettingsView<H> {
         div()
             .id(("extension", i))
             .debug_selector(|| format!("ext:{ext_id}"))
-            .my(px(5.))
+            .mb(px(8.))
             .p(px(16.))
             .flex()
             .flex_none()
@@ -365,7 +373,8 @@ impl<H: WebHost> SettingsView<H> {
             .gap(px(12.))
             .rounded(r(12.))
             .border_1()
-            .border_color(surface::line())
+            .border_color(surface::border())
+            .bg(super::panel())
             .child(
                 div()
                     .flex()
@@ -402,7 +411,7 @@ impl<H: WebHost> SettingsView<H> {
                     )
                     .child(control),
             )
-            .child(div().flex().flex_wrap().gap(px(6.)).children(actions))
+            .child(div().pt(px(12.)).border_t_1().border_color(surface::line()).flex().items_center().gap(px(6.)).children(actions))
             .children(details)
             .into_any_element()
     }

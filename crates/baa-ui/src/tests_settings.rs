@@ -95,9 +95,9 @@ fn tabs_switch_by_click_and_by_control_tab(cx: &mut TestAppContext) {
     assert_eq!(tab(h, &mut s), Tab::Privacy);
     assert!(drawn(&mut s, "row:cookies") && !drawn(&mut s, "row:zoom"));
     s.simulate_keystrokes("ctrl-tab");
-    assert_eq!(tab(h, &mut s), Tab::Sites);
+    assert_eq!(tab(h, &mut s), Tab::Passwords);
     s.simulate_keystrokes("ctrl-shift-tab ctrl-shift-tab");
-    assert_eq!(tab(h, &mut s), Tab::Search);
+    assert_eq!(tab(h, &mut s), Tab::Sites);
     // The pill is on its way to the new tab, and the body crossfades in.
     assert!(h.update(&mut s, |v, _, _| v.motion.target(("settings-pill", 0), crate::motion::Feel::Glide)).unwrap().is_some());
 }
@@ -392,11 +392,66 @@ fn every_row_in_the_index_is_drawn_in_its_tab(cx: &mut TestAppContext) {
     let mut s = tall(h, cx);
     for tab in Tab::ALL {
         h.update(&mut s, |v, _, cx| v.select_tab(tab, cx)).unwrap();
-        for row in rows::ROWS.iter().filter(|r| r.tab == tab) {
+        for row in rows::ROWS.iter().filter(|r| r.tab == tab && !rows::on_dark_page(r.id)) {
             let selector: &'static str = Box::leak(format!("row:{}", row.id).into_boxed_str());
             assert!(drawn(&mut s, selector), "{} is not drawn in {tab:?}", row.id);
         }
     }
+    // Auto shows the rows that only it has.
+    b.update(&mut s, |b, cx| {
+        b.settings.dark.mode = baa_model::DarkMode::Auto;
+        b.save_settings(cx);
+    });
+    h.update(&mut s, |v, _, cx| v.open_dark_page(cx)).unwrap();
+    for row in rows::ROWS.iter().filter(|r| rows::on_dark_page(r.id)) {
+        let selector: &'static str = Box::leak(format!("row:{}", row.id).into_boxed_str());
+        assert!(drawn(&mut s, selector), "{} is not drawn on its sub-page", row.id);
+    }
+}
+
+#[gpui::test]
+fn the_dark_theme_sub_page_opens_from_appearance_and_from_search_and_goes_back(cx: &mut TestAppContext) {
+    let (b, vcx) = browser(cx);
+    let h = open_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "tab:Appearance");
+    assert!(drawn(&mut s, "row:dark_reader") && !drawn(&mut s, "row:dark_engine"));
+    click(&mut s, "dark-open");
+    assert!(h.update(&mut s, |v, _, _| v.dark_page).unwrap());
+    assert!(drawn(&mut s, "row:dark_engine") && drawn(&mut s, "settings-back") && !drawn(&mut s, "row:zoom"));
+    click(&mut s, "settings-back");
+    assert!(h.update(&mut s, |v, _, _| !v.dark_page).unwrap());
+    assert!(drawn(&mut s, "row:zoom"));
+
+    s.simulate_input("sepia");
+    assert!(drawn(&mut s, "result:dark_adjust"));
+    s.simulate_keystrokes("enter");
+    assert!(h.update(&mut s, |v, _, _| v.dark_page && v.tab == Tab::Appearance).unwrap());
+    assert!(drawn(&mut s, "row:dark_adjust"));
+    s.simulate_keystrokes("escape");
+    assert!(h.update(&mut s, |v, _, _| !v.dark_page).unwrap());
+    assert_eq!(settings_windows(cx), 1);
+
+    click(&mut s, "dark-open");
+    click(&mut s, "tab:General");
+    assert!(h.update(&mut s, |v, _, _| !v.dark_page && v.tab == Tab::General).unwrap());
+}
+
+#[gpui::test]
+fn five_or_more_options_are_a_menu(cx: &mut TestAppContext) {
+    let (b, vcx) = browser(cx);
+    let h = open_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "tab:Appearance");
+    b.read_with(&s, |b, _| b.host.menu_pick.set(Some(4)));
+    click(&mut s, "pref-zoom");
+    b.read_with(&s, |b, _| {
+        let menus = b.host.menus.borrow();
+        let items = menus.last().expect("a menu was shown");
+        let checked: Vec<bool> = items.iter().map(|i| matches!(i, baa_web::MenuItem::Action { checked: true, .. })).collect();
+        assert_eq!(checked, [false, false, true, false, false, false, false], "100% is the one chosen");
+        assert_eq!(b.settings.web.default_zoom, 1.25);
+    });
 }
 
 #[gpui::test]
@@ -509,7 +564,10 @@ fn languages_and_dns_apply_on_enter_and_dns_must_be_valid(cx: &mut TestAppContex
     assert_eq!(b.read_with(&s, |b, _| b.settings.web.languages.clone()).as_deref(), Some("sv"));
 
     click(&mut s, "tab:Privacy");
-    click(&mut s, "pref-dns:4"); // Custom, nothing typed yet
+    // A select: the menu's fifth item, Custom, with nothing typed yet.
+    b.read_with(&s, |b, _| b.host.menu_pick.set(Some(4)));
+    click(&mut s, "pref-dns");
+    assert!(b.read_with(&s, |b, _| b.host.menus.borrow().last().is_some_and(|items| items.len() == 5)));
     assert_eq!(b.read_with(&s, |b, _| b.settings.web.secure_dns.clone()), baa_model::SecureDns::Automatic, "never Custom(\"\")");
     s.simulate_input("not a url");
     s.simulate_keystrokes("enter");
@@ -728,6 +786,7 @@ fn dark_reader_is_set_up_in_appearance_and_reaches_the_engine(cx: &mut TestAppCo
     b.read_with(&s, |b, _| assert_eq!(*b.host.dark.borrow(), None, "off until it is turned on"));
 
     click(&mut s, "pref-dark:1");
+    click(&mut s, "dark-open");
     click(&mut s, "dark-brightness:more");
     click(&mut s, "dark-sepia:more");
     click(&mut s, "dark-sepia:less");
@@ -743,9 +802,11 @@ fn dark_reader_is_set_up_in_appearance_and_reaches_the_engine(cx: &mut TestAppCo
         assert_eq!(b.host.dark.borrow().as_ref(), Some(dark), "the engine has what the window shows");
     });
 
+    // The open site is offered until it is listed; then its row in the list decides.
     click(&mut s, "pref-dark-here:2");
     b.read_with(&s, |b, _| assert_eq!((b.settings.dark.never.clone(), b.settings.dark.always.len()), (vec!["example.com".to_string()], 0)));
-    click(&mut s, "pref-dark-here:1");
+    assert!(!drawn(&mut s, "dark-here") && drawn(&mut s, "dark-site:example.com"));
+    click(&mut s, "dark-site-choice:0");
     b.read_with(&s, |b, _| assert_eq!((b.settings.dark.always.clone(), b.settings.dark.never.len()), (vec!["example.com".to_string()], 0)));
     click(&mut s, "dark-site-remove:example.com");
     b.read_with(&s, |b, _| assert_eq!(b.settings.dark.choice("example.com"), None));
@@ -829,6 +890,7 @@ fn a_site_visited_in_incognito_is_not_offered_to_dark_readers_lists(cx: &mut Tes
     let h = open_settings(&b, vcx);
     let mut s = tall(h, cx);
     click(&mut s, "tab:Appearance");
+    click(&mut s, "dark-open");
     assert!(drawn(&mut s, "row:dark_theme") && drawn(&mut s, "dark-theme-site"));
     assert!(!drawn(&mut s, "dark-here") && !drawn(&mut s, "dark-theme-here"), "no row and no button names the site");
 

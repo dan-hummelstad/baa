@@ -46,7 +46,20 @@ impl<H: WebHost> SettingsView<H> {
     pub(super) fn general(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
         let default = self.default_browser;
         let default_control: AnyElement = if default {
-            div().text_size(px(12.5)).text_color(surface::muted()).child("baa is your default browser").into_any_element()
+            div()
+                .h(px(22.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(r(6.))
+                .border_1()
+                .border_color(surface::border())
+                .text_size(px(11.5))
+                .text_color(surface::muted())
+                .child(div().size(px(6.)).rounded(r(3.)).bg(gpui::rgb(0x34D399)))
+                .child("Default")
+                .into_any_element()
         } else {
             self.button("make-default", "Make Default", true, cx)
                 // macOS asks; the answer is read when this window is next in front.
@@ -81,9 +94,9 @@ impl<H: WebHost> SettingsView<H> {
                 this.browser.update(cx, |b, cx| b.import_history(source, cx));
             })));
         }
+        let default_detail = if default { "baa handles links from other apps." } else { "Open links from other apps in baa." };
         vec![
-            self.section("Browser"),
-            self.row("default_browser", "", default_control),
+            self.row("default_browser", default_detail, default_control),
             self.row(
                 "on_launch",
                 "Pinned tabs and favourites are always restored. Pinned only also keeps each Space's open tab.",
@@ -143,11 +156,10 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     pub(super) fn appearance(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut out = vec![
-            self.section("Window"),
+        vec![
             self.row(
                 "appearance",
-                "baa's own light or dark. A Space on Auto follows it.",
+                "baa's own light or dark. A Space set to Auto follows it.",
                 self.segments("pref-appearance", labels(&[(PageScheme::System, "System"), (PageScheme::Light, "Light"), (PageScheme::Dark, "Dark")]), s.appearance, |v, s| s.appearance = v, cx),
             ),
             self.row(
@@ -155,6 +167,18 @@ impl<H: WebHost> SettingsView<H> {
                 "ASCII draws the window in a monospace terminal frame.",
                 self.segments("pref-chrome", labels(&[(ChromeStyle::Arc, "Arc"), (ChromeStyle::Ascii, "ASCII")]), s.chrome, |v, s| s.chrome = v, cx),
             ),
+            self.row(
+                "zoom",
+                "Applies to sites without their own saved zoom.",
+                self.select(
+                    "pref-zoom",
+                    labels(&[(0.75, "75%"), (0.9, "90%"), (1.0, "100%"), (1.1, "110%"), (1.25, "125%"), (1.5, "150%"), (1.75, "175%")]),
+                    s.web.default_zoom,
+                    |this, v, cx| this.change(cx, |s| s.web.default_zoom = v),
+                    cx,
+                ),
+            ),
+            self.section("Window"),
             self.row(
                 "side",
                 "",
@@ -166,17 +190,7 @@ impl<H: WebHost> SettingsView<H> {
                 "What sites see as your light or dark preference.",
                 self.segments("pref-scheme", labels(&[(PageScheme::System, "System"), (PageScheme::Light, "Light"), (PageScheme::Dark, "Dark")]), s.page_scheme, |v, s| s.page_scheme = v, cx),
             ),
-            self.row(
-                "zoom",
-                "",
-                self.segments(
-                    "pref-zoom",
-                    labels(&[(0.75, "75%"), (0.9, "90%"), (1.0, "100%"), (1.1, "110%"), (1.25, "125%"), (1.5, "150%"), (1.75, "175%")]),
-                    s.web.default_zoom,
-                    |v, s| s.web.default_zoom = v,
-                    cx,
-                ),
-            ),
+            self.dark_entry(s, cx),
             self.row(
                 "font_size",
                 "",
@@ -187,15 +201,11 @@ impl<H: WebHost> SettingsView<H> {
                 "",
                 self.segments("pref-min-font", labels(&[(0, "Off"), (9, "9"), (12, "12"), (16, "16")]), s.web.min_font_size, |v, s| s.web.min_font_size = v, cx),
             ),
-        ];
-        out.extend(self.dark_reader(s, cx));
-        out.extend([
             self.section("Accessibility"),
             self.row("reduce_motion", "Also follows the system setting.", self.toggle("pref-motion", s.reduce_motion, |s, v| s.reduce_motion = v, cx)),
             self.row("focus_highlight", "", self.toggle("pref-focus", s.web.focus_highlight, |s, v| s.web.focus_highlight = v, cx)),
             self.row("caret_browsing", "Move through pages with a text cursor.", self.toggle("pref-caret", s.web.caret_browsing, |s, v| s.web.caret_browsing = v, cx)),
-        ]);
-        out
+        ]
     }
 
     pub(super) fn search_tab(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
@@ -207,18 +217,19 @@ impl<H: WebHost> SettingsView<H> {
             !url.is_empty() && !url.contains("%s")
         };
         let mut out = vec![
-            self.section("Default"),
             self.row(
                 "engine",
                 "Used by the command bar and by Chrome's own search.",
-                self.segments(
+                self.select(
                     "pref-engine",
                     options,
                     on,
-                    |i, s| {
-                        if let Some(e) = all_engines(s).get(i) {
-                            s.search_engine = e.clone();
-                        }
+                    |this, i, cx| {
+                        this.change(cx, |s| {
+                            if let Some(e) = all_engines(s).get(i) {
+                                s.search_engine = e.clone();
+                            }
+                        })
                     },
                     cx,
                 ),
@@ -553,8 +564,9 @@ impl<H: WebHost> SettingsView<H> {
         self.browser.update(cx, |b, cx| b.reset_settings(sites, cx));
         // Switches that were flipped are not where the defaults put them.
         self.motion = crate::motion::Motion::default();
-        let i = self.tab.index() as f32;
+        let i = super::nav_slot(self.tab, self.dark_page);
         self.motion.from(("settings-pill", 0), crate::motion::Feel::Glide, i, i);
+        self.motion.from(("settings-sub", 0), crate::motion::Feel::Glide, self.dark_page as u8 as f32, self.dark_page as u8 as f32);
         self.motion.from(("settings-tab", 0), crate::motion::Feel::Glide, 1., 1.);
         self.seed_fields(cx);
         cx.notify();

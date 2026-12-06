@@ -24,21 +24,47 @@ pub(crate) enum Tab {
 }
 
 impl Tab {
+    /// In the sidebar's order, which ⌃Tab follows.
     pub(crate) const ALL: [Tab; 13] = [
         Tab::General,
         Tab::Appearance,
         Tab::Search,
-        Tab::Privacy,
         Tab::Sites,
+        Tab::Privacy,
         Tab::Passwords,
+        Tab::Spaces,
         Tab::Mail,
         Tab::Extensions,
-        Tab::Spaces,
+        Tab::Claude,
         Tab::Keyboard,
         Tab::Developer,
-        Tab::Claude,
         Tab::System,
     ];
+
+    pub(crate) const GROUPS: [(Option<&'static str>, &'static [Tab]); 4] = [
+        (None, &[Tab::General, Tab::Appearance]),
+        (Some("Browsing"), &[Tab::Search, Tab::Sites, Tab::Privacy, Tab::Passwords]),
+        (Some("Workspace"), &[Tab::Spaces, Tab::Mail, Tab::Extensions, Tab::Claude]),
+        (Some("Advanced"), &[Tab::Keyboard, Tab::Developer, Tab::System]),
+    ];
+
+    pub(crate) fn subtitle(self) -> &'static str {
+        match self {
+            Tab::General => "Startup, links, media and downloads.",
+            Tab::Appearance => "How baa looks, and how it renders the web.",
+            Tab::Search => "The engine the command bar searches with.",
+            Tab::Privacy => "What sites can track, how baa connects, and what it keeps.",
+            Tab::Sites => "What each site may use, per Space.",
+            Tab::Passwords => "Logins and passkeys come from your password manager.",
+            Tab::Mail => "Accounts, and what mail may do in the browser.",
+            Tab::Extensions => "Extensions run per Space. Changes here apply to the Space you pick.",
+            Tab::Spaces => "Each Space has its own cookies, logins and extensions.",
+            Tab::Keyboard => "What each key does in the browser window.",
+            Tab::Developer => "Tools for building sites.",
+            Tab::Claude => "What Claude may see and do in baa.",
+            Tab::System => "Updates, performance and reset.",
+        }
+    }
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -77,11 +103,11 @@ impl Tab {
             Tab::Passwords => "key-round",
             Tab::Mail => "mail",
             Tab::Extensions => "puzzle",
-            Tab::Spaces => "house",
-            Tab::Keyboard => "code-xml",
-            Tab::Developer => "terminal",
-            Tab::Claude => "link",
-            Tab::System => "sliders-horizontal",
+            Tab::Spaces => "layers",
+            Tab::Keyboard => "keyboard",
+            Tab::Developer => "code-xml",
+            Tab::Claude => "sparkles",
+            Tab::System => "cpu",
         }
     }
 
@@ -124,18 +150,17 @@ pub(crate) static ROWS: &[Row] = &[
     row(Appearance, "zoom", "Default page zoom", "magnify scale"),
     row(Appearance, "font_size", "Font size", "text small large"),
     row(Appearance, "min_font_size", "Minimum font size", "text tiny"),
-    row(Appearance, "dark_reader", "Dark Reader", "dark mode night websites invert automatic schedule system"),
+    row(Appearance, "dark_reader", "Sites without a dark theme", "dark reader mode night websites invert force"),
+    row(Appearance, "dark_apply", "Apply a dark theme", "dark reader leave force automatic on off"),
+    row(Appearance, "dark_auto", "Auto turns it on", "dark reader schedule time night system"),
     row(Appearance, "dark_theme", "Settings for", "dark reader site only for website override"),
-    row(Appearance, "dark_mode", "Mode", "dark reader light"),
-    row(Appearance, "dark_brightness", "Brightness", "dark reader"),
-    row(Appearance, "dark_contrast", "Contrast", "dark reader"),
-    row(Appearance, "dark_sepia", "Sepia", "dark reader warm"),
-    row(Appearance, "dark_grayscale", "Grayscale", "dark reader grey gray"),
-    row(Appearance, "dark_engine", "Theme generation", "dark reader dynamic filter static mode"),
+    row(Appearance, "dark_engine", "Method", "dark reader dynamic filter static mode theme generation"),
+    row(Appearance, "dark_mode", "Colours", "dark reader light mode"),
+    row(Appearance, "dark_adjust", "Adjust", "dark reader brightness contrast sepia grayscale greyscale warm"),
     row(Appearance, "dark_font", "Font", "dark reader font family"),
     row(Appearance, "dark_stroke", "Text stroke", "dark reader bold thicker text"),
     row(Appearance, "dark_detect", "Leave dark sites as they are", "dark reader detect dark theme"),
-    row(Appearance, "dark_sites", "Site list", "dark reader sites always never exclude only listed"),
+    row(Appearance, "dark_sites", "Which sites", "dark reader sites always never exclude only listed exceptions"),
     row(Appearance, "reduce_motion", "Reduce motion", "animation accessibility"),
     row(Appearance, "focus_highlight", "Highlight the focused element", "accessibility outline"),
     row(Appearance, "caret_browsing", "Caret browsing", "accessibility cursor"),
@@ -201,6 +226,19 @@ pub(crate) static ROWS: &[Row] = &[
     row(System, "memory_saver", "Memory saver", "discard tabs performance"),
     row(System, "reset", "Reset settings…", "defaults restore"),
 ];
+
+/// Rows on Appearance › Sites without a dark theme rather than on the tab itself.
+pub(crate) fn on_dark_page(id: &str) -> bool {
+    id.starts_with("dark_") && id != "dark_reader"
+}
+
+pub(crate) fn place(row: &Row) -> String {
+    if on_dark_page(row.id) {
+        format!("{} › {}", row.tab.title(), label("dark_reader"))
+    } else {
+        row.tab.title().to_string()
+    }
+}
 
 /// Looks up a row; every id the renderers use is in [`ROWS`], and a test checks it.
 pub(crate) fn find(id: &str) -> Option<&'static Row> {

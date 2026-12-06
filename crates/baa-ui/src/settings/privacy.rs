@@ -92,7 +92,6 @@ impl<H: WebHost> SettingsView<H> {
         let dns = dns_of(&s.web.secure_dns);
         let shown = if self.dns_pending { Dns::Custom } else { dns };
         let mut out = vec![
-            self.section("Tracking"),
             self.row(
                 "cookies",
                 "Block all also stops sites you allowed below.",
@@ -104,13 +103,9 @@ impl<H: WebHost> SettingsView<H> {
                     cx,
                 ),
             ),
-            self.row("clear_on_quit", "", self.toggle("pref-clear-quit", s.web.clear_cookies_on_quit, |s, v| s.web.clear_cookies_on_quit = v, cx)),
-            self.row("dnt", "", self.toggle("pref-dnt", s.web.do_not_track, |s, v| s.web.do_not_track = v, cx)),
-            self.row("gpc", "Tells sites not to sell or share your data.", self.toggle("pref-gpc", s.web.global_privacy_control, |s, v| s.web.global_privacy_control = v, cx)),
-            self.section("Connections"),
             self.row(
                 "https",
-                "",
+                "Use an encrypted connection whenever a site offers one.",
                 self.segments(
                     "pref-https",
                     vec![(Https::Off, "Off".into()), (Https::Balanced, "Upgrade when possible".into()), (Https::Strict, "Always (warn first)".into())],
@@ -120,20 +115,9 @@ impl<H: WebHost> SettingsView<H> {
                 ),
             ),
             self.row(
-                "preload",
-                "Loads pages you are likely to open ahead of time.",
-                self.segments(
-                    "pref-preload",
-                    vec![(Preload::Off, "Off".into()), (Preload::Standard, "Standard".into()), (Preload::Extended, "Extended".into())],
-                    s.web.preload,
-                    |v, s| s.web.preload = v,
-                    cx,
-                ),
-            ),
-            self.row(
                 "dns",
                 "Custom keeps the current mode until its address is valid.",
-                self.segments_with(
+                self.select(
                     "pref-dns",
                     vec![
                         (Dns::Off, "Off".into()),
@@ -167,6 +151,25 @@ impl<H: WebHost> SettingsView<H> {
             let hint = if text.is_empty() || SecureDns::valid_template(text) { "Server address" } else { "Needs an https:// address with a host" };
             out.push(self.sub_row("dns-template".into(), hint.into_any_element(), self.field(Field::DnsTemplate, "dns-field", "https://…/dns-query", 260., cx)));
         }
+        out.extend([
+            self.section("Tracking"),
+            self.row("clear_on_quit", "", self.toggle("pref-clear-quit", s.web.clear_cookies_on_quit, |s, v| s.web.clear_cookies_on_quit = v, cx)),
+            self.row("dnt", "", self.toggle("pref-dnt", s.web.do_not_track, |s, v| s.web.do_not_track = v, cx)),
+            self.row("gpc", "Tells sites not to sell or share your data.", self.toggle("pref-gpc", s.web.global_privacy_control, |s, v| s.web.global_privacy_control = v, cx)),
+            self.section("Performance"),
+            self.row(
+                "preload",
+                "Loads pages you are likely to open ahead of time.",
+                self.segments(
+                    "pref-preload",
+                    vec![(Preload::Off, "Off".into()), (Preload::Standard, "Standard".into()), (Preload::Extended, "Extended".into())],
+                    s.web.preload,
+                    |v, s| s.web.preload = v,
+                    cx,
+                ),
+            ),
+            self.section("Content"),
+        ]);
         out.push(self.row(
             "widevine",
             "Downloads Google's Widevine module from Google's update server, so sites like Spotify can play. Netflix may still refuse. Applies when baa restarts.",
@@ -196,6 +199,7 @@ impl<H: WebHost> SettingsView<H> {
                     .into_any_element(),
             ));
         }
+        out.push(self.section("Updates from Google"));
         out.push(self.row(
             "extension_updates",
             "On by default. About every five hours baa asks Google's Web Store update server for new versions, sending the ids and versions of your extensions. Off: extensions stay at the version you installed.",
@@ -256,7 +260,7 @@ impl<H: WebHost> SettingsView<H> {
 
     /// One origin's permission per kind, in the chosen Space's profile.
     fn one_site(&self, site: &str, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut out = vec![self.space_picker(cx)];
+        let mut out = vec![self.space_picker(None, cx)];
         let Some(profile) = self.browser.read(cx).session.space(self.space).map(|s| s.profile) else { return out };
         let back = self
             .button("site-back", "Back to all sites", false, cx)
@@ -294,7 +298,7 @@ impl<H: WebHost> SettingsView<H> {
         if let Some(site) = &self.site {
             return self.one_site(site, cx);
         }
-        let mut out = vec![self.space_picker(cx)];
+        let mut out = vec![self.space_picker(None, cx)];
         for (n, kind) in Permission::SITE_KINDS.into_iter().enumerate() {
             let id = site_row(kind);
             let rules = self.rules.get(&kind).cloned().unwrap_or_default();

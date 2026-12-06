@@ -601,14 +601,15 @@ fn an_attachment_that_takes_the_message_over_25_mb_adds_the_warning_line_once_sa
 
     b.update(cx, |b, cx| b.add_attachments(ed.draft, vec![named_file("small.txt", b"hi")], cx));
     save(&b, cx, &ed);
-    assert!(drawn(cx, "mail-file-0"));
-    let top = body_top(cx);
+    assert!(drawn(cx, "mail-file-0") && !drawn(cx, "mail-large"));
 
     let mut big = vec![0u8; 26 * 1024 * 1024];
     big[0] = 1;
     b.update(cx, |b, cx| b.add_attachments(ed.draft, vec![named_file("big.bin", &big)], cx));
     save(&b, cx, &ed);
-    assert!(body_top(cx) > top, "the 25 MB line pushes the body down: {top:?} {:?}", body_top(cx));
+    // Whether it wraps under the chips depends on the window's width.
+    let line = cx.debug_bounds("mail-large").expect("the 25 MB line is drawn");
+    assert!(line.bottom() <= body_top(cx), "above the body");
 }
 
 #[gpui::test]
