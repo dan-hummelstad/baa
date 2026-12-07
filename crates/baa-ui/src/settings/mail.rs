@@ -310,7 +310,10 @@ impl<H: WebHost> SettingsView<H> {
 
     fn form_row(&self, selector: &'static str, label: &'static str, control: AnyElement) -> Item {
         let control = div().when(self.mail_setup.busy, |d| d.opacity(0.5).capture_any_mouse_down(|_, _, cx| cx.stop_propagation())).child(control).into_any_element();
-        self.sub_row(selector.into(), labeled(label, None), control)
+        let (id, el) = self.sub_row(selector.into(), labeled(label, None), control);
+        // Keyed by the row, not its place: rows that appear (Other's servers) must not
+        // restart the drop-in of the rows after them.
+        (id, drop_in(div().flex_none().child(el), selector).into_any_element())
     }
 
     /// The providers as tiles; the one chosen is ringed. Typing an address picks its own.
@@ -415,10 +418,7 @@ impl<H: WebHost> SettingsView<H> {
             ));
         }
         out.push(self.mail_form_footer(cx));
-        out.into_iter()
-            .enumerate()
-            .map(|(i, (id, el))| (id, drop_in(div().flex_none().child(el), ("mail-form-in", i as u64)).into_any_element()))
-            .collect()
+        out
     }
 
     fn mail_form_footer(&self, cx: &mut Context<Self>) -> Item {

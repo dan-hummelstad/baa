@@ -580,5 +580,6 @@ fn add_account_is_a_page_of_provider_tiles_and_cancel_goes_back(cx: &mut TestApp
     click(&mut s, "mail-provider:4");
     assert!(drawn(&mut s, "mail-imap-host"), "Other asks for its servers");
     click(&mut s, "mail-cancel");
-    assert!(!setup(h, &mut s, |f| f.open) && drawn(&mut s, "mail-add"));
+    assert!(!setup(h, &mut s, |f| f.open), "the form closed");
+    assert!(drawn(&mut s, "mail-add"), "back on the list");
 }

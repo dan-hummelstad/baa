@@ -2,32 +2,34 @@
 //! three-stop gradient per Space, and every chrome colour derived from it, so a Space
 //! switch crossfades two colours (§10). Values follow the pen.dev mocks.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::cell::Cell;
 
 use gpui::{hsla, px, Hsla, Pixels, Rgba};
 
-// ponytail: one process-wide style, since every window shares the setting.
-static ASCII: AtomicBool = AtomicBool::new(false);
+// Per thread, not per process: the app draws only on the main thread, where every window
+// shares the setting, while each gpui test draws on its own thread and must not see
+// another test's look mid-layout.
+thread_local! {
+    static ASCII: Cell<bool> = const { Cell::new(false) };
+    static DARK: Cell<bool> = const { Cell::new(false) };
+}
 
 /// ASCII Chrome (pen.dev "1. ASCII Chrome"): monospace, navy, box rules.
 pub fn ascii() -> bool {
-    ASCII.load(Ordering::Relaxed)
+    ASCII.get()
 }
 
 pub fn set_ascii(on: bool) {
-    ASCII.store(on, Ordering::Relaxed);
+    ASCII.set(on);
 }
-
-// ponytail: process-wide like ASCII; every window is on the one system appearance and setting.
-static DARK: AtomicBool = AtomicBool::new(false);
 
 /// baa's own dark look (`Settings::appearance`, or the system's), for the surfaces.
 pub fn dark() -> bool {
-    DARK.load(Ordering::Relaxed)
+    DARK.get()
 }
 
 pub fn set_dark(on: bool) {
-    DARK.store(on, Ordering::Relaxed);
+    DARK.set(on);
 }
 
 /// A corner radius; ASCII Chrome only rounds as much as a `╭` does.
