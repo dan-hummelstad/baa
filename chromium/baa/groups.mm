@@ -84,7 +84,15 @@ void GroupsTabGrouped(TabStripModel* model,
                       std::optional<tab_groups::TabGroupId> old_group,
                       std::optional<tab_groups::TabGroupId> new_group,
                       tabs::TabInterface* tab) {
-  if (g_applying || !model->SupportsTabGroups()) {
+  if (!model->SupportsTabGroups()) {
+    return;
+  }
+  if (g_applying) {
+    // Chrome 159 dropped AddToNewGroup's is_ephemeral; the app's own group is
+    // marked here instead, before the saved-tab-group service sees it.
+    if (new_group) {
+      model->group_model()->GetTabGroup(*new_group)->SetIsEphemeral(true);
+    }
     return;
   }
   if (!new_group) {
@@ -165,7 +173,7 @@ void baa_tab_set_group(BaaTabId tab_id, uint64_t key, const char* title_c) {
         model->AddToExistingGroup({index}, id);
       }
     } else {
-      id = model->AddToNewGroup({index}, /*is_ephemeral=*/true);
+      id = model->AddToNewGroup({index});
       baa::Entries().push_back({key, id});
     }
     const tab_groups::TabGroupVisualData* old =
