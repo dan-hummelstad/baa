@@ -77,6 +77,8 @@ class StubFindBar : public FindBar {
                                    const gfx::Range&) override {}
   std::u16string_view GetFindText() const override { return {}; }
   gfx::Range GetSelectedRange() const override { return gfx::Range(); }
+  bool IsMatchCase() const override { return false; }
+  void SetMatchCase(bool) override {}
   void UpdateUIForFindResult(const find_in_page::FindNotificationDetails&,
                              const std::u16string&) override {}
   void AudibleAlert() override {}
