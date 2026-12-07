@@ -11,9 +11,9 @@
  #include "components/spellcheck/browser/spellcheck_platform.h"
  #include "components/spellcheck/common/spellcheck_common.h"
  #include "components/spellcheck/common/spellcheck_features.h"
-@@ -277,15 +279,26 @@ GURL SpellcheckHunspellDictionary::GetDi
+@@ -277,14 +279,72 @@
    std::string bdict_file = dictionary_file_.path.BaseName().MaybeAsASCII();
-   DCHECK(!bdict_file.empty());
+   CHECK(!bdict_file.empty(), base::NotFatalUntil::M163);
  
 -  static const char kDownloadServerUrl[] =
 -      "https://redirector.gvt1.com/edgedl/chrome/dict/";
@@ -22,7 +22,9 @@
 +    if (!profile) {
 +      goto fail;
 +    }
-+
+ 
+-  return GURL(std::string(kDownloadServerUrl) +
+-              base::ToLowerASCII(bdict_file));
 +    const PrefService* prefs = profile->GetPrefs();
 +    if (!prefs) {
 +      goto fail;
@@ -31,21 +33,64 @@
 +    return helium::GetSpellcheckURL(*prefs)
 +            .Resolve(bdict_file);
 +  }
- 
--  return GURL(std::string(kDownloadServerUrl) +
--              base::ToLowerASCII(bdict_file));
++
 +fail:
 +  return GURL("https://failed-getting-spellcheck.qjz9zk/");
  }
  
  void SpellcheckHunspellDictionary::DownloadDictionary(GURL url) {
--  return;
-   DCHECK_CURRENTLY_ON(BrowserThread::UI);
-   DCHECK(browser_context_);
++  CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
++  CHECK(browser_context_, base::NotFatalUntil::M163);
++
++  download_status_ = DOWNLOAD_IN_PROGRESS;
++  for (Observer& observer : observers_)
++    observer.OnHunspellDictionaryDownloadBegin(language_);
++
++  net::NetworkTrafficAnnotationTag traffic_annotation =
++      net::DefineNetworkTrafficAnnotation("spellcheck_hunspell_dictionary", R"(
++        semantics {
++          sender: "Spellcheck Dictionary Downloader"
++          description:
++            "When user selects a new language for spell checking in Google "
++            "Chrome, a new dictionary is downloaded for it."
++          trigger: "User selects a new language for spell checking."
++          data:
++            "The spell checking language identifier. No user identifier is "
++            "sent."
++          destination: GOOGLE_OWNED_SERVICE
++        }
++        policy {
++          cookies_allowed: NO
++          setting:
++            "You can prevent downloading dictionaries by not selecting 'Use "
++            "this language for spell checking.' in Chrome's settings under "
++            "Lanugagues -> 'Language and input settings...'."
++          policy_exception_justification:
++            "Not implemented, considered not useful."
++        })");
++
++  auto resource_request = std::make_unique<network::ResourceRequest>();
++  resource_request->url = url;
++  resource_request->credentials_mode = network::mojom::CredentialsMode::kOmit;
++  simple_loader_ = network::SimpleURLLoader::Create(std::move(resource_request),
++                                                    traffic_annotation);
++  network::mojom::URLLoaderFactory* loader_factory =
++      browser_context_->GetDefaultStoragePartition()
++          ->GetURLLoaderFactoryForBrowserProcess()
++          .get();
++  simple_loader_->DownloadToStringOfUnboundedSizeUntilCrashAndDie(
++      loader_factory,
++      base::BindOnce(&SpellcheckHunspellDictionary::OnSimpleLoaderComplete,
++                     base::Unretained(this)));
++
++  // Attempt downloading the dictionary only once.
++  browser_context_ = nullptr;
+ }
  
+ #if !BUILDFLAG(IS_ANDROID)
 --- a/components/helium_services/helium_services_helpers.cc
 +++ b/components/helium_services/helium_services_helpers.cc
-@@ -63,6 +63,11 @@ bool ShouldAccessExtensionService(const
+@@ -63,6 +63,11 @@
              prefs.GetBoolean(prefs::kHeliumExtProxyEnabled);
  }
  
@@ -57,7 +102,7 @@
  bool ShouldFetchBangs(const PrefService& prefs) {
      return ShouldAccessServices(prefs) &&
              prefs.GetBoolean(prefs::kHeliumBangsEnabled);
-@@ -85,6 +90,14 @@ GURL GetWebstoreSnippetURL(const PrefSer
+@@ -85,6 +90,14 @@
          base::StringPrintf("/ext/cws_snippet?id=%s", id));
  }
  
@@ -74,7 +119,7 @@
    registrar.Add(prefs::kHeliumServicesEnabled, observer);
 --- a/components/helium_services/helium_services_helpers.h
 +++ b/components/helium_services/helium_services_helpers.h
-@@ -26,6 +26,7 @@ COMPONENT_EXPORT(HELIUM) GURL GetService
+@@ -26,6 +26,7 @@
  COMPONENT_EXPORT(HELIUM) GURL GetDummyURL();
  COMPONENT_EXPORT(HELIUM) GURL GetExtensionUpdateURL(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) GURL GetWebstoreSnippetURL(const PrefService& prefs, std::string_view id);
@@ -84,7 +129,7 @@
                              PrefChangeRegistrar& registrar, const base::RepeatingClosure& observer);
 --- a/components/helium_services/pref_names.h
 +++ b/components/helium_services/pref_names.h
-@@ -33,6 +33,9 @@ inline constexpr char kHeliumExtProxyEna
+@@ -33,6 +33,9 @@
  inline constexpr char kHeliumBangsEnabled[] =
      "helium.services.bangs";
  
@@ -96,7 +141,7 @@
  #endif  // COMPONENTS_HELIUM_SERVICES_PREF_NAMES_H_
 --- a/chrome/browser/spellchecker/BUILD.gn
 +++ b/chrome/browser/spellchecker/BUILD.gn
-@@ -81,6 +81,7 @@ source_set("impl") {
+@@ -81,6 +81,7 @@
      "//chrome/browser/profiles:profile",
      "//chrome/browser/search",
      "//chrome/common",
@@ -106,18 +151,18 @@
      "//components/pref_registry",
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -449,6 +449,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil
+@@ -448,6 +448,8 @@
+   (*s_allowlist)[::prefs::kHeliumExtProxyEnabled] =
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumBangsEnabled] =
-       settings_api::PrefType::kBoolean;
-+  (*s_allowlist)[::prefs::kHeliumSpellcheckEnabled] =
 +      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kHeliumSpellcheckEnabled] =
+       settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumServicesOrigin] =
        settings_api::PrefType::kString;
-   (*s_allowlist)[::prefs::kHeliumServicesConsented] =
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -235,6 +235,7 @@ void RegisterBrowserUserPrefs(user_prefs
+@@ -233,6 +233,7 @@
      registry->RegisterBooleanPref(prefs::kHeliumServicesEnabled, true);
      registry->RegisterBooleanPref(prefs::kHeliumBangsEnabled, true);
      registry->RegisterBooleanPref(prefs::kHeliumExtProxyEnabled, true);
@@ -143,17 +188,17 @@
      </template>
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1396,6 +1396,9 @@
+@@ -1397,6 +1397,9 @@
+         </message>
          <message name="IDS_SETTINGS_LANGUAGES_DICTIONARY_DOWNLOAD_FAILED_HELP" desc="Error message when spell dictionary download fails more than once possibly due to a network policy or configuration.">
            Please check with your network administrator to make sure that the firewall is not blocking downloads from Google servers.
-         </message>
++        </message>
 +        <message name="IDS_SETTINGS_LANGUAGES_DICTIONARY_DOWNLOAD_FAILED_HELP_HELIUM" desc="Error message when spell dictionary download fails more than once possibly due to a network policy or configuration.">
 +          Please check that Helium services are enabled (including spell check downloads) and make sure that the firewall is not blocking downloads from Helium servers.
-+        </message>
+         </message>
        </if>
      </if>
-     <if expr="is_chromeos">
-@@ -1683,6 +1686,12 @@
+@@ -1685,6 +1688,12 @@
      <message name="IDS_SETTINGS_HELIUM_SERVICES_BANGS_TOGGLE_DESCRIPTION" desc="Description of the toggle for enabling/disabling of downloading bangs">
        Helium will fetch a list of bangs that help you browse the Internet faster, such as !w or !gh. When disabled, bangs will not work.
      </message>
@@ -168,7 +213,7 @@
      </message>
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -1526,7 +1526,7 @@ void AddLanguagesStrings(content::WebUID
+@@ -1530,7 +1530,7 @@
        {"languagesDictionaryDownloadError",
         IDS_SETTINGS_LANGUAGES_DICTIONARY_DOWNLOAD_FAILED},
        {"languagesDictionaryDownloadErrorHelp",
@@ -177,7 +222,7 @@
  #endif
  #endif  // !BUILDFLAG(IS_CHROMEOS)
  #if BUILDFLAG(IS_CHROMEOS)
-@@ -2639,6 +2639,9 @@ void AddPrivacyStrings(content::WebUIDat
+@@ -2664,6 +2664,9 @@
        {"heliumBangsToggle", IDS_SETTINGS_HELIUM_SERVICES_BANGS_TOGGLE},
        {"heliumBangsToggleDescription",
          IDS_SETTINGS_HELIUM_SERVICES_BANGS_TOGGLE_DESCRIPTION},
@@ -189,7 +234,7 @@
          IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE_DESCRIPTION},
 --- a/chrome/common/features.gni
 +++ b/chrome/common/features.gni
-@@ -9,6 +9,7 @@ import("//build/config/features.gni")
+@@ -9,6 +9,7 @@
  import("//components/compose/features.gni")
  import("//components/safe_browsing/buildflags.gni")
  import("//components/signin/features.gni")
@@ -197,7 +242,7 @@
  import("//components/supervised_user/buildflags.gni")
  import("//content/public/common/features.gni")
  import("//crypto/features.gni")
-@@ -111,4 +112,5 @@ chrome_grit_defines = [
+@@ -113,4 +114,5 @@
    "chrome_root_store_cert_management_ui=$chrome_root_store_cert_management_ui",
    "use_nss_certs=$use_nss_certs",
    "webnn_enable_graph_dump=$webnn_enable_graph_dump",

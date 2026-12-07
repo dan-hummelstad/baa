@@ -8,21 +8,9 @@ Disables reporting of the safebrowsing override, i.e. the report sent
 if a user decides to visit a page that was flagged as "insecure".
 This prevents trk:148 (phishing) and trk:149 (malware).
 Also disables Safe Browsing incident reporting and its opt-in UI.
---- a/chrome/browser/safe_browsing/chrome_safe_browsing_blocking_page_factory.cc
-+++ b/chrome/browser/safe_browsing/chrome_safe_browsing_blocking_page_factory.cc
-@@ -63,8 +63,7 @@ ChromeSafeBrowsingBlockingPageFactory::C
-       Profile::FromBrowserContext(web_contents->GetBrowserContext());
-   // Create appropriate display options for this blocking page.
-   PrefService* prefs = profile->GetPrefs();
--  bool is_extended_reporting_opt_in_allowed =
--      IsExtendedReportingOptInAllowed(*prefs);
-+  bool is_extended_reporting_opt_in_allowed = false;
-   bool is_proceed_anyway_disabled = IsSafeBrowsingProceedAnywayDisabled(*prefs);
- 
-   // Determine if any prefs need to be updated prior to showing the security
 --- a/chrome/browser/safe_browsing/incident_reporting/incident_report_uploader_impl.cc
 +++ b/chrome/browser/safe_browsing/incident_reporting/incident_report_uploader_impl.cc
-@@ -29,7 +29,7 @@ namespace safe_browsing {
+@@ -29,7 +29,7 @@
  namespace {
  
  const char kSbIncidentReportUrl[] =
@@ -33,7 +21,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
      kSafeBrowsingIncidentTrafficAnnotation =
 --- a/chrome/browser/safe_browsing/incident_reporting/incident_reporting_service.cc
 +++ b/chrome/browser/safe_browsing/incident_reporting/incident_reporting_service.cc
-@@ -301,12 +301,8 @@ IncidentReportingService::UploadContext:
+@@ -301,12 +301,8 @@
  IncidentReportingService::UploadContext::~UploadContext() = default;
  
  // static
@@ -50,7 +38,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  IncidentReportingService::IncidentReportingService(
 --- a/chrome/browser/safe_browsing/safe_browsing_service.cc
 +++ b/chrome/browser/safe_browsing/safe_browsing_service.cc
-@@ -500,11 +500,7 @@ SafeBrowsingUIManager* SafeBrowsingServi
+@@ -421,11 +421,7 @@
        chrome::ChromeUINewTabURLAsGURL());
  }
  
@@ -65,7 +53,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
    return safe_browsing::GetSBProtocolConfig();
 --- a/components/safe_browsing/core/browser/client_side_detection_service_base.cc
 +++ b/components/safe_browsing/core/browser/client_side_detection_service_base.cc
-@@ -481,113 +481,11 @@ void ClientSideDetectionServiceBase::Sen
+@@ -676,113 +676,11 @@
      ClientReportPhishingRequestCallback callback,
      const std::string& access_token) {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -181,7 +169,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  CSDModelType ClientSideDetectionServiceBase::GetModelType() const {
 --- a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
 +++ b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
-@@ -27,11 +27,11 @@ namespace {
+@@ -27,11 +27,11 @@
  // For malware interstitial pages, we link the problematic URL to Google's
  // diagnostic page.
  const char kSbDiagnosticUrl[] =
@@ -195,3 +183,15 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  
  void RecordExtendedReportingPrefChanged(bool report) {
    UMA_HISTOGRAM_BOOLEAN("SafeBrowsing.Pref.Extended.SecurityInterstitial",
+--- a/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
++++ b/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
+@@ -63,8 +63,7 @@
+       Profile::FromBrowserContext(web_contents->GetBrowserContext());
+   // Create appropriate display options for this blocking page.
+   PrefService* prefs = profile->GetPrefs();
+-  bool is_extended_reporting_opt_in_allowed =
+-      IsExtendedReportingOptInAllowed(*prefs);
++  bool is_extended_reporting_opt_in_allowed = false;
+   bool is_proceed_anyway_disabled = IsSafeBrowsingProceedAnywayDisabled(*prefs);
+ 
+   // Determine if any prefs need to be updated prior to showing the security
