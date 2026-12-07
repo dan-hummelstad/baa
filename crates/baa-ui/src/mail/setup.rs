@@ -11,7 +11,7 @@ use gpui::{AppContext, Context, Keystroke, Window};
 use crate::{
     browser::Browser,
     input::{Key, TextField},
-    settings::{Field, SettingsView, Tab},
+    settings::{Field, Page, SettingsView, Tab},
 };
 
 pub(crate) struct Setup {
@@ -104,17 +104,15 @@ impl<H: WebHost> Browser<H> {
 }
 
 impl<H: WebHost> SettingsView<H> {
-    pub(crate) fn mail_toggle_form(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn mail_open_form(&mut self, cx: &mut Context<Self>) {
         if self.mail_setup.busy {
             return;
         }
-        let open = !self.mail_setup.open;
+        self.open_page(Page::AddAccount, cx);
         self.mail_close_form();
-        if open {
-            self.mail_setup.open = true;
-            self.mail_refresh_google();
-            self.focus_field(Field::Mail(MailField::Name), cx);
-        }
+        self.mail_setup.open = true;
+        self.mail_refresh_google();
+        self.focus_field(Field::Mail(MailField::Name), cx);
         cx.notify();
     }
 
@@ -136,6 +134,7 @@ impl<H: WebHost> SettingsView<H> {
             return;
         }
         let Some((account, space)) = self.mail_account(id, cx) else { return };
+        self.open_page(Page::AddAccount, cx);
         self.mail_close_form();
         if account.provider == Provider::Other {
             let s = &account.servers;
@@ -187,18 +186,11 @@ impl<H: WebHost> SettingsView<H> {
         Some(key)
     }
 
-    /// Esc, once no field holds it: a pending Remove is let go, then the form closes. While a
-    /// sign-in is checked it does nothing: closing Settings then would lose the result, and
-    /// with it the clean-up of Google's sign-in tab. True when Esc was the form's.
+    /// Esc, once no field holds it: a pending Remove is let go. While a sign-in is checked it
+    /// does nothing: closing Settings then would lose the result, and with it the clean-up of
+    /// Google's sign-in tab. True when Esc was mail's; otherwise it leaves the page, and the form.
     pub(crate) fn mail_escape(&mut self) -> bool {
-        if self.mail_setup.confirm_remove.take().is_some() || self.mail_setup.busy {
-            return true;
-        }
-        if self.mail_setup.open {
-            self.mail_close_form();
-            return true;
-        }
-        false
+        self.mail_setup.confirm_remove.take().is_some() || self.mail_setup.busy
     }
 
     /// Back to a closed, empty form, unless a sign-in is under way.
@@ -364,7 +356,10 @@ impl<H: WebHost> SettingsView<H> {
         }
         match result {
             Ok(_) => {
-                self.mail_close_form();
+                match self.page {
+                    Some(Page::AddAccount) => self.back(cx),
+                    _ => self.mail_close_form(),
+                }
                 self.browser.update(cx, |_, cx| cx.notify());
             }
             // Gmail's sign-in is consumed by the attempt: the next one starts afresh.
@@ -393,6 +388,9 @@ impl<H: WebHost> SettingsView<H> {
         if let Some(mail) = self.browser.read(cx).mail.as_ref().map(|m| m.mail.clone()) {
             mail.remove_account(id);
             crate::mail::account_removed(id, cx);
+        }
+        if self.page == Some(Page::Account(id)) {
+            self.back(cx);
         }
         cx.notify();
     }

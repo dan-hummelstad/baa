@@ -136,7 +136,7 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     fn nav_item(&self, tab: Tab, cx: &mut Context<Self>) -> impl IntoElement {
-        let on = tab == self.tab && !self.dark_page && !self.searching();
+        let on = tab == self.tab && self.page.is_none() && !self.searching();
         let key = ("settings-nav", tab.index() as u64);
         let h = self.motion.get(key, Feel::Hover);
         let ink = mix(fade(surface::ink().into(), 0.78), surface::ink().into(), if on { 1. } else { h });
@@ -158,11 +158,11 @@ impl<H: WebHost> SettingsView<H> {
         self.feel(el, key, cx)
     }
 
-    fn nav_sub(&self, grown: f32, cx: &mut Context<Self>) -> impl IntoElement {
-        let on = self.dark_page && !self.searching();
+    fn nav_sub(&self, page: Page, grown: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = self.page.is_some() && !self.searching();
         div()
-            .id("settings-nav-dark")
-            .debug_selector(|| "tab:dark".to_string())
+            .id("settings-nav-sub")
+            .debug_selector(|| "tab:sub".to_string())
             .h(px(NAV_ROW * grown))
             .opacity(grown)
             .overflow_hidden()
@@ -173,14 +173,14 @@ impl<H: WebHost> SettingsView<H> {
             .items_center()
             .text_size(px(12.5))
             .text_color(if on { surface::ink() } else { surface::muted() })
-            .on_click(cx.listener(|this, _, _, cx| this.open_dark_page(cx)))
-            .child(div().truncate().child(rows::label("dark_reader")))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_page(page, cx)))
+            .child(div().truncate().child(self.page_title(page, cx)))
     }
 
     pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let searching = self.motion.get(("settings-searching", 0), Feel::Glide).clamp(0., 1.);
         let grown = self.motion.get(("settings-sub", 0), Feel::Glide).clamp(0., 1.);
-        let pill = nav_y(self.motion.get(("settings-pill", 0), Feel::Glide), grown);
+        let pill = self.motion.get(("settings-pill", 0), Feel::Glide);
         let mut nav = div().relative().px(px(10.)).flex().flex_col().child(
             div().absolute().left(px(10.)).right(px(10.)).top(px(pill)).h(px(NAV_ROW)).rounded(r(7.)).bg(surface::key()).opacity(1. - searching),
         );
@@ -200,8 +200,8 @@ impl<H: WebHost> SettingsView<H> {
             }
             for &tab in tabs {
                 nav = nav.child(self.nav_item(tab, cx));
-                if tab == Tab::Appearance {
-                    nav = nav.child(self.nav_sub(grown, cx));
+                if let Some(page) = self.sub.filter(|p| p.tab() == tab) {
+                    nav = nav.child(self.nav_sub(page, grown, cx));
                 }
             }
         }
@@ -230,12 +230,12 @@ impl<H: WebHost> SettingsView<H> {
             (format!("Results for “{query}”").into(), format!("{} and {}", plural(hits.len(), "setting"), plural(pages, "page")).into())
         } else if self.searching() {
             ("Search".into(), "Every setting, by name or by what it does.".into())
-        } else if self.dark_page {
-            (rows::label("dark_reader").into(), "Only applies to sites that offer no dark theme of their own.".into())
+        } else if let Some(page) = self.page {
+            (self.page_title(page, cx), self.page_subtitle(page, cx))
         } else {
             (self.tab.title().into(), self.tab.subtitle().into())
         };
-        let back = (self.dark_page && !self.searching()).then(|| {
+        let back = self.page.filter(|_| !self.searching()).map(|page| {
             let key = ("settings-back", 0);
             let h = self.motion.get(key, Feel::Hover);
             let el = div()
@@ -254,7 +254,7 @@ impl<H: WebHost> SettingsView<H> {
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.back(cx)))
                 .child(icon("chevron-left", 14., surface::icon().into()))
-                .child(Tab::Appearance.title());
+                .child(page.tab().title());
             div().flex().child(self.feel(el, key, cx))
         });
         div()
@@ -266,6 +266,53 @@ impl<H: WebHost> SettingsView<H> {
             .child(div().text_size(px(24.)).font_weight(gpui::FontWeight::SEMIBOLD).child(title))
             .child(div().pt(px(4.)).text_size(px(12.5)).text_color(surface::muted()).child(subtitle))
             .into_any_element()
+    }
+
+    pub(super) fn nav_y(&self, grown: f32) -> f32 {
+        let at = |(t, _): &&(Option<Tab>, f32)| if self.page.is_some() { t.is_none() } else { *t == Some(self.tab) };
+        nav_slots(self.sub.map(Page::tab), grown).iter().find(at).map_or(0., |s| s.1)
+    }
+
+    /// The pill and the sub-page row where they belong, without moving there.
+    pub(super) fn seat_nav(&mut self) {
+        let open = self.page.is_some() as u8 as f32;
+        let y = self.nav_y(open);
+        self.motion.from(("settings-pill", 0), Feel::Glide, y, y);
+        self.motion.from(("settings-sub", 0), Feel::Glide, open, open);
+    }
+
+    pub(super) fn page_title(&self, page: Page, cx: &App) -> SharedString {
+        match page {
+            Page::Dark => rows::label("dark_reader").into(),
+            Page::Site(kind) => rows::label(rows::site_row(kind)).into(),
+            Page::Space(id) => self.browser.read(cx).session.space(id).map(|s| format!("{} {}", s.icon, s.name)).unwrap_or_default().into(),
+            Page::Account(id) => self.mail_account_by_id(id, cx).map(|a| a.name).unwrap_or_default().into(),
+            Page::AddAccount if self.mail_setup.again.is_some() => "Sign In Again".into(),
+            Page::AddAccount => "Add Account".into(),
+        }
+    }
+
+    fn page_subtitle(&self, page: Page, cx: &App) -> SharedString {
+        match page {
+            Page::Dark => "Only applies to sites that offer no dark theme of their own.".into(),
+            Page::Site(_) => "The default for every site, and the sites that differ from it.".into(),
+            Page::Space(id) if self.browser.read(cx).session.space(id).is_some_and(|s| s.ephemeral) => "Incognito: it keeps nothing once its windows close.".into(),
+            Page::Space(_) => "Its own cookies, logins and extensions.".into(),
+            Page::Account(id) => self.mail_account_by_id(id, cx).map(|a| a.address).unwrap_or_default().into(),
+            Page::AddAccount => match &self.mail_setup.again {
+                Some((account, _)) => format!("{} refused its sign-in. Sign in to keep its mail coming.", account.address).into(),
+                None => "baa talks only to your provider's mail servers.".into(),
+            },
+        }
+    }
+
+    /// A Space or account page whose subject was deleted meanwhile goes.
+    pub(super) fn page_exists(&self, cx: &App) -> bool {
+        match self.page {
+            Some(Page::Space(id)) => self.browser.read(cx).session.space(id).is_some(),
+            Some(Page::Account(id)) => self.mail_account_by_id(id, cx).is_some(),
+            _ => true,
+        }
     }
 
     pub(super) fn search_hints(&self) -> impl IntoElement {
@@ -309,33 +356,22 @@ fn highlighted(label: &'static str, query: &str, accent: Hsla) -> gpui::StyledTe
     gpui::StyledText::new(label).with_highlights(at.map(|i| (i..i + query.len(), style)))
 }
 
-/// Where each sidebar entry starts, with Appearance's sub-page grown by `grown`;
+/// Where each sidebar entry starts, with the sub-page under `sub` grown by `grown`;
 /// `None` is that sub-page.
-fn nav_slots(grown: f32) -> Vec<(Option<Tab>, f32)> {
+fn nav_slots(sub: Option<Tab>, grown: f32) -> Vec<(Option<Tab>, f32)> {
     let (mut out, mut y) = (Vec::new(), 0.);
     for (heading, tabs) in Tab::GROUPS {
         y += if heading.is_some() { NAV_HEADING } else { 0. };
         for &tab in tabs {
             out.push((Some(tab), y));
             y += NAV_ROW;
-            if tab == Tab::Appearance {
+            if Some(tab) == sub {
                 out.push((None, y));
                 y += NAV_ROW * grown;
             }
         }
     }
     out
-}
-
-pub(super) fn nav_slot(tab: Tab, sub: bool) -> f32 {
-    nav_slots(1.).iter().position(|(t, _)| if sub { t.is_none() } else { *t == Some(tab) }).unwrap_or(0) as f32
-}
-
-fn nav_y(slot: f32, grown: f32) -> f32 {
-    let ys = nav_slots(grown);
-    let i = (slot.max(0.).floor() as usize).min(ys.len() - 1);
-    let next = ys.get(i + 1).map_or(ys[i].1, |s| s.1);
-    ys[i].1 + (next - ys[i].1) * (slot - i as f32).clamp(0., 1.)
 }
 
 pub(super) fn into_cards(items: Vec<Item>) -> Vec<AnyElement> {

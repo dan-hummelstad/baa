@@ -271,6 +271,39 @@ impl<H: WebHost> SettingsView<H> {
         (None, el.into_any_element())
     }
 
+    pub(crate) fn link_row(
+        &self,
+        selector: String,
+        leading: Option<AnyElement>,
+        left: AnyElement,
+        trailing: Option<AnyElement>,
+        open: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let key = ("link-row", std::hash::BuildHasher::hash_one(&std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default(), &selector));
+        let h = self.motion.get(key, Feel::Hover);
+        let el = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .min_h(px(52.))
+            .py(px(8.))
+            .mx(px(-8.))
+            .px(px(8.))
+            .rounded(r(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
+            .bg(fade(surface::key().into(), 0.6 * h))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| open(this, cx)))
+            .children(leading)
+            .child(div().flex_1().min_w_0().child(left))
+            .children(trailing.map(|t| div().flex_none().flex().items_center().gap(px(8.)).child(t)))
+            .child(icon("chevron-right", 15., mix(surface::muted().into(), surface::icon().into(), h)));
+        self.feel(el, key, cx)
+    }
+
     pub(crate) fn note(&self, text: impl Into<SharedString>) -> Item {
         (None, div().py(px(12.)).text_size(px(12.)).text_color(surface::muted()).child(text.into()).into_any_element())
     }
@@ -348,6 +381,37 @@ impl<H: WebHost> SettingsView<H> {
     }
 }
 
+pub(crate) fn labeled(title: impl Into<SharedString>, detail: Option<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(div().truncate().text_size(px(13.5)).child(title.into()))
+        .children(detail.map(|d| div().truncate().text_size(px(11.5)).text_color(surface::muted()).child(d)))
+        .into_any_element()
+}
+
+/// A round badge: `text`'s first letter, or an icon, on `colour`.
+pub(crate) fn avatar(text: &str, icon_name: Option<&'static str>, colour: u32, size: f32) -> AnyElement {
+    let letter: String = text.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(r(size / 2.))
+        .bg(gpui::rgb(colour))
+        .text_color(gpui::white())
+        .text_size(px(size * 0.44))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .map(|d| match icon_name {
+            Some(name) => d.child(icon(name, size * 0.5, gpui::white())),
+            None => d.child(letter),
+        })
+        .into_any_element()
+}
+
 fn featured_icon(id: &str) -> Option<&'static str> {
     Some(match id {
         "default_browser" => "globe",
@@ -359,6 +423,7 @@ fn featured_icon(id: &str) -> Option<&'static str> {
         "cookies" => "cookie",
         "https" => "shield-check",
         "dns" => "server",
+        "mail_enabled" => "mail",
         _ => return None,
     })
 }

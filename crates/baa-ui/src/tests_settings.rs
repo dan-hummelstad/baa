@@ -8,7 +8,7 @@ use gpui::{size, px, Entity, Modifiers, TestAppContext, VisualTestContext, Windo
 use crate::{
     actions::*,
     mock::MockHost,
-    settings::{rows, SettingsView, Tab},
+    settings::{rows, Page, SettingsView, Tab},
     Browser,
 };
 
@@ -177,6 +177,8 @@ fn site_rules_are_edited_in_the_chosen_space(cx: &mut TestAppContext) {
     let h = open_settings(&b, vcx);
     let mut s = tall(h, cx);
     click(&mut s, "tab:Sites");
+    assert!(drawn(&mut s, "site-kind:site.popups") && !drawn(&mut s, "row:site.popups"), "the list links to each kind");
+    click(&mut s, "site-kind:site.popups");
     assert!(drawn(&mut s, "rule:site.popups:[*.]a.com") && drawn(&mut s, "row:site.popups"), "both are drawn");
 
     // The Space picker: Work is the second.
@@ -392,7 +394,7 @@ fn every_row_in_the_index_is_drawn_in_its_tab(cx: &mut TestAppContext) {
     let mut s = tall(h, cx);
     for tab in Tab::ALL {
         h.update(&mut s, |v, _, cx| v.select_tab(tab, cx)).unwrap();
-        for row in rows::ROWS.iter().filter(|r| r.tab == tab && !rows::on_dark_page(r.id)) {
+        for row in rows::ROWS.iter().filter(|r| r.tab == tab && rows::page_of(r.id).is_none()) {
             let selector: &'static str = Box::leak(format!("row:{}", row.id).into_boxed_str());
             assert!(drawn(&mut s, selector), "{} is not drawn in {tab:?}", row.id);
         }
@@ -402,8 +404,9 @@ fn every_row_in_the_index_is_drawn_in_its_tab(cx: &mut TestAppContext) {
         b.settings.dark.mode = baa_model::DarkMode::Auto;
         b.save_settings(cx);
     });
-    h.update(&mut s, |v, _, cx| v.open_dark_page(cx)).unwrap();
-    for row in rows::ROWS.iter().filter(|r| rows::on_dark_page(r.id)) {
+    for row in rows::ROWS.iter() {
+        let Some(page) = rows::page_of(row.id) else { continue };
+        h.update(&mut s, |v, _, cx| v.open_page(page, cx)).unwrap();
         let selector: &'static str = Box::leak(format!("row:{}", row.id).into_boxed_str());
         assert!(drawn(&mut s, selector), "{} is not drawn on its sub-page", row.id);
     }
@@ -417,24 +420,24 @@ fn the_dark_theme_sub_page_opens_from_appearance_and_from_search_and_goes_back(c
     click(&mut s, "tab:Appearance");
     assert!(drawn(&mut s, "row:dark_reader") && !drawn(&mut s, "row:dark_engine"));
     click(&mut s, "dark-open");
-    assert!(h.update(&mut s, |v, _, _| v.dark_page).unwrap());
+    assert!(h.update(&mut s, |v, _, _| v.page == Some(Page::Dark)).unwrap());
     assert!(drawn(&mut s, "row:dark_engine") && drawn(&mut s, "settings-back") && !drawn(&mut s, "row:zoom"));
     click(&mut s, "settings-back");
-    assert!(h.update(&mut s, |v, _, _| !v.dark_page).unwrap());
+    assert!(h.update(&mut s, |v, _, _| v.page.is_none()).unwrap());
     assert!(drawn(&mut s, "row:zoom"));
 
     s.simulate_input("sepia");
     assert!(drawn(&mut s, "result:dark_adjust"));
     s.simulate_keystrokes("enter");
-    assert!(h.update(&mut s, |v, _, _| v.dark_page && v.tab == Tab::Appearance).unwrap());
+    assert!(h.update(&mut s, |v, _, _| v.page == Some(Page::Dark) && v.tab == Tab::Appearance).unwrap());
     assert!(drawn(&mut s, "row:dark_adjust"));
     s.simulate_keystrokes("escape");
-    assert!(h.update(&mut s, |v, _, _| !v.dark_page).unwrap());
+    assert!(h.update(&mut s, |v, _, _| v.page.is_none()).unwrap());
     assert_eq!(settings_windows(cx), 1);
 
     click(&mut s, "dark-open");
     click(&mut s, "tab:General");
-    assert!(h.update(&mut s, |v, _, _| !v.dark_page && v.tab == Tab::General).unwrap());
+    assert!(h.update(&mut s, |v, _, _| v.page.is_none() && v.tab == Tab::General).unwrap());
 }
 
 #[gpui::test]
@@ -585,6 +588,7 @@ fn a_refused_exception_keeps_the_form_open_with_a_reason(cx: &mut TestAppContext
     let h = open_settings(&b, vcx);
     let mut s = tall(h, cx);
     click(&mut s, "tab:Sites");
+    click(&mut s, "site-kind:site.camera");
     click(&mut s, "add-rule:site.camera");
     s.simulate_input("x.org");
     click(&mut s, "add-state:site.camera:Allow");
@@ -613,13 +617,13 @@ fn the_site_details_address_opens_one_site_and_sets_its_permission(cx: &mut Test
     let h = b.read_with(vcx, |b, _| b.settings_window).expect("the settings window opened");
     assert_eq!(tab(h, vcx), Tab::Sites);
     let mut s = tall(h, cx);
-    assert!(drawn(&mut s, "site-back") && !drawn(&mut s, "add-rule:site.popups"), "the one-site view, not the list");
+    assert!(drawn(&mut s, "site-back") && !drawn(&mut s, "site-kind:site.popups"), "the one-site view, not the list");
     click(&mut s, "site:site.camera:Block");
     b.read_with(&s, |b, _| {
         assert_eq!(b.host.permissions.borrow().last(), Some(&("https://a.com".to_string(), Permission::Camera, PermissionState::Block)));
     });
     click(&mut s, "site-back");
-    assert!(drawn(&mut s, "add-rule:site.popups"), "back to the list");
+    assert!(drawn(&mut s, "site-kind:site.popups"), "back to the list");
 }
 
 #[gpui::test]
@@ -901,4 +905,32 @@ fn a_site_visited_in_incognito_is_not_offered_to_dark_readers_lists(cx: &mut Tes
     });
     let stored = b.read_with(&s, |b, _| b.store().unwrap().load_settings().unwrap());
     assert_eq!(stored.dark, baa_model::DarkReader::default());
+}
+
+#[gpui::test]
+fn a_space_has_its_own_page_to_rename_and_delete_it(cx: &mut TestAppContext) {
+    let (b, vcx) = browser(cx);
+    let work = b.update_in(vcx, |b, window, cx| {
+        b.new_space(window, cx);
+        b.session.active_space().unwrap()
+    });
+    let h = open_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "tab:Spaces");
+    let row: &'static str = Box::leak(format!("space:{}", work.0).into_boxed_str());
+    click(&mut s, row);
+    assert!(drawn(&mut s, "space-name") && drawn(&mut s, "settings-back") && drawn(&mut s, "tab:sub"));
+
+    click(&mut s, "space-name");
+    s.simulate_keystrokes("cmd-a");
+    s.simulate_input("🧪 Lab");
+    s.simulate_keystrokes("enter");
+    assert_eq!(b.read_with(&s, |b, _| b.session.space(work).map(|s| (s.icon.clone(), s.name.clone()))), Some(("🧪".into(), "Lab".into())));
+
+    click(&mut s, "space-delete");
+    assert!(drawn(&mut s, "space-delete-cancel"));
+    assert!(b.read_with(&s, |b, _| b.session.space(work).is_some()), "asking deletes nothing");
+    click(&mut s, "space-delete");
+    assert!(b.read_with(&s, |b, _| b.session.space(work).is_none()));
+    assert!(h.update(&mut s, |v, _, _| v.page.is_none() && v.tab == Tab::Spaces).unwrap(), "back on the list");
 }

@@ -209,7 +209,7 @@ impl<H: WebHost> SettingsView<H> {
             .rounded(r(7.))
             .bg(fade(surface::key().into(), self.motion.get(key, Feel::Hover)))
             .cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| this.open_dark_page(cx)))
+            .on_click(cx.listener(|this, _, _, cx| this.open_page(super::Page::Dark, cx)))
             .child(icon("chevron-right", 15., surface::icon().into()));
         let control = div().flex().items_center().gap(px(6.)).child(self.mode_segments(s, cx)).child(self.feel(open, key, cx));
         self.row("dark_reader", &Self::mode_hint(s), control.into_any_element())

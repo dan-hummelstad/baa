@@ -116,6 +116,27 @@ impl Tab {
     }
 }
 
+/// A page under a tab, opened from one of its rows; the sidebar shows it under the tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Page {
+    Dark,
+    Site(Permission),
+    Space(baa_model::SpaceId),
+    Account(baa_mail::AccountId),
+    AddAccount,
+}
+
+impl Page {
+    pub(crate) fn tab(self) -> Tab {
+        match self {
+            Page::Dark => Tab::Appearance,
+            Page::Site(_) => Tab::Sites,
+            Page::Space(_) => Tab::Spaces,
+            Page::Account(_) | Page::AddAccount => Tab::Mail,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct Row {
     pub tab: Tab,
@@ -227,16 +248,18 @@ pub(crate) static ROWS: &[Row] = &[
     row(System, "reset", "Reset settings…", "defaults restore"),
 ];
 
-/// Rows on Appearance › Sites without a dark theme rather than on the tab itself.
-pub(crate) fn on_dark_page(id: &str) -> bool {
-    id.starts_with("dark_") && id != "dark_reader"
+/// The sub-page a row is drawn on, rather than on its tab.
+pub(crate) fn page_of(id: &str) -> Option<Page> {
+    if id.starts_with("dark_") && id != "dark_reader" {
+        return Some(Page::Dark);
+    }
+    SITE_KINDS.iter().find(|k| k.row == id).map(|k| Page::Site(k.kind))
 }
 
 pub(crate) fn place(row: &Row) -> String {
-    if on_dark_page(row.id) {
-        format!("{} › {}", row.tab.title(), label("dark_reader"))
-    } else {
-        row.tab.title().to_string()
+    match page_of(row.id) {
+        Some(Page::Dark) => format!("{} › {}", row.tab.title(), label("dark_reader")),
+        _ => row.tab.title().to_string(),
     }
 }
 

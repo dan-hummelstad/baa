@@ -5,10 +5,6 @@ use baa_web::WebHost;
 use gpui::{div, prelude::*, px, Context, SharedString};
 
 use super::{Field, Item, SettingsView};
-use crate::{
-    icons::icon,
-    theme::{r, surface},
-};
 
 impl<H: WebHost> SettingsView<H> {
     pub(super) fn developer(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
@@ -36,38 +32,31 @@ impl<H: WebHost> SettingsView<H> {
             self.row("chrome_pages", "Chrome's own pages open in a tab.", pages.into_any_element()),
             self.section("Environments"),
         ];
+        if s.environments.is_empty() {
+            out.push(self.note("None yet. A project's envs are the same site at different origins: local, staging, production."));
+        }
         for (p, project) in s.environments.iter().enumerate() {
             for (e, env) in project.envs.iter().enumerate() {
-                let remove = div()
-                    .id(SharedString::from(format!("env-remove:{p}:{e}")))
-                    .debug_selector(move || format!("env-remove:{p}:{e}"))
-                    .size(px(22.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(r(6.))
-                    .hover(|d| d.bg(surface::key()))
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove_env(p, e, cx)))
-                    .child(icon("x", 13., surface::icon().into()))
-                    .into_any_element();
-                let text = format!("{}  ·  {}  {}", project.name, env.label, env.origin);
-                out.push(self.sub_row(format!("env:{p}:{e}"), SharedString::from(text).into_any_element(), remove));
+                let remove = super::privacy::remove_button(format!("env-remove:{p}:{e}"), cx.listener(move |this, _, _, cx| this.remove_env(p, e, cx)));
+                let title = format!("{} · {}", project.name, env.label);
+                out.push(self.sub_row(format!("env:{p}:{e}"), super::controls::labeled(title, Some(SharedString::from(env.origin.clone()).into_any_element())), remove));
             }
         }
         let error = self.add_error.clone().filter(|_| !self.text(Field::EnvOrigin).is_empty());
+        let ready = [Field::EnvProject, Field::EnvLabel, Field::EnvOrigin].iter().all(|f| !self.text(*f).trim().is_empty());
+        out.push(self.heading("ADD AN ENV".into(), None));
         out.push(self.row(
             "environments",
             error.as_deref().unwrap_or("The header names the env a tab is on; ⌥⌘E moves it to the next, keeping the path."),
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(self.field(Field::EnvProject, "env-project", "Project", 80., cx))
-                .child(self.field(Field::EnvLabel, "env-label", "Prod", 64., cx))
-                .child(self.field(Field::EnvOrigin, "env-origin", "https://example.com", 150., cx))
-                .child(self.button("env-add", "Add", true, cx).on_click(cx.listener(|this, _, _, cx| this.add_env(cx))))
-                .into_any_element(),
+            self.button_with("env-add", "Add Env", true, ready, cx).on_click(cx.listener(|this, _, _, cx| this.add_env(cx))).into_any_element(),
         ));
+        for (field, id, label, placeholder) in [
+            (Field::EnvProject, "env-project", "Project", "Shop"),
+            (Field::EnvLabel, "env-label", "Env", "Staging"),
+            (Field::EnvOrigin, "env-origin", "Origin", "https://staging.example.com"),
+        ] {
+            out.push(self.sub_row(format!("env-field:{id}"), super::controls::labeled(label, None), self.field(field, id, placeholder, 300., cx)));
+        }
         let on = self.browser.read(cx).has_dev_servers_folder();
         out.push(self.section("Local"));
         out.push(self.row(

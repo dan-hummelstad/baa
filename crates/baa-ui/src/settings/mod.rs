@@ -32,8 +32,8 @@ pub use tabs::KeymapPath;
 #[cfg(test)]
 pub(crate) use tabs::ensure_keymap;
 pub(crate) use tabs::shortcut_label;
-pub(crate) use rows::{Row, Tab};
-use frame::{icon_tile, into_cards, nav_slot, panel};
+pub(crate) use rows::{Page, Row, Tab};
+use frame::{icon_tile, into_cards, panel};
 
 use crate::{
     browser::{shadow, Browser},
@@ -109,7 +109,6 @@ pub(crate) struct SettingsView<H: WebHost> {
     /// Reset asked once: whether site exceptions go too.
     reset: Option<bool>,
     confirm_delete: Option<SpaceId>,
-    renaming: bool,
     /// `is_default_browser`, read when the window opens or regains focus.
     pub(crate) default_browser: bool,
     /// Custom DNS chosen, its address not valid yet: the engine keeps the old mode meanwhile.
@@ -119,7 +118,9 @@ pub(crate) struct SettingsView<H: WebHost> {
     pub(crate) mail_setup: crate::mail::setup::Setup,
     /// The site whose own Dark Reader theme the sub-page edits; `None`: the one for all sites.
     pub(crate) dark_site: Option<String>,
-    pub(crate) dark_page: bool,
+    pub(crate) page: Option<Page>,
+    /// The page last opened, kept after going back so the sidebar can fold it away.
+    sub: Option<Page>,
     /// Where the page that just opened slides in from: 1 a sub-page, -1 back, 0 another tab.
     page_dir: f32,
     _activation: Subscription,
@@ -151,6 +152,7 @@ impl<H: WebHost> Browser<H> {
             if let Some(handle) = browser.read(cx).settings_window {
                 handle
                     .update(cx, |view, _, cx| {
+                        view.open_page(Page::Space(id), cx);
                         view.confirm_delete = Some(id);
                         cx.notify();
                     })
@@ -235,8 +237,6 @@ impl<H: WebHost> SettingsView<H> {
         cx.observe_window_appearance(window, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<crate::UpdateCheck>(|_, cx| cx.notify()).detach();
         let mut motion = Motion::default();
-        let i = nav_slot(tab, false);
-        motion.from(("settings-pill", 0), Feel::Glide, i, i);
         motion.from(("settings-tab", 0), Feel::Glide, 1., 1.);
         let mut view = Self {
             _sub: cx.observe(&browser, |_, _, cx| cx.notify()),
@@ -261,18 +261,19 @@ impl<H: WebHost> SettingsView<H> {
             rules: HashMap::new(),
             reset: None,
             confirm_delete: None,
-            renaming: false,
             default_browser,
             dns_pending: false,
             add_error: None,
             mail_setup: Default::default(),
             dark_site: None,
-            dark_page: false,
+            page: None,
+            sub: None,
             page_dir: 0.,
             _activation: cx.observe_window_activation(window, |this, _, cx| this.on_activate(cx)),
         };
         view.seed_fields(cx);
         view.go_to(Some(tab), row, cx);
+        view.seat_nav();
         view
     }
 
@@ -324,8 +325,8 @@ impl<H: WebHost> SettingsView<H> {
                 self.space = id;
             }
         }
-        if row.is_some_and(rows::on_dark_page) {
-            self.open_dark_page(cx);
+        if let Some(page) = row.and_then(rows::page_of) {
+            self.open_page(page, cx);
         }
         self.jump = row;
         self.flash = None;
@@ -375,6 +376,7 @@ impl<H: WebHost> SettingsView<H> {
                 self.change(cx, |s| s.web.secure_dns = baa_model::SecureDns::Custom(text));
             }
             Field::DarkFrom | Field::DarkTo | Field::DarkFont => self.commit_dark(field, cx),
+            Field::SpaceName(id) => self.rename_space(id, cx),
             _ => {}
         }
     }
@@ -389,26 +391,42 @@ impl<H: WebHost> SettingsView<H> {
         self.site = None;
         self.reset = None;
         self.confirm_delete = None;
-        self.renaming = false;
-        if tab != self.tab || self.dark_page {
+        if tab != self.tab || self.page.is_some() {
             self.tab = tab;
-            self.dark_page = false;
+            self.page = None;
             self.turn_page(0.);
         }
         self.refresh(cx);
         cx.notify();
     }
 
-    pub(crate) fn open_dark_page(&mut self, cx: &mut Context<Self>) {
-        if !(self.tab == Tab::Appearance && self.dark_page) {
-            self.select_tab(Tab::Appearance, cx);
-            self.dark_page = true;
-            self.turn_page(1.);
+    pub(crate) fn open_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == Some(page) {
+            return;
+        }
+        self.select_tab(page.tab(), cx);
+        self.page = Some(page);
+        self.sub = Some(page);
+        self.turn_page(1.);
+        if let Page::Space(id) = page {
+            self.seed_space_name(id, cx);
         }
     }
 
     pub(crate) fn back(&mut self, cx: &mut Context<Self>) {
-        self.dark_page = false;
+        if self.page == Some(Page::AddAccount) {
+            // A sign-in under way finishes on this page, with its result.
+            if self.mail_setup.busy {
+                return;
+            }
+            self.mail_close_form();
+        }
+        self.focus_field(Field::Search, cx);
+        self.page = None;
+        self.confirm_delete = None;
+        self.adding = None;
+        self.add_error = None;
+        self.mail_setup.confirm_remove = None;
         self.turn_page(-1.);
         cx.notify();
     }
@@ -493,7 +511,7 @@ impl<H: WebHost> SettingsView<H> {
         if m.secondary() && ks.key == "f" {
             return self.open_search(cx);
         }
-        if m.secondary() && ks.key == "[" && self.dark_page {
+        if m.secondary() && ks.key == "[" && self.page.is_some() {
             return self.back(cx);
         }
         if m.control && ks.key == "tab" {
@@ -539,7 +557,7 @@ impl<H: WebHost> SettingsView<H> {
         if self.mail_escape() {
             return;
         }
-        if self.dark_page {
+        if self.page.is_some() {
             return self.back(cx);
         }
         self.close(window, cx);
@@ -564,7 +582,7 @@ impl<H: WebHost> SettingsView<H> {
                     self.go_to(Some(row.tab), Some(row.id), cx);
                 }
             }
-            Field::SpaceName(id) => self.finish_rename(id, cx),
+            Field::SpaceName(_) => self.focus_field(Field::Search, cx),
             Field::EngineName | Field::EngineUrl => self.add_engine(cx),
             Field::EnvProject | Field::EnvLabel | Field::EnvOrigin => self.add_env(cx),
             Field::Languages | Field::DnsTemplate | Field::ClaudePath | Field::DarkFrom | Field::DarkTo | Field::DarkFont => self.commit(field, cx),
@@ -588,8 +606,13 @@ impl<H: WebHost> SettingsView<H> {
 
     fn tabs_for(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let s = self.browser.read(cx).settings.clone();
-        if self.dark_page {
-            return self.dark_page(&s, cx);
+        match self.page {
+            Some(Page::Dark) => return self.dark_page(&s, cx),
+            Some(Page::Site(kind)) => return self.site_kind_page(kind, &s, cx),
+            Some(Page::Space(id)) => return self.space_page(id, cx),
+            Some(Page::Account(id)) => return self.mail_account_page(id, &s, cx),
+            Some(Page::AddAccount) => return self.mail_form(cx),
+            None => {}
         }
         match self.tab {
             Tab::General => self.general(&s, cx),
@@ -621,10 +644,14 @@ impl<H: WebHost> Render for SettingsView<H> {
         crate::theme::set_ascii(self.browser.read(cx).settings.chrome == baa_model::ChromeStyle::Ascii);
         crate::theme::set_dark(self.browser.read(cx).dark_in(window));
         let searching = self.searching();
-        self.motion.to(("settings-pill", 0), Feel::Glide, nav_slot(self.tab, self.dark_page));
-        self.motion.to(("settings-sub", 0), Feel::Glide, self.dark_page as u8 as f32);
+        let open = self.page.is_some() as u8 as f32;
+        self.motion.to(("settings-pill", 0), Feel::Glide, self.nav_y(open));
+        self.motion.to(("settings-sub", 0), Feel::Glide, open);
         self.motion.to(("settings-searching", 0), Feel::Glide, searching as u8 as f32);
         self.tick(window, cx);
+        if !self.page_exists(cx) {
+            self.page = None;
+        }
         if !self.browser.read(cx).session.space(self.space).is_some_and(|s| !s.ephemeral) {
             let first = self.browser.read(cx).session.spaces().iter().find(|s| !s.ephemeral).map(|s| s.id);
             if let Some(first) = first {

@@ -124,8 +124,9 @@ fn removing_an_account_asks_first(cx: &mut TestAppContext) {
     mail.seed_account(&baa_mail::testing::account(1, Some(space), "dan@example.com"));
     let h = open_mail_settings(&b, vcx);
     let mut s = tall(h, cx);
-    assert!(drawn(&mut s, "mail-account:1"));
+    assert!(drawn(&mut s, "mail-account:1") && !drawn(&mut s, "mail-remove"), "the list keeps to who each account is");
 
+    click(&mut s, "mail-account:1");
     click(&mut s, "mail-remove");
     assert!(drawn(&mut s, "mail-remove-yes") && drawn(&mut s, "mail-remove-cancel"));
     assert_eq!(mail.accounts(space).len(), 1, "asking removes nothing");
@@ -135,7 +136,7 @@ fn removing_an_account_asks_first(cx: &mut TestAppContext) {
     click(&mut s, "mail-remove");
     click(&mut s, "mail-remove-yes");
     assert!(mail.accounts(space).is_empty());
-    assert!(!drawn(&mut s, "mail-account:1"));
+    assert!(drawn(&mut s, "mail-add") && !drawn(&mut s, "mail-account:1"), "back on the list, without it");
 }
 
 #[gpui::test]
@@ -242,6 +243,7 @@ fn an_accounts_codes_switch_is_kept_and_greys_with_the_global_one(cx: &mut TestA
     mail.seed_account(&baa_mail::testing::account(1, Some(space), "dan@example.com"));
     let h = open_mail_settings(&b, vcx);
     let mut s = tall(h, cx);
+    click(&mut s, "mail-account:1");
     click(&mut s, "mail-account-codes:1:on");
     assert!(!mail.accounts(space)[0].codes, "the switch calls the setter");
 
@@ -249,9 +251,12 @@ fn an_accounts_codes_switch_is_kept_and_greys_with_the_global_one(cx: &mut TestA
     s.run_until_parked();
     let h = open_mail_settings(&b, &mut s);
     let mut s = tall(h, cx);
-    assert!(drawn(&mut s, "mail-account-codes:1:off"), "reopened, the row shows what is stored");
+    click(&mut s, "mail-account:1");
+    assert!(drawn(&mut s, "mail-account-codes:1:off"), "reopened, the page shows what is stored");
 
+    click(&mut s, "settings-back");
     click(&mut s, "pref-mail-codes");
+    click(&mut s, "mail-account:1");
     click(&mut s, "mail-account-codes:1:off");
     assert!(!mail.accounts(space)[0].codes, "greyed with codes off in settings: a click does nothing");
 }
@@ -275,6 +280,7 @@ fn removing_an_account_takes_its_message_and_drafts_off_the_mail_view(cx: &mut T
     });
     let h = open_mail_settings(&b, vcx);
     let mut s = tall(h, cx);
+    click(&mut s, "mail-account:1");
     click(&mut s, "mail-remove");
     click(&mut s, "mail-remove-yes");
     b.read_with(&s, |b, _| {
@@ -409,9 +415,11 @@ fn an_account_rows_menu_copies_its_address_and_asks_to_remove(cx: &mut TestAppCo
     b.read_with(&s, |b, _| b.host.menu_pick.set(Some(2)));
     right_click(&mut s, "mail-account:1");
     assert_eq!(setup(h, &mut s, |f| f.confirm_remove), Some(baa_mail::AccountId(1)), "Remove Account… asks first");
+    assert!(drawn(&mut s, "mail-remove-yes"), "on the account's page");
     s.simulate_keystrokes("escape");
     assert_eq!(setup(h, &mut s, |f| f.confirm_remove), None, "Esc cancels the question");
     assert_eq!(mail.accounts(space).len(), 1);
+    s.simulate_keystrokes("escape");
 
     b.read_with(&s, |b, _| b.host.menu_pick.set(Some(0)));
     right_click(&mut s, "mail-account:1");
@@ -559,4 +567,18 @@ fn an_incognito_space_offers_no_sign_in_again(cx: &mut TestAppContext) {
     b.update(&mut s, |b, cx| b.open_mail_sign_in(AccountId(1), cx));
     s.run_until_parked();
     assert!(!setup(h, &mut s, |f| f.open) && again(h, &mut s).is_none(), "no form either");
+}
+
+#[gpui::test]
+fn add_account_is_a_page_of_provider_tiles_and_cancel_goes_back(cx: &mut TestAppContext) {
+    let (b, vcx) = window(cx, store_with_mail(true), accepting());
+    let h = open_mail_settings(&b, vcx);
+    let mut s = tall(h, cx);
+    click(&mut s, "mail-add");
+    assert!(drawn(&mut s, "settings-back") && drawn(&mut s, "mail-form:provider") && !drawn(&mut s, "row:mail_images"));
+    assert!(!drawn(&mut s, "mail-imap-host"));
+    click(&mut s, "mail-provider:4");
+    assert!(drawn(&mut s, "mail-imap-host"), "Other asks for its servers");
+    click(&mut s, "mail-cancel");
+    assert!(!setup(h, &mut s, |f| f.open) && drawn(&mut s, "mail-add"));
 }

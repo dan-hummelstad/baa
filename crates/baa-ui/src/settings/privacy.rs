@@ -9,6 +9,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, SharedString};
 use super::{rows::site_row, Field, Item, SettingsView};
 use crate::{
     browser::{shadow, Browser},
+    icons::icon,
     theme::{ascii, fade, r, surface},
 };
 
@@ -67,6 +68,26 @@ pub(crate) struct ClearSheet {
 impl Default for ClearSheet {
     fn default() -> Self {
         Self { range: Range::Hour, history: true, downloads: false, site_data: true, cache: true, all_spaces: false }
+    }
+}
+
+fn site_icon(kind: Permission) -> &'static str {
+    match kind {
+        Permission::Location => "map-pin",
+        Permission::Camera => "camera",
+        Permission::Microphone => "mic",
+        Permission::Notifications => "bell",
+        Permission::Clipboard => "clipboard",
+        Permission::Midi => "sliders-horizontal",
+        Permission::Popups => "maximize-2",
+        Permission::Sound => "volume-2",
+        Permission::JavaScript => "code-xml",
+        Permission::Cookies => "cookie",
+        Permission::AutomaticDownloads => "download",
+        Permission::InsecureContent => "triangle-alert",
+        Permission::Sensors => "rotate-cw",
+        Permission::WindowManagement => "columns-2",
+        _ => "globe",
     }
 }
 
@@ -294,87 +315,40 @@ impl<H: WebHost> SettingsView<H> {
         out
     }
 
+    /// The default of `kind` in this Space: what settings chose, else what Chrome has.
+    fn site_default(&self, kind: Permission, s: &Settings) -> PermissionState {
+        let live = self.rules.get(&kind).and_then(|rules| rules.iter().find(|(p, _)| p == "*").map(|(_, st)| *st));
+        s.web.site_defaults.iter().find(|(k, _)| *k == kind).map(|(_, st)| *st).or(live).unwrap_or(kind.chrome_default())
+    }
+
+    fn site_exceptions(&self, kind: Permission) -> Vec<(String, PermissionState)> {
+        self.rules.get(&kind).map(|rules| rules.iter().filter(|(p, _)| p != "*").cloned().collect()).unwrap_or_default()
+    }
+
     pub(super) fn sites(&self, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
         if let Some(site) = &self.site {
             return self.one_site(site, cx);
         }
-        let mut out = vec![self.space_picker(None, cx)];
-        for (n, kind) in Permission::SITE_KINDS.into_iter().enumerate() {
+        let mut out = vec![self.space_picker(None, cx), self.section("Permissions")];
+        for kind in Permission::SITE_KINDS {
             let id = site_row(kind);
-            let rules = self.rules.get(&kind).cloned().unwrap_or_default();
-            let live = rules.iter().find(|(p, _)| p == "*").map(|(_, st)| *st);
-            let default = s.web.site_defaults.iter().find(|(k, _)| *k == kind).map(|(_, st)| *st).or(live).unwrap_or(kind.chrome_default());
-            let control: AnyElement = if kind == Permission::Cookies {
-                div().text_size(px(12.)).text_color(surface::muted()).child("Default is set under Privacy").into_any_element()
-            } else {
-                let options = states(kind).into_iter().filter(|st| *st != PermissionState::SessionOnly).map(|st| (st, SharedString::from(state_label(st)))).collect();
-                self.segments(
-                    id,
-                    options,
-                    default,
-                    move |v, s| {
-                        s.web.site_defaults.retain(|(k, _)| *k != kind);
-                        if v != kind.chrome_default() {
-                            s.web.site_defaults.push((kind, v));
-                        }
-                    },
-                    cx,
-                )
+            let default = if kind == Permission::Cookies { "Set under Privacy" } else { state_label(self.site_default(kind, s)) };
+            let detail = match self.site_exceptions(kind).len() {
+                0 => default.to_string(),
+                1 => format!("{default} · 1 exception"),
+                k => format!("{default} · {k} exceptions"),
             };
-            out.push(self.row(id, "", control));
-            for (m, (pattern, state)) in rules.iter().filter(|(p, _)| p != "*").enumerate() {
-                let p = pattern.clone();
-                let buttons = self.state_buttons(kind, Some(*state), "rule", n as u64 * 64 + m as u64, cx, move |this, st, cx| {
-                    this.set_rule(kind, &p, Some(st), cx);
-                });
-                let p = pattern.clone();
-                let remove = remove_button(format!("rule-remove:{id}:{pattern}"), cx.listener(move |this, _, _, cx| {
-                    this.set_rule(kind, &p, None, cx);
-                }));
-                out.push(self.sub_row(
-                    format!("rule:{id}:{pattern}"),
-                    SharedString::from(pattern.clone()).into_any_element(),
-                    div().flex().items_center().gap(px(8.)).child(buttons).child(remove).into_any_element(),
-                ));
-            }
-            if self.adding == Some(kind) {
-                let buttons = self.state_buttons(kind, None, "add-state", n as u64 * 64 + 63, cx, move |this, st, cx| {
-                    let pattern = this.text(Field::SitePattern).trim().to_string();
-                    if pattern.is_empty() {
-                        return;
-                    }
-                    if this.set_rule(kind, &pattern, Some(st), cx) {
-                        *this.field_mut(Field::SitePattern) = Default::default();
-                        this.adding = None;
-                        this.add_error = None;
-                    } else {
-                        this.add_error = Some(format!("Chrome did not accept \"{pattern}\" as a site."));
-                    }
-                });
-                out.push(self.sub_row(
-                    format!("add-form:{id}"),
-                    self.field(Field::SitePattern, "site-pattern", "example.com", 220., cx),
-                    buttons,
-                ));
-                if let Some(error) = &self.add_error {
-                    out.push(self.sub_row(format!("add-error:{id}"), SharedString::from(error.clone()).into_any_element(), div().into_any_element()));
-                }
-            } else {
-                out.push(self.sub_row(
-                    format!("add-rule-row:{id}"),
-                    div().into_any_element(),
-                    self.button("add-rule", "Add exception", false, cx)
-                        .id(("add-rule", n))
-                        .debug_selector(|| format!("add-rule:{id}"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.adding = Some(kind);
-                            this.add_error = None;
-                            this.focus_field(Field::SitePattern, cx);
-                        }))
-                        .into_any_element(),
-                ));
-            }
+            let el = self.link_row(
+                format!("site-kind:{id}"),
+                (!ascii()).then(|| super::icon_tile(site_icon(kind)).into_any_element()),
+                super::controls::labeled(super::rows::label(id), Some(SharedString::from(detail).into_any_element())),
+                None,
+                move |this, cx| this.open_page(super::Page::Site(kind), cx),
+                cx,
+            );
+            out.push((None, el.into_any_element()));
         }
+        out.push(self.section("Storage"));
         out.push(self.row(
             "all_sites",
             "Sites that stored data, with how much.",
@@ -382,6 +356,82 @@ impl<H: WebHost> SettingsView<H> {
                 .on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, true, |b, w, cx| b.open_url("baa://settings/content/all", w, cx))))
                 .into_any_element(),
         ));
+        out
+    }
+
+    pub(super) fn site_kind_page(&self, kind: Permission, s: &Settings, cx: &mut Context<Self>) -> Vec<Item> {
+        let id = site_row(kind);
+        let n = Permission::SITE_KINDS.iter().position(|k| *k == kind).unwrap_or(0) as u64;
+        let control: AnyElement = if kind == Permission::Cookies {
+            div().text_size(px(12.)).text_color(surface::muted()).child("Set under Privacy").into_any_element()
+        } else {
+            let options = states(kind).into_iter().filter(|st| *st != PermissionState::SessionOnly).map(|st| (st, SharedString::from(state_label(st)))).collect();
+            self.segments(
+                id,
+                options,
+                self.site_default(kind, s),
+                move |v, s| {
+                    s.web.site_defaults.retain(|(k, _)| *k != kind);
+                    if v != kind.chrome_default() {
+                        s.web.site_defaults.push((kind, v));
+                    }
+                },
+                cx,
+            )
+        };
+        let rules = self.site_exceptions(kind);
+        let add = (self.adding != Some(kind)).then(|| {
+            self.button("add-rule", "Add site…", false, cx)
+                .debug_selector(move || format!("add-rule:{id}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.adding = Some(kind);
+                    this.add_error = None;
+                    this.focus_field(Field::SitePattern, cx);
+                }))
+                .into_any_element()
+        });
+        let mut out = vec![
+            self.space_picker(None, cx),
+            self.row(id, "Every site gets this unless it is listed below.", control),
+            self.heading(format!("EXCEPTIONS · {}", rules.len()), add),
+        ];
+        if self.adding == Some(kind) {
+            let buttons = self.state_buttons(kind, None, "add-state", n * 64 + 63, cx, move |this, st, cx| {
+                let pattern = this.text(Field::SitePattern).trim().to_string();
+                if pattern.is_empty() {
+                    return;
+                }
+                if this.set_rule(kind, &pattern, Some(st), cx) {
+                    *this.field_mut(Field::SitePattern) = Default::default();
+                    this.adding = None;
+                    this.add_error = None;
+                } else {
+                    this.add_error = Some(format!("Chrome did not accept \"{pattern}\" as a site."));
+                }
+            });
+            out.push(self.sub_row(format!("add-form:{id}"), self.field(Field::SitePattern, "site-pattern", "example.com", 240., cx), buttons));
+            if let Some(error) = &self.add_error {
+                out.push(self.sub_row(
+                    format!("add-error:{id}"),
+                    div().text_color(surface::warn()).child(SharedString::from(error.clone())).into_any_element(),
+                    div().into_any_element(),
+                ));
+            }
+        } else if rules.is_empty() {
+            out.push(self.note("No exceptions yet."));
+        }
+        for (m, (pattern, state)) in rules.into_iter().enumerate() {
+            let p = pattern.clone();
+            let buttons = self.state_buttons(kind, Some(state), "rule", n * 64 + m as u64, cx, move |this, st, cx| {
+                this.set_rule(kind, &p, Some(st), cx);
+            });
+            let p = pattern.clone();
+            let remove = remove_button(format!("rule-remove:{id}:{pattern}"), cx.listener(move |this, _, _, cx| {
+                this.set_rule(kind, &p, None, cx);
+            }));
+            let site = div().flex().items_center().gap(px(10.)).child(icon("globe", 14., surface::icon().into())).child(SharedString::from(pattern.clone()));
+            out.push(self.sub_row(format!("rule:{id}:{pattern}"), site.into_any_element(), div().flex().items_center().gap(px(8.)).child(buttons).child(remove).into_any_element()));
+        }
         out
     }
 

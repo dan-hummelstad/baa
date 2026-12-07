@@ -6,10 +6,9 @@ use baa_model::{
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Context, PathPromptOptions, SharedString};
 
-use super::{Field, Item, SettingsView};
+use super::{Field, Item, Page, SettingsView};
 use crate::{
     actions,
-    icons::icon,
     theme::{r, surface},
 };
 
@@ -235,33 +234,23 @@ impl<H: WebHost> SettingsView<H> {
                 ),
             ),
         ];
-        for (i, e) in s.search_engines.iter().enumerate() {
-            let remove = div()
-                .id(("engine-remove", i))
-                .debug_selector(|| format!("engine-remove:{i}"))
-                .size(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(r(6.))
-                .hover(|d| d.bg(surface::key()))
-                .on_click(cx.listener(move |this, _, _, cx| this.remove_engine(i, cx)))
-                .child(icon("x", 13., surface::icon().into()))
-                .into_any_element();
-            out.push(self.sub_row(format!("engine:{i}"), SharedString::from(format!("{}  {}", e.name, e.url)).into_any_element(), remove));
+        out.push(self.section("Your engines"));
+        if s.search_engines.is_empty() {
+            out.push(self.note("None yet. Add one below, and pick it above."));
         }
+        for (i, e) in s.search_engines.iter().enumerate() {
+            let remove = super::privacy::remove_button(format!("engine-remove:{i}"), cx.listener(move |this, _, _, cx| this.remove_engine(i, cx)));
+            out.push(self.sub_row(format!("engine:{i}"), super::controls::labeled(e.name.clone(), Some(SharedString::from(e.url.clone()).into_any_element())), remove));
+        }
+        let ready = !self.text(Field::EngineName).trim().is_empty() && self.text(Field::EngineUrl).contains("%s");
+        out.push(self.section("Add an engine"));
         out.push(self.row(
             "add_engine",
-            if bad_url { "The address needs %s where the search goes." } else { "Use %s where the search goes." },
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(self.field(Field::EngineName, "engine-name", "Name", 90., cx))
-                .child(self.field(Field::EngineUrl, "engine-url", "https://…/search?q=%s", 190., cx))
-                .child(self.button("engine-add", "Add", true, cx).on_click(cx.listener(|this, _, _, cx| this.add_engine(cx))))
-                .into_any_element(),
+            if bad_url { "The address needs %s where the search goes." } else { "Use %s in the address where the search goes." },
+            self.button_with("engine-add", "Add Engine", true, ready, cx).on_click(cx.listener(|this, _, _, cx| this.add_engine(cx))).into_any_element(),
         ));
+        out.push(self.sub_row("engine-field:name".into(), super::controls::labeled("Name", None), self.field(Field::EngineName, "engine-name", "Kagi", 300., cx)));
+        out.push(self.sub_row("engine-field:url".into(), super::controls::labeled("Address", None), self.field(Field::EngineUrl, "engine-url", "https://kagi.com/search?q=%s", 300., cx)));
         out.push(self.section("Typing"));
         out.push(self.row(
             "suggest",
@@ -336,71 +325,40 @@ impl<H: WebHost> SettingsView<H> {
             .iter()
             .map(|s| (s.id, s.icon.clone(), s.name.clone(), s.accent, s.ephemeral))
             .collect();
-        let many = spaces.len() > 1;
-        let mut out = vec![self.row("spaces", "Each Space has its own cookies, logins and extensions.", div().into_any_element())];
-        for (id, icon_glyph, name, accent, incognito) in spaces {
-            let renaming = self.renaming && self.active == Field::SpaceName(id);
-            let left: AnyElement = if renaming {
-                self.field(Field::SpaceName(id), "space-name", "Name", 180., cx)
-            } else {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().size(px(12.)).rounded(r(6.)).bg(gpui::rgb(accent)))
-                    .child(SharedString::from(format!("{icon_glyph} {name}")))
-                    .children(incognito.then(|| div().text_size(px(11.)).text_color(surface::muted()).child("incognito")))
-                    .into_any_element()
-            };
-            let confirming = self.confirm_delete == Some(id);
-            let mut buttons = div().flex().gap(px(6.));
-            if !incognito {
-                buttons = buttons
-                    .child(
-                        self.button("space-rename", if renaming { "Done" } else { "Rename" }, false, cx)
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_rename(id, cx))),
-                    )
-                    .child(self.button("space-color", "Colour", false, cx).on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| {
-                        this.open_picker(id, false, e.position(), window, cx)
-                    })))
-                    .child(self.button("space-icon", "Icon", false, cx).on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| {
-                        this.open_picker(id, true, e.position(), window, cx)
-                    })));
-            }
-            if many {
-                buttons = buttons.child(
-                    self.button("space-delete", if confirming { "Delete for Good" } else { "Delete" }, confirming, cx).on_click(cx.listener(move |this, _, _, cx| {
-                        if this.confirm_delete == Some(id) {
-                            this.confirm_delete = None;
-                            this.in_browser(cx, false, move |b, w, cx| b.delete_space(id, w, cx));
-                        } else {
-                            this.confirm_delete = Some(id);
-                            cx.notify();
-                        }
-                    })),
-                );
-            }
-            out.push(self.sub_row(format!("space:{}", id.0), left, buttons.into_any_element()));
-            if confirming {
-                let browser = self.browser.read(cx);
-                let mail = crate::mail::delete_warning(&browser.mail_lost_with(id));
-                out.push(self.note(delete_warning(&browser.extensions_lost_with(id)) + &mail));
-            }
-        }
-        out.push((
-            None,
-            div()
-                .pt(px(12.))
-                .px(px(10.))
+        let new = div()
+            .flex()
+            .gap(px(6.))
+            .child(self.button("space-new-incognito", "New Incognito Window", false, cx).on_click(cx.listener(|this, _, _, cx| {
+                this.in_browser(cx, true, |b, _, cx| b.open_window_later(true, cx))
+            })))
+            .child(self.button("space-new", "New Space", true, cx).on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, true, |b, w, cx| b.new_space(w, cx)))));
+        let mut out = vec![self.row("spaces", "Each has its own cookies, logins and extensions.", new.into_any_element())];
+        for (id, glyph, name, accent, incognito) in spaces {
+            let tile = div()
+                .size(px(30.))
+                .flex_none()
                 .flex()
-                .gap(px(8.))
-                .child(self.button("space-new", "New Space", false, cx).on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, true, |b, w, cx| b.new_space(w, cx)))))
-                .child(self.button("space-new-incognito", "New Incognito Window", false, cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.in_browser(cx, true, |b, _, cx| b.open_window_later(true, cx))
-                })))
-                .into_any_element(),
-        ));
+                .items_center()
+                .justify_center()
+                .rounded(r(8.))
+                .bg(crate::theme::fade(gpui::rgb(accent).into(), 0.22))
+                .border_1()
+                .border_color(gpui::rgb(accent))
+                .text_size(px(15.))
+                .child(SharedString::from(glyph));
+            let detail = incognito.then(|| SharedString::from("Incognito").into_any_element());
+            let el = self.link_row(
+                format!("space:{}", id.0),
+                Some(tile.into_any_element()),
+                super::controls::labeled(name, detail),
+                None,
+                move |this, cx| this.open_page(Page::Space(id), cx),
+                cx,
+            );
+            out.push((None, el.into_any_element()));
+        }
         let shared = self.browser.read(cx).settings.shared_accounts.clone();
+        out.push(self.section("Shared"));
         out.push(self.row(
             "shared_accounts",
             "Signed in or out alike in every Space but incognito ones. Signing in to one in a Space asks first.",
@@ -421,24 +379,91 @@ impl<H: WebHost> SettingsView<H> {
         out
     }
 
-    fn toggle_rename(&mut self, id: SpaceId, cx: &mut Context<Self>) {
-        if self.renaming && self.active == Field::SpaceName(id) {
-            return self.finish_rename(id, cx);
+    pub(super) fn space_page(&self, id: SpaceId, cx: &mut Context<Self>) -> Vec<Item> {
+        let confirming = self.confirm_delete == Some(id);
+        let (space, many, lost) = {
+            let b = self.browser.read(cx);
+            let Some(space) = b.session.space(id).cloned() else { return Vec::new() };
+            let lost = confirming.then(|| delete_warning(&b.extensions_lost_with(id)) + &crate::mail::delete_warning(&b.mail_lost_with(id)));
+            (space, b.session.spaces().len() > 1, lost)
+        };
+        let mut out = Vec::new();
+        if space.ephemeral {
+            out.push(self.note("An incognito Space keeps no history, cookies or logins once its windows close. Its name and look are fixed."));
+        } else {
+            let swatch = div().size(px(12.)).rounded(r(6.)).bg(gpui::rgb(space.accent));
+            out.extend([
+                self.sub_row("space-field:name".into(), super::controls::labeled("Name", None), self.field(Field::SpaceName(id), "space-name", "Name", 240., cx)),
+                self.sub_row(
+                    "space-field:colour".into(),
+                    super::controls::labeled("Colour", None),
+                    self.button("space-color", "", false, cx)
+                        .gap(px(8.))
+                        .child(swatch)
+                        .child("Change…")
+                        .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.open_picker(id, false, e.position(), window, cx)))
+                        .into_any_element(),
+                ),
+                self.sub_row(
+                    "space-field:icon".into(),
+                    super::controls::labeled("Icon", None),
+                    self.button("space-icon", "", false, cx)
+                        .gap(px(8.))
+                        .child(SharedString::from(space.icon.clone()))
+                        .child("Change…")
+                        .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.open_picker(id, true, e.position(), window, cx)))
+                        .into_any_element(),
+                ),
+            ]);
         }
-        let current = self.browser.read(cx).session.space(id).map(|s| format!("{} {}", s.icon, s.name)).unwrap_or_default();
-        *self.field_mut(Field::SpaceName(id)) = crate::input::TextField::selected(current);
-        self.renaming = true;
-        self.focus_field(Field::SpaceName(id), cx);
+        if !many {
+            out.push(self.note("The only Space cannot be deleted."));
+            return out;
+        }
+        out.push(self.section("Delete"));
+        let detail = lost.unwrap_or_else(|| "Its tabs, cookies and logins go with it.".into());
+        let mut buttons = div().flex().gap(px(6.));
+        if confirming {
+            buttons = buttons.child(self.button("space-delete-cancel", "Cancel", false, cx).on_click(cx.listener(|this, _, _, cx| {
+                this.confirm_delete = None;
+                cx.notify();
+            })));
+        }
+        buttons = buttons.child(self.button("space-delete", if confirming { "Delete for Good" } else { "Delete Space…" }, confirming, cx).on_click(cx.listener(move |this, _, _, cx| {
+            if this.confirm_delete == Some(id) {
+                this.back(cx);
+                this.in_browser(cx, false, move |b, w, cx| b.delete_space(id, w, cx));
+            } else {
+                this.confirm_delete = Some(id);
+                cx.notify();
+            }
+        })));
+        let detail = div().whitespace_normal().text_color(if confirming { surface::warn() } else { surface::muted() }).child(SharedString::from(detail));
+        out.push(self.sub_row(
+            "space-field:delete".into(),
+            div().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.5)).child("Delete this Space")).child(div().text_size(px(11.5)).child(detail)).into_any_element(),
+            buttons.into_any_element(),
+        ));
+        out
     }
 
-    pub(super) fn finish_rename(&mut self, id: SpaceId, cx: &mut Context<Self>) {
-        let text = self.text(Field::SpaceName(id)).to_string();
-        self.renaming = false;
-        self.focus_field(Field::Search, cx);
+    pub(super) fn seed_space_name(&mut self, id: SpaceId, cx: &mut Context<Self>) {
+        let current = self.browser.read(cx).session.space(id).map(|s| format!("{} {}", s.icon, s.name)).unwrap_or_default();
+        *self.field_mut(Field::SpaceName(id)) = crate::input::TextField { text: current, ..Default::default() };
+    }
+
+    /// The name field, applied when the keys leave it.
+    pub(super) fn rename_space(&mut self, id: SpaceId, cx: &mut Context<Self>) {
+        let text = self.text(Field::SpaceName(id)).trim().to_string();
+        let current = self.browser.read(cx).session.space(id).map(|s| format!("{} {}", s.icon, s.name));
+        if text.is_empty() || current.as_deref() == Some(text.as_str()) {
+            return self.seed_space_name(id, cx);
+        }
         self.browser.update(cx, |b, cx| {
             b.rename_space(id, &text);
             cx.notify();
         });
+        self.seed_space_name(id, cx);
     }
 
     pub(super) fn keyboard(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -564,9 +589,7 @@ impl<H: WebHost> SettingsView<H> {
         self.browser.update(cx, |b, cx| b.reset_settings(sites, cx));
         // Switches that were flipped are not where the defaults put them.
         self.motion = crate::motion::Motion::default();
-        let i = super::nav_slot(self.tab, self.dark_page);
-        self.motion.from(("settings-pill", 0), crate::motion::Feel::Glide, i, i);
-        self.motion.from(("settings-sub", 0), crate::motion::Feel::Glide, self.dark_page as u8 as f32, self.dark_page as u8 as f32);
+        self.seat_nav();
         self.motion.from(("settings-tab", 0), crate::motion::Feel::Glide, 1., 1.);
         self.seed_fields(cx);
         cx.notify();
