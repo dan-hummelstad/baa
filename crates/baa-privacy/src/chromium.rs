@@ -7,8 +7,10 @@ pub const CORE_SWITCHES: &[&str] = &["disable-background-networking", "no-pings"
 /// Features the own build still turns off, in `--disable-features`. `HttpsFirstDialogUi` puts
 /// the warning before an http-only page in a tab-modal dialog, which in baa is a window of its own
 /// that can go behind baa's (`tab-dialog-manager-no-widget.patch`; without that patch 0.1.8 ended
-/// there). Off, the same warning is a page in the tab.
-pub const CORE_DISABLED_FEATURES: &[&str] = &["MediaRouter", "OptimizationHints", "AutofillServerCommunication", "AimEnabled", "HttpsFirstDialogUi"];
+/// there). Off, the same warning is a page in the tab. `GlicWarming` (on by default since 159)
+/// preloads the Gemini web client.
+pub const CORE_DISABLED_FEATURES: &[&str] =
+    &["MediaRouter", "OptimizationHints", "AutofillServerCommunication", "AimEnabled", "HttpsFirstDialogUi", "GlicWarming"];
 
 /// Features the own build turns on, in `--enable-features`. Auto Picture in Picture for any
 /// playing video, not only pages that register the media session's `enterpictureinpicture`
