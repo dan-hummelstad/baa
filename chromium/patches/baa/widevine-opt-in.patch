@@ -1,9 +1,10 @@
 --- a/chrome/common/pref_names.h
 +++ b/chrome/common/pref_names.h
-@@ -723,6 +723,24 @@
+@@ -555,6 +555,24 @@
+ // shared by all profiles.
  inline constexpr char kHeliumCrashReportingMode[] =
      "helium.crash_reporting.mode";
- 
++
 +// baa: Settings > Privacy "Play DRM-protected content". On, the Widevine CDM
 +// component is registered and fetched from Google's update server; off, it is
 +// neither fetched nor loaded. Local State; read once at startup.
@@ -21,13 +22,12 @@
 +// from Google's update server; off, it is neither fetched nor loaded. Local
 +// State; read once at startup.
 +inline constexpr char kBaaCrlSetUpdatesEnabled[] = "baa.crlset_updates_enabled";
-+
- // A boolean pref set to true if the Back button should be visible on the
- // toolbar.
- inline constexpr char kShowBackButton[] = "helium.browser.show_back_button";
+ 
+ // An int pref that controls the voice typing feature. This is managed by
+ // enterprise policy.
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -1672,6 +1672,9 @@
+@@ -1796,6 +1796,9 @@
    registry->RegisterIntegerPref(
        prefs::kHeliumCrashReportingMode,
        static_cast<int>(helium::CrashReportingMode::kAsk));
@@ -39,7 +39,7 @@
    chrome_for_testing::RegisterPrefs(registry);
 --- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
-@@ -615,8 +615,17 @@
+@@ -623,8 +623,17 @@
  }
  
  bool ChromeExtensionsBrowserClient::IsBackgroundUpdateAllowed() {
@@ -61,7 +61,7 @@
  bool ChromeExtensionsBrowserClient::IsMinBrowserVersionSupported(
 --- a/chrome/browser/component_updater/registration.cc
 +++ b/chrome/browser/component_updater/registration.cc
-@@ -147,7 +147,12 @@
+@@ -148,7 +148,12 @@
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
  
  #if BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
@@ -75,20 +75,20 @@
  #endif  // BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
  
    RegisterSubresourceFilterComponent(cus);
-@@ -174,7 +179,12 @@
-   // CRLSetFetcher attempts to load a CRL set from either the local disk or
-   // network.
-   // For Chrome OS this registration is delayed until user login.
--  component_updater::RegisterCRLSetComponent(cus);
+@@ -166,7 +171,12 @@
+   RegisterFileTypePoliciesComponent(cus);
+ #endif
+ 
+-  RegisterCRLSetComponent(cus);
 +  // baa: off, no CRLSet is fetched and the copy on disk is not loaded either
 +  // (registering is what loads it).
 +  if (g_browser_process->local_state()->GetBoolean(
 +          prefs::kBaaCrlSetUpdatesEnabled)) {
-+    component_updater::RegisterCRLSetComponent(cus);
++    RegisterCRLSetComponent(cus);
 +  }
- #endif  // !BUILDFLAG(IS_CHROMEOS)
  
    RegisterOriginTrialsComponent(cus);
+   RegisterMediaEngagementPreloadComponent(cus, base::OnceClosure());
 --- a/chrome/browser/component_updater/chrome_component_updater_configurator.cc
 +++ b/chrome/browser/component_updater/chrome_component_updater_configurator.cc
 @@ -31,6 +31,7 @@

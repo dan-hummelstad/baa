@@ -34,7 +34,7 @@
  }
  
  bool ShouldAccessDictionaryService(const PrefService& prefs) {
-@@ -114,20 +115,13 @@
+@@ -119,20 +120,13 @@
  }
  
  GURL GetExtensionUpdateURL(const PrefService& prefs) {
@@ -59,23 +59,9 @@
  }
  
  GURL GetSpellcheckURL(const PrefService& prefs) {
---- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-@@ -33,11 +33,6 @@
-         sub-label="$i18n{siteSettingsSublabel}"
-         @click="${this.onSiteSettingsLinkRowClick_}"
-         role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
--    <cr-link-row id="heliumServicesLinkRow" start-icon="cr:chrome-product"
--        class="hr" label="$i18n{heliumServicesTitle}"
--        sub-label="$i18n{heliumServicesDescription}"
--        @click="${this.onHeliumServicesPageClick_}"
--        role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
-     <cr-toast id="deleteBrowsingDataToast" duration="5000">
-       <div>${this.dbdDeletionConfirmationToastLabel_}</div>
-     </cr-toast>
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -266,7 +266,8 @@
+@@ -236,7 +236,8 @@
      registry->RegisterBooleanPref(prefs::kHeliumExtProxyEnabled, true);
      registry->RegisterBooleanPref(prefs::kHeliumSpellcheckEnabled, true);
      registry->RegisterStringPref(prefs::kHeliumServicesOrigin, "");
@@ -96,5 +82,19 @@
 +    return absl::StrFormat("os=win&arch=x64&prod=chromecrx&acceptformat=crx3,puff&prodversion=%s",
 +                           version_info::GetVersionNumber());
    }
-
+ 
    return absl::StrFormat("os=%s&arch=%s&prod=%s%s&acceptformat=crx3,puff", kOs,
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -42,11 +42,6 @@
+       @click="${this.onSiteSettingsLinkRowClick_}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
+-  <cr-link-row id="heliumServicesLinkRow" start-icon="cr:chrome-product"
+-      class="hr" label="$i18n{heliumServicesTitle}"
+-      sub-label="$i18n{heliumServicesDescription}"
+-      @click="${this.onHeliumServicesPageClick_}"
+-      role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
+   <cr-toast id="deleteBrowsingDataToast" duration="5000">
+     <div>${this.dbdDeletionConfirmationToastLabel_}</div>
+   </cr-toast>
