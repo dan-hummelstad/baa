@@ -16,12 +16,8 @@ helium/macos/updater/sparkle2-integration.patch
 helium/macos/updater/disable-default-updater.patch
 
 helium/macos/applescript-tab-select-command.patch
-helium/macos/open-shortcuts-settings-action.patch
-helium/macos/native-translation-context-option.patch
 helium/macos/prevent-reset-on-keychain-unavailability.patch
 helium/macos/chromium-signing.patch
 helium/macos/lockdown-mode-imageio.patch
 helium/macos/disable-chromium-immersive-fullscreen.patch
-helium/macos/helium-immersive-fullscreen.patch
 helium/macos/fix-history-swiper-lifetime.patch
-helium/macos/native-frame-materials.patch
