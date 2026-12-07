@@ -101,11 +101,10 @@ prepare_sources() {
 
   helium_resources
   # baa: Helium's onboarding page is not built (chromium/patches/baa/no-helium-onboarding.patch),
-  # so its archive is not fetched and the two credits entries that took their licence files from
-  # it change: Helium's own entry gets the GPL text from the vendored tree, the page's font goes.
+  # so its archive is not fetched, and Helium's credits entry, which took its licence file from
+  # it, gets the GPL text from the vendored tree.
   cp "$_main_repo/LICENSE" "$_src_dir/third_party/helium/LICENSE"
   sed -i '' 's|^License File: .*|License File: LICENSE|' "$_src_dir/third_party/helium/README.chromium"
-  rm -r "$_src_dir/third_party/instrument-sans"
   # baa: //baa goes in last, so name substitution never rewrites baa's own code.
   cp -R "$_root_dir/../baa" "$_src_dir/"
 }
