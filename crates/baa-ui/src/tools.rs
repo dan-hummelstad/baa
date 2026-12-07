@@ -82,16 +82,14 @@ fn language() -> String {
 }
 
 const CHROMIUM_VERSION: &str = include_str!("../../../chromium/helium/chromium_version.txt");
-const HELIUM_RELEASE: &str = include_str!("../../../chromium/HELIUM_RELEASE");
 
 /// Help → Report a Problem's issue text: versions and where the log is, nothing from the
 /// user's browsing; they read and send it themselves.
 pub(crate) fn problem_body(macos: &str) -> String {
     format!(
-        "Describe what happened and what you expected:\n\n\n---\nbaa {}\nChromium {} (Helium {})\nmacOS {}\n\nbaa's log is at ~/Library/Logs/baa/baa.log. Read it before attaching it: it can name sites you visited.\n",
+        "Describe what happened and what you expected:\n\n\n---\nbaa {}\nChromium {}\nmacOS {}\n\nbaa's log is at ~/Library/Logs/baa/baa.log. Read it before attaching it: it can name sites you visited.\n",
         env!("CARGO_PKG_VERSION"),
         CHROMIUM_VERSION.trim(),
-        HELIUM_RELEASE.trim(),
         macos.trim(),
     )
 }
@@ -374,8 +372,8 @@ mod tests {
     fn a_problem_report_names_versions_and_the_log() {
         let body = problem_body("15.1\n");
         assert!(body.contains(&format!("baa {}\n", env!("CARGO_PKG_VERSION"))));
-        assert!(body.contains(&format!("Chromium {} (Helium {})\n", CHROMIUM_VERSION.trim(), HELIUM_RELEASE.trim())));
-        assert!(!CHROMIUM_VERSION.trim().is_empty() && !HELIUM_RELEASE.trim().is_empty());
+        assert!(body.contains(&format!("Chromium {}\n", CHROMIUM_VERSION.trim())));
+        assert!(!CHROMIUM_VERSION.trim().is_empty());
         assert!(body.contains("macOS 15.1\n") && body.contains("~/Library/Logs/baa/baa.log") && body.contains("Read it before attaching"));
         let url = problem_url("15.1");
         let (base, body) = url.split_once("&body=").unwrap();

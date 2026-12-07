@@ -150,11 +150,14 @@ We own the vendored copies and edit them directly. baa's changes so far (2026-10
     go behind baa's. The HTTPS-first warning does not come this way in the app: `HttpsFirstDialogUi` is
     off (`baa_privacy::CORE_DISABLED_FEATURES`), so it is a page in the tab.
 
-Taking a Helium release: `.github/helium-take.sh <helium-macos tag>` applies upstream's change since
-`chromium/HELIUM_RELEASE` 3-way under both prefixes as one plain commit (no subtree merge, so it rebases
-onto a newer main; the `helium-chromium` gitlink and `.gitmodules` stay out). Resolve conflicts with the
-edits above, and validate: `helium/devutils/validate_patches.py -l
-<unmodified tree>` over both series (remote mode `-r` is broken for sub-DEPS).
+**The patch set is baa's own** (user, 2026-12-07). Helium's releases are no longer taken. Its 147
+UI, layout and settings-page patches were dropped (baa draws none of that UI). Its privacy core
+stays and is maintained here: services off, fingerprint noise, sync, crash reporting, AI and ad
+topics off, uBlock. ungoogled-chromium's patches stay too. At a new milestone, ungoogled-chromium's
+own refresh (its `major` pull request, ready around Chrome stable) is the source for its patches.
+Copy where baa carries them unchanged, and merge 3-way (ungoogled old, baa, ungoogled new) where
+Helium had edited them. Helium's and baa's patches are refreshed by hand on the new files
+(`xtask/check-patches.sh`, `.claude/skills/chromium-milestone`). The first such move was 158 → 159.
 
 - **Patch base: Helium (GPL-3.0, fine for baa).** Take its de-Googling, privacy and extension patches.
   Skip its views-UI patches, which change code we never create. Helium tracks ungoogled-chromium, so
@@ -170,7 +173,7 @@ edits above, and validate: `helium/devutils/validate_patches.py -l
   `mode=release` = Helium's official args (the timing run for the runner decision); it builds
   `chrome chrome/installer/mac`, uploads `baa-engine-<T>` (`<T>` = `.github/engine-key.sh`, a hash of the five `chromium/` directories the build takes;
   `baa.app`, `baa Packaging`, `engine.json`; 90 days) and runs the `privacy` job on it. It starts by
-  hand or from `helium-bump.yml`, not on every push (decided 2026-11-06). `mode=dev` = component
+  hand or from `chromium-bump.yml`, not on every push (decided 2026-11-06). `mode=dev` = component
   build on the `xcode-27` runner with Xcode 27.2 (same as the dev Mac) at `/Users/Shared/hb`, a path that exists on both, since siso keys its records by absolute path; the finished tree is kept
   30 days to unpack locally (at `/Users/Shared/hb`) and build incrementally (`//baa` edits rebuild in minutes).
 - **Local:** `chromium/local-build.sh` syncs the checkout's `chromium/` into `/Users/Shared/hb` by content
@@ -181,22 +184,22 @@ edits above, and validate: `helium/devutils/validate_patches.py -l
   at `~/chromium/helium-ref` for reading/grepping while builds run.
 - **Faster later:** Helium uses `sccache` in CI and NativeLink remote execution for dev; add a cache
   backend or a self-hosted runner if chained phases are too slow.
-- **Helium's patches are frozen; Chromium bumps run themselves to a release** (user, 2026-11-15;
-  replaces the weekly Helium bump of 2026-11-12). Nothing takes upstream Helium by itself any more.
+- **Chromium bumps follow every Chrome stable and run themselves to a release** (user, 2026-12-07,
+  new milestones included; before, 2026-11-15, only inside one milestone).
   `chromium-bump.yml` (daily) asks Google's version history for Chrome stable on macOS and
-  `.github/chromium-next.sh` picks the newest build of the milestone in
-  `chromium/helium/chromium_version.txt` whose imputnet tarballs exist. It writes that one line on
-  `bot/chromium-<version>` and starts `chromium.yml` (release) and `ci.yml` on it. When that build
+  `.github/chromium-next.sh` picks the newest build that `chromium.googlesource.com` has tagged. It
+  writes that one line on `bot/chromium-<version>`, runs `xtask/check-patches.sh`, and starts
+  `chromium.yml` (release) and `ci.yml` on it. When that build
   passes its privacy test and `ci.yml` is green (the harness tests run beside it in `harness.yml`
   and stop nothing: user, 2026-11-21), `chromium.yml`'s `land` job rebases the
   branch onto `main`, pushes it fast-forward, bumps the patch version, tags `v<version>` and starts
-  `release.yml`. No PR. A patch that no longer applies stops it in the first phase: commit the refresh
-  to the bot branch and run `chromium.yml` release on it again.
-  - Ceiling: only inside a milestone. Chromium moves to a new one about every four weeks and the old
-    one then gets no more security fixes. The frozen patches do not apply to it (Helium changed
-    `domain_substitution.list` and dozens of patches for 156 → 157), so `chromium-bump.yml` fails
-    every day from then on until someone takes a Helium release for the new milestone by hand
-    ("Taking a Helium release" above), reviews it and lands it.
+  `release.yml`. No PR. A patch that no longer applies (usual at a new milestone, about every four weeks):
+  the branch is pushed without a build and the run fails naming the patch. Commit the refresh to the
+  bot branch and start `chromium.yml` release and `ci.yml` on it; until then each daily run fails.
+  - Ceiling: a new milestone lands without a person reading it. The behaviour scan of
+    `.claude/skills/chromium-milestone` (new default-on features, data-directory and keychain
+    changes, new tab-modal dialogs) only happens when a patch needs a refresh, or when someone runs
+    it. The privacy test and `ci.yml` still gate the land.
   - **Nothing is fetched from imputnet at build time** (user, 2026-11-16). Chromium comes from
     `chromium.googlesource.com`: both callers run `prepare_sources false`, which is Helium's
     `utils/clone.py` (`gclient sync` at the version's tag; dependencies and toolchains from Google).

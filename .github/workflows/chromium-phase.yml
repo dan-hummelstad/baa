@@ -311,9 +311,8 @@ jobs:
           echo "ENGINE=baa-engine-$T" >> "$GITHUB_ENV"
           jq -n --arg t "$T" --arg sha "$GITHUB_SHA" \
             --arg chromium "$(cat /Users/Shared/hb/helium/chromium_version.txt)" \
-            --arg helium "$(cat "$GITHUB_WORKSPACE/baa/chromium/HELIUM_RELEASE")" \
             --arg abi "$(sed -n 's/^#define BAA_ABI_VERSION //p' /Users/Shared/hb/baa/baa.h)" \
-            '{tree:$t, commit:$sha, chromium:$chromium, helium:$helium, abi:$abi}' > engine.json
+            '{tree:$t, commit:$sha, chromium:$chromium, abi:$abi}' > engine.json
           cat engine.json
           # tar keeps the framework's Versions/Current symlinks; upload-artifact on a directory would not.
           tar -cf - baa.app "baa Packaging" engine.json | zstd -T0 -10 -o /Users/Shared/engine.tar.zst

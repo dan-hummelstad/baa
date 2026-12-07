@@ -1,16 +1,14 @@
-# Daily: follow Chromium inside the milestone that the vendored Helium patches were written for.
-# Helium's patch set is frozen at chromium/HELIUM_RELEASE (user, 2026-11-15): nothing here takes
-# upstream Helium. If Chrome stable for macOS has a newer build of that milestone and Google has
-# tagged it (chromium-next.sh), put that version on a bot branch and start the
-# chromium (release) and ci runs on it. The commit changes one line,
-# chromium/helium/chromium_version.txt. From there it runs itself: when that release build passes
-# its privacy test and ci is green (the harness tests run beside it and stop nothing), chromium.yml's land job puts the branch on main,
-# bumps the version and starts release.yml. No PR (trunk-based; Actions may not open one).
-# A patch that no longer applies fails the build's first phase: refresh it on the bot branch and
-# run chromium.yml release on it again.
-# A NEW milestone needs the patches rebased, which nothing here does. The run then fails, every
-# day, until a Helium release for that milestone is taken by hand (.github/helium-take.sh,
-# PLAN-chromium.md "Taking a Helium release"): the old milestone gets no more security fixes.
+# Daily: follow Chrome stable for macOS, new milestones included (user, 2026-12-07; baa owns its
+# patch set, Helium's releases are no longer taken). When Google has tagged a newer stable build
+# (chromium-next.sh), put that version on a bot branch, check that every patch still applies
+# (xtask/check-patches.sh), and start the chromium (release) and ci runs on it. The commit changes
+# one line, chromium/helium/chromium_version.txt. From there it runs itself: when that release
+# build passes its privacy test and ci is green (the harness tests run beside it and stop
+# nothing), chromium.yml's land job puts the branch on main, bumps the version and starts
+# release.yml. No PR (trunk-based; Actions may not open one).
+# A patch that no longer applies (usual at a new milestone): the branch is pushed anyway, no build
+# starts, and the run fails naming the patch. Refresh the patches on the branch
+# (.claude/skills/chromium-milestone), then start chromium.yml release and ci on it by hand.
 name: chromium-bump
 
 on:
@@ -35,14 +33,8 @@ jobs:
         run: |
           set -eu
           OLD=$(cat chromium/helium/chromium_version.txt)
-          rc=0
-          NEW=$(curl -fsS --proto '=https' 'https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions?pageSize=50' | .github/chromium-next.sh "$OLD") || rc=$?
-          [ "$rc" = 0 ] || [ "$rc" = 10 ] || exit "$rc"
-          # Said last, so a bump inside the old milestone still starts first.
-          milestone() {
-            [ "$rc" = 0 ] || { echo "::error::Chrome stable is on a newer milestone than ${OLD%%.*}, which gets no more security fixes. Helium's patches are frozen for ${OLD%%.*}: take a Helium release for the new milestone by hand (.github/helium-take.sh <helium-macos tag> on a branch, review, chromium.yml release, land)"; exit 1; }
-          }
-          if [ -z "$NEW" ]; then echo "Chromium $OLD is the newest tagged build of its milestone"; milestone; exit 0; fi
+          NEW=$(curl -fsS --proto '=https' 'https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions?pageSize=50' | .github/chromium-next.sh "$OLD")
+          if [ -z "$NEW" ]; then echo "Chromium $OLD is the newest tagged stable build"; exit 0; fi
           B=bot/chromium-$NEW
           # One bump at a time: an engine build takes a day or two, and a second would only race it.
           # A bot branch older than main never lands (main moved past it by hand), so it is deleted, not waited for.
@@ -56,17 +48,29 @@ jobs:
             fi
           done
           if [ -n "$waits" ]; then
-            echo "::warning::Chromium $NEW waits: bot/chromium-$waits exists. Its chromium.yml release run lands it, or delete it to bump again"
-            milestone
+            running=$(gh run list --workflow chromium.yml --branch "bot/chromium-$waits" --json status -q '[.[] | select(.status != "completed")] | length')
+            if [ "$running" = 0 ]; then
+              echo "::error::Chromium $NEW waits: bot/chromium-$waits has no chromium.yml run going (its patches need a refresh, or its build failed). Fix it and run chromium.yml release on it, or delete it to bump again"
+              exit 1
+            fi
+            echo "::warning::Chromium $NEW waits: bot/chromium-$waits is building. Its chromium.yml release run lands it"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$B"
           echo "$NEW" > chromium/helium/chromium_version.txt
-          git commit -qam "chromium: Chromium $NEW (Helium patches stay at $(cat chromium/HELIUM_RELEASE))"
+          git commit -qam "chromium: Chromium $NEW"
           git push origin "$B"
+          rc=0
+          xtask/check-patches.sh > check.log 2>&1 || rc=$?
+          if [ "$rc" != 0 ]; then
+            tail -40 check.log
+            failed=$(grep -o 'Applying [^ ]*' check.log | tail -1 | cut -d' ' -f2)
+            echo "::error::Chromium $NEW: ${failed:-a patch} no longer applies (xtask/check-patches.sh). $B is pushed and no build started: refresh the patches on it (.claude/skills/chromium-milestone), then run chromium.yml release and ci.yml on it"
+            exit 1
+          fi
+          tail -1 check.log
           # A push by GITHUB_TOKEN starts no workflows, so start both here.
           gh workflow run chromium.yml --ref "$B" -f mode=release
           gh workflow run ci.yml --ref "$B"
-          milestone

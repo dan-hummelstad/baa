@@ -23,9 +23,9 @@ motion, on baa's own Chromium build.
   brightness, contrast, sepia, grayscale, font and text stroke, the four theme generation modes,
   settings per site and lists of sites to always or never recolour. Limits for now: the page's
   main frame only, and not a page whose content security policy forbids inline styles.
-- Targets: macOS (Apple silicon). Windows later, through the same `//baa`. Helium's patch
-  set is frozen at `chromium/HELIUM_RELEASE`. A daily bot follows Chromium's builds inside that
-  milestone by itself; a new milestone needs a Helium release taken by hand (`.github/helium-take.sh`).
+- Targets: macOS (Apple silicon). Windows later, through the same `//baa`. The patch set
+  (ungoogled-chromium's, Helium's privacy core, baa's) is baa's own. A daily bot follows every
+  Chrome stable build, new milestones included; when a patch stops applying, a person refreshes it.
 
 `PLAN.md` is the spec (the engine is in `PLAN-chromium.md`). `CLAUDE.md` holds the rules for agents
 working in this repo.
@@ -233,9 +233,10 @@ before pushing a change to `.github/` run what it runs: the `.github/*_test.sh` 
 
 **A red `harness.yml` stops nothing** and is read by hand (above).
 
-**`chromium-bump.yml` is red every day** once Chrome stable is on a newer milestone than
-`chromium/helium/chromium_version.txt`: the patches are frozen for the old one, and a person takes
-the new one (`.claude/skills/chromium-milestone`).
+**`chromium-bump.yml` is red** when a patch no longer applies to the newest Chrome stable (usual
+at a new milestone): it pushes `bot/chromium-<version>` without starting a build and names the patch.
+Refresh the patches on that branch (`.claude/skills/chromium-milestone`), then start `chromium.yml`
+release and `ci.yml` on it. It stays red until that branch builds or is deleted.
 
 **An engine build** (`chromium.yml`):
 
@@ -335,7 +336,7 @@ When it stops:
 | `vendor/darkreader` | Dark Reader's library and site lists, unchanged; `baa-web` embeds them (its `README.md` has versions and checksums) |
 | `chromium/baa` | `//baa`: the C ABI (`baa.h`) and its implementation inside the Chromium tree |
 | `chromium/patches` | baa's patches to Chromium |
-| `chromium/helium*`, `chromium/vendor` | vendored Helium + helium-macos (frozen at `chromium/HELIUM_RELEASE`); archives the engine build takes from the repository |
+| `chromium/helium*`, `chromium/vendor` | the patch set and build scripts (ungoogled-chromium's and Helium's patches, now baa's own); archives the engine build takes from the repository |
 | `xtask` | `cargo bundle`, sign the DMG, notarise |
 | `.github/workflows` | checks, engine tests, the engine build chain, release (see CI) |
 
