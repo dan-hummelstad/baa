@@ -223,3 +223,4 @@ helium/core/enable-back-to-opener.patch
 helium/core/ridiculous-google-compat-exceptions.patch
 helium/core/disable-password-manager.patch
 helium/core/web-push-service.patch
+helium/core/licenses-in-credits.patch
