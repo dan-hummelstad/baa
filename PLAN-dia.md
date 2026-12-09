@@ -16,14 +16,18 @@ Dia studied: 1.60.1 (build 92169), macOS, sidebar tab layout, dark and light.
 | Strings and Swift reflection names in the binary | Setting labels, enum cases, type names, the spring table | Exact text; meaning inferred from names where §2 says "by name" |
 | Pixel measurement of the captures | Row heights, insets, corner radii | ±0.5 pt; radii are a circle fit, ±1 pt |
 | Dia's public docs and release notes | §3 | As cited |
+| Screen film of the navigation bar (`screencapture -v`, frames split out with ffmpeg) | Timings in §2.2, §2.14, §2.15 | One frame per 17 ms |
+| Test pages served from `127.0.0.1` with known colours, headers and slow images, opened in an incognito window so no extension recolours them | The colour rules of §2.14 | Seen; the rule behind them is inferred |
+| The loading indicator's Metal shader, disassembled (`xcrun metal-objdump --disassemble` on `BoostBrowser_NavigationBar.bundle/…/default.metallib`) | The glow's maths in §2.15 | Exact |
 
 Not read: which spring each view uses (the table in §2.11 is exact, its assignment to views is
-not), the hover-card delay (somewhere between 120 ms and 1.2 s), and anything about Dia's
-chat, skills, memory or billing beyond where they touch the URL bar.
+not), the hover-card delay (somewhere between 120 ms and 1.2 s), whether a profile's theme
+colour changes the loading glow (it was filmed in an incognito window only), and anything
+about Dia's chat, skills, memory or billing beyond where they touch the URL bar.
 
 ## 1. What Dia is doing
 
-Five ideas carry the whole design. Everything in §2 is one of them applied.
+Six ideas carry the whole design. Everything in §2 is one of them applied.
 
 1. **One input.** The URL field, the new-tab field and the chat box are the same control. It
    decides what you meant (go, search, ask) and says so on its one button before you press
@@ -39,6 +43,9 @@ Five ideas carry the whole design. Everything in §2 is one of them applied.
 5. **The list is the feedback.** A dragged tab is not represented by a line where it would go;
    it *is* in the list, and the other rows move out of its way. Hover shows what a row can do
    before a right-click is needed.
+6. **The bar belongs to the page.** It is painted in the page's colour, reads the page's
+   title, and shows the page loading as light along its own edge. The browser's colour stays
+   outside the card.
 
 ## 2. Dia, interaction by interaction
 
@@ -83,20 +90,52 @@ Coordinates are window points, origin top left, from a 1800 × 1080 window.
 - **Bottom of the sidebar**: a Chats button on the left, one dot per profile in the middle
   (14 wide, 12 pitch, the current one solid), a chevron on the right that opens Recent Tabs.
 
-### 2.2 The URL at rest
+### 2.2 The address, at rest and under the pointer
 
-- Plain text, left aligned straight after the reload button. No pill, no border, no lock, no
-  copy button.
-- **It is not the URL.** It is the host, whole, in full ink; then ` / `; then the *page's
-  title* in a dim ink: `docs.github.com / GitHub Docs`. The path, query and scheme are not
-  shown at all. Where the title says nothing the host does not (a bare `example.com` titled
-  "Example Domain" showed the host alone), only the host shows. View › Show Full URL shows the
-  real URL instead.
-- Pages Dia makes itself use the same two-part form with the inks swapped: a dim origin, a
-  slash, the page name bright ("Made with Dia / Start with Dia"). They are not editable: a
-  click and ⌘L do nothing.
-- Hovering it changes nothing visible. The whole strip from the reload button to the
-  extension icons is the click target.
+Plain text, left aligned straight after the reload button. No pill, no border, no lock, no
+copy button. **It is not the URL.** What it reads depends on where in the site the page is:
+
+| Page | The bar reads (bright, then dim) |
+|---|---|
+| `https://example.com/` | `example.com` |
+| `https://example.com/?x=1` | `example.com` `/?x=1` |
+| `https://docs.github.com/en/get-started` | `docs.github.com` ` / Get started with GitHub documentation` |
+| `http://127.0.0.1:8731/` | dim `http://`, `127.0.0.1`, `:8731` |
+| `http://127.0.0.1:8731/a/b?q=1`, titled "Bench" | dim `http://`, `127.0.0.1`, ` / Bench` |
+| a host that refused the connection | the URL, all of it dim |
+| a page Dia made | dim `Made with Dia`, ` / `, bright `Start with Dia`; not editable |
+
+The rules those rows show:
+
+- **At a site's root** the bar is the URL without `https://`: the host bright, a query or
+  fragment dim after it. The title is not shown.
+- **Anywhere deeper** it is the host, ` / `, and the page's *title* in the dim ink. The path
+  and the query are not shown, and neither is a port.
+- **`http:`** pages keep the scheme, dim, in front of the host. It is the only sign of a page
+  that is not secure; there is no icon.
+- **The title is tidied.** "Get started with GitHub documentation - GitHub Docs" reads
+  `Get started with GitHub documentation`: the site's name is cut from the end.
+  (`en.wikipedia.org/wiki/Sheep` read `Sheep`; the same article through `index.php?title=`
+  read `Sheep - Wikipedia`. The rule was not found.)
+- A new title replaces the old one in a single frame. Nothing animates.
+- Text too long for the bar is cut **on the left** with an ellipsis. With a long query at a
+  site's root that cut the host off the screen.
+- View › Show Full URL shows the real URL always.
+
+**Under the pointer** (filmed; the pointer has to move inside the bar, and then it happens
+in one frame, with no fade):
+
+1. A field appears round the text: from the reload button to 12 pt short of the window's
+   edge (in an incognito window, which has no buttons at the right), y 12 to 42 (30 tall), radius ≈8, filled a faint step off the bar's colour (`#f5f5f5`
+   on a white bar, `#171717` on a black one).
+2. The title gives way to the real path: `docs.github.com` `/en/get-started`. So the resting
+   bar says what the page is, and the hovered bar says where it is.
+3. Four icon buttons appear at the field's right end, 15 pt glyphs on a 26 pt pitch: a
+   bookmark ribbon, a split view, a link (copy), and sliders (site settings).
+4. The pointer is a text cursor: the field is a real text field (a right-click gives the
+   macOS text menu). A click opens the command bar (§2.3) with the URL selected.
+
+When the pointer leaves, all four go at once.
 
 ### 2.3 The command bar
 
@@ -381,6 +420,119 @@ chrome is a solid grey.
 reopen (a tab or a whole group) · ⇧⌘C copy URL · ⌥⇧⌘C copy URL as Markdown · ⌃⇧= split ·
 ⌃⇧] / ⌃⇧[ next / previous pane · ⌘O expand Peek · ⌘E chat · ⌃1… profile.
 
+### 2.14 The bar takes the page's colour
+
+The navigation bar is inside the page's card and is painted the page's colour, so page and
+bar read as one sheet with a hairline between them. Read from test pages with known colours.
+
+**Which colour**
+
+| The page | The bar |
+|---|---|
+| A flat body background: white, black, red, yellow, navy, mid grey | That colour, exactly |
+| A half-transparent red body | The red as it looks over white |
+| A white body under a coloured header (fixed, absolute or in the flow; 64 pt tall or 6 pt) | The header's colour |
+| A coloured block 500 pt tall as the first thing on a white page | The block's colour; white once it has scrolled away |
+| `<meta name="theme-color">`, three ways | Ignored every time; the bar took the body's or header's colour |
+| A gradient body, left to right or top to bottom | White |
+| No background, `color-scheme: light dark`, system dark | `#121212`, the dark page Chromium draws |
+
+So: the colour of whatever sits along the page's top edge, when that is one flat colour;
+white when it is not. It is not read from pixels (the top-to-bottom gradient's first row is
+one colour, and was refused); it behaves like reading the background colour of the element
+at the top of the page. That is inferred.
+
+**When**
+
+- On a navigation the bar changes in the same frame as the page's first paint. No fade
+  between two pages.
+- A page that recolours itself is followed in the same frame, or with a fade of about 0.1 s.
+- Scrolling re-reads it. A header in the flow scrolled away: the bar was white 60 ms later.
+  Scrolled back: the bar began to change 150 ms after the header reappeared and took 120 ms.
+
+**The ink is worked out from the colour**
+
+| Bar | Text and icons | Dim text |
+|---|---|---|
+| White | black α0.80 | black α0.30 |
+| Black | white α0.80 | white α0.30 |
+| Anything up to about `#c0c0c0` in lightness: mid grey, red, green, orange, light blue | white α0.70 | white α0.25 |
+| Lighter than that: yellow, lime, cyan, pale green | black α0.70 | black α0.25 |
+| Near-white greys (`#d0d0d0` and up) | a softer dark grey (`#696969` on `#f0f0f0`) | 48 levels under the bar |
+
+The flip from light ink to dark is between `#c0c0c0` and `#d0d0d0`: Dia keeps white text on
+everything but the palest pages. On `#c0c0c0` that is `#ececec` on `#c0c0c0`, a contrast of
+about 1.5 to 1.
+
+**What else follows the colour**
+
+- The hairline under the bar: 8 levels lighter than the bar on dark and middling colours, 8
+  darker on light ones.
+- The hover field (§2.2) and the Chat capsule: tints of the bar's colour.
+- An extension that recolours pages changes what the bar reads; the bar follows the page as
+  drawn, not as written.
+- Only the card was seen to change. (These pages were read with Auto-Hide Tabs on, so the
+  sidebar was not on screen beside them.) With tabs on top the active tab joins the bar ("We extend the color of the page up into the active tab UI", §3).
+
+Settings › Tabs has the switch: "Extend website color into tab bar" (`colorMatchingEnabled`).
+By name only: a `TopBarColorCache` in the preferences (so a colour may be shown before a page
+has painted; not tested) and `rootBackgroundColor` in each page's state.
+
+### 2.15 Loading
+
+Three things happen, and none of them is a progress bar.
+
+1. **The address** changes to the new URL the moment the navigation starts.
+2. **The reload button** becomes ✕ about 0.2 s in, and turns back about 0.5 s after the load
+   ends. Both are cuts.
+3. **A glow** runs along the bottom edge of the address field: the same rounded rectangle the
+   hover shows (§2.2), clipped to its corners, whether or not the pointer is there.
+
+The glow is one fragment shader (`loadingIndicatorFragment`). Its maths, from the
+disassembly, with `x` and `y` running 0 to 1 across and down the field:
+
+```
+aspect = width / height
+head   = min(x, progress)
+d      = distance((x · aspect, y), (head · aspect, 1))     // to the bottom edge
+glow   = (0.45 · intensity / d) ^ 0.6
+tail   = clamp(1 − progress + x ^ mix(0.9, 1, x), 0, 1)
+alpha  = 0.15 · tail · glow
+colour = mix(mix(primary, secondary, progress), primary, x)
+shine  = 1 − clamp(|head − cycleProgress| / 0.3, 0, 1)
+colour = mix(colour, white, 0.4 · shine)
+out    = (colour · alpha, alpha)                           // premultiplied
+```
+
+In words:
+
+- A line of light on the field's bottom edge, from the left as far as `progress`.
+- Haze above it that never quite ends: for a field 30 pt tall the alpha is 0.72 one point
+  above the line, 0.37 at 3 pt, 0.24 at 6 pt, 0.14 half-way up and 0.09 at the top.
+- The left end fades as `progress` grows. At 1 the line runs from nothing at the left to full
+  strength at the right: a comet with its head at the right-hand end.
+- A band of white, 30% of the field either side of its centre and 40% strong at the centre,
+  travels along the line at `cycleProgress`.
+
+Filmed on a page held open for four seconds by a slow image:
+
+| Since the navigation began | |
+|---|---|
+| 0 | The address changes. The line starts at the left |
+| 50 ms | The head is 60% of the way across |
+| 100 ms | 97% |
+| 200 ms | Arrived. Reload becomes ✕. `progress` is not the page's progress: it gets here in 0.2 s whatever the page is doing |
+| 450 ms – 1.0 s | The first shine crosses, left to right |
+| every 1.5 s after | Another shine: 0.55 s of travel, 0.95 s of rest |
+| The load ends | The glow fades where it is, over 0.35 s. Nothing runs off the end |
+| 0.5 s after that | ✕ becomes reload |
+
+A page that loads at once still gets the sweep and the fade: about 0.7 s of light.
+
+Colour, in an incognito window: the line is `#26a8ff` at its right end and a deeper blue
+toward the left; the same blue over white, black and red bars. Over white the haze is a pale
+blue wash (`#f4f8fe` at the top of the field, `#bfdbff` beside the line).
+
 ## 3. Dia in its own words
 
 Dia has no documentation site; `diabrowser.com/help` is a chat agent. The record is the
@@ -410,10 +562,10 @@ the day.
 - "Instead of showing you a long URL string, in Dia's URL bar we display the page title… The
   domain remains visible for recognition and security" (the essay). Release-note frames show
   it: the host alone at a site's root, otherwise `host / Page title` with the two parts in
-  different inks. §2.2 saw the root form and, on Dia's own pages, the two-part form.
+  different inks. §2.2 has the whole table.
 - The essay (2025) says the bookmark button and site settings "only appear when you hover
-  over the URL", and that hover shows the URL for editing inline. In 1.60.1 hover showed
-  nothing after 900 ms; a click was needed. Either it changed or the delay is longer.
+  over the URL", and that hover shows the URL for editing inline. 1.60.1 does exactly that
+  (§2.2).
 - "Our navigation bar uses custom machine learning to route your input to a website, a Google
   search, a LLM-only result, or a LLM result that also uses and summarizes web data" (the
   essay). Since CL 1.50.0 "a much smaller on-device model routes between Chat and Google".
@@ -495,6 +647,9 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
 | | Dia | baa now | Gap |
 |---|---|---|---|
 | URL at rest | `host / Page title` as bare text, left, after the nav buttons | centred pill, 26 tall, host only, with env badge, copy button, lock (`browser/header.rs:157`) | restyle; the title part is new |
+| URL under the pointer | a field, the real path, four actions (§2.2) | the pill tints; copy and site buttons always show | restyle |
+| Bar colour | the page's (§2.14) | the Space's glass, above the page's card | new; the one piece that needs the engine |
+| Loading | a glow along the field's edge (§2.15); ✕ for reload | a 2 px accent bar, 30% wide, sliding across every 1.1 s (`browser/header.rs:243`); ✕ for reload already | restyle |
 | URL → bar | grows in place from the text | separate floating card at 17% down (`command_bar.rs:777`) | new |
 | Bar selection | neutral fill, 40 rows | accent-filled pill, white text, 42 rows | restyle |
 | Intent | icon + named button + caret colour | a hint word at the row's edge | new |
@@ -521,7 +676,10 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
 
 **Take from Dia**, as it is:
 
-- The URL as bare text, `host / Page title`, that grows into the bar in place.
+- The URL as bare text, `host / Page title`, that grows into the bar in place; under the
+  pointer, the real path and the page's actions.
+- The bar in the page's colour.
+- Loading as a glow along the address, with Dia's timings.
 - The bar's one button that names what Return does.
 - Inline completion, ↓ rewriting the field, Tab to accept.
 - One container, pinned or not, with the chevron after the title and ✕ on hover.
@@ -532,11 +690,13 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
 
 **Where baa is not Dia** (the spin):
 
-1. **The window is a Space, not grey glass.** Dia's chrome is neutral so the page's colour
-   can take the navigation bar. baa's window is the Space's gradient and stays so. Every Dia
-   token that is "white or black at an alpha" lands on baa's `glass` / `hover` /
-   `glass_strong`, which already are that, so cards and pills are tinted by the Space under
-   them for free.
+1. **The window is a Space; the card is the page's.** Dia's window is neutral grey glass.
+   baa's sidebar and window stay the Space's gradient, and every Dia token that is "white or
+   black at an alpha" lands on baa's `glass` / `hover` / `glass_strong`, which already are
+   that, so cards and pills are tinted by the Space under them for free. The page's card,
+   header included, takes the page's colour as Dia's does (user, 2026-12-09). Where Dia
+   falls back to white (a gradient, an image, no page yet) baa falls back to the Space's
+   glass, so a page that cannot be matched still looks like baa.
 2. **Group colours come from the Space.** Not Chrome's eight fixed hues. A group's colour is
    a hue step round the wheel from the Space's own accent, held in the Space's lightness and
    chroma band (`theme.rs` already squeezes colours into a band per look). Eight swatches,
@@ -573,18 +733,29 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
    - Control and bidi characters are stripped, as `browser/hover.rs` does; one line; the
      separator is baa's, a slash the title cannot supply.
    - The warning for a page that is not secure stays in the line, left of the host, and so
-     does the env badge. Dia shows no security state at rest.
+     does the env badge. Dia's only sign is a dim `http://`.
+   - At a site's root the host stands alone. Under the pointer the title gives way to the
+     real path, as in Dia. Dia cuts an over-long address on the left and can lose the host;
+     baa cuts the path or title on the right and never the host for their sake.
 7. **No chat in the bar.** baa's bar goes and searches. `@` and `/` and the amber mode are
    Dia's product, not its manners (§7 D5).
-8. **ASCII Chrome keeps up.** Every new piece has its box-drawing form: a group is a framed
+8. **The host is always readable.** Dia chooses light or dark text by the bar's lightness and
+   lands at 1.5 to 1 on a pale grey page. The bar's colour is the page's to choose, and the
+   host is what tells the user whose page it is, so in baa the ink is whichever of dark and
+   light contrasts more with the colour, pushed further until the host is at 4.5 to 1 or
+   better. The not-secure mark and the env badge sit on chips of their own colour. A security
+   prompt never takes the page's colour.
+9. **The glow is the Space's.** Dia's loader is one blue everywhere. baa's line is the Space's
+   accent, with the white shine.
+10. **ASCII Chrome keeps up.** Every new piece has its box-drawing form: a group is a framed
    box with its name in the top rule, the bar's button is `[ GO ↵ ]`, a dragged row is the
    `▌` row moving.
 
 ## 6. Plan
 
 Each phase lands on `main` by itself, builds, and passes `cargo test` for the crates it
-touches. Owners are CLAUDE.md's: `baa-ui` unless a phase says otherwise. No phase touches the
-engine, `baa-web`'s `WebHost` or the ABI.
+touches. Owners are CLAUDE.md's: `baa-ui` unless a phase says otherwise. Phases 1 to 10
+touch neither the engine nor the ABI. Phase 11 does: one new event.
 
 ### Phase 1 — Tokens and springs
 
@@ -601,11 +772,18 @@ engine, `baa-web`'s `WebHost` or the ABI.
 ### Phase 2 — The URL as text, growing into the bar
 
 - `browser/header.rs`: the address is left-aligned text after the window controls, no pill
-  fill at rest; hover fades the pill in (so it still reads as a control, which Dia's does
-  not). It reads `host / Page title` under the rules of §5.6: one pure function,
+  fill at rest. It reads `host / Page title` under the rules of §5.6: one pure function,
   `address_parts(url, title, state) -> (host, Option<title>)`, beside `host_of`, with the
-  rules as a table test. Env badge and the not-secure mark stay, left of the host. The copy
-  button and the site button move into the open bar's tool row.
+  rules as a table test. Env badge and the not-secure mark stay, left of the host.
+- The forms are §2.2's: the host alone at a site's root, `host / title` deeper, and under the
+  pointer the host and the real path. The title is tidied by one pure function,
+  `clean_title(title, host)`: split on ` - `, ` | `, ` · `, ` – ` and ` — `, and drop the last
+  or first piece when its letters and digits contain one of the host's labels (the top-level
+  one aside) or are contained in one. A title that is nothing but the site's name is kept.
+  Table test: "Sheep - Wikipedia", "… - GitHub Docs", "GitHub", a title with no separator.
+- Under the pointer: the field (30 tall, radius 8, `hover` fill), the path in place of the
+  title, and four actions at its right end: Favourite, Split, Copy Link, Site settings. They
+  replace today's always-shown copy and site buttons. The not-secure mark never hides.
 - A new title fades in as a new host does now (220 ms); the host does not move when it does.
 - `command_bar.rs`: `Mode::Address` no longer drops in at 17%. It opens from the header's
   rectangle: same left edge and text baseline as the host, growing down and outward
@@ -623,8 +801,7 @@ engine, `baa-web`'s `WebHost` or the ABI.
 
 - Rows 40 tall; the selection is `surface::key` (neutral), not `accent`; text stops turning
   white under it. Accent moves to the caret and the primary button.
-- Tool row under the list: copy link and site controls on the left (Address mode), the
-  primary button on the right. Its label is the selected row's verb, already computed for the
+- Tool row under the list, with the primary button on the right. Its label is the selected row's verb, already computed for the
   hint (`command_bar.rs:691`): "Go", the engine's name, "Switch", "Restore", "Run", "Show".
 - Leading icon in the input follows the selected row.
 - Inline completion: when row 0 after the typed item is a URL that starts with the query
@@ -744,10 +921,65 @@ engine, `baa-web`'s `WebHost` or the ABI.
   Clear Today does.
 - ⌘⇧T restores a closed group whole.
 
+### Phase 10 — The loading glow
+
+- `browser/header.rs`: the sliding 2 px bar goes. In its place, in the address field's
+  rectangle (Phase 2), the glow of §2.15, in the Space's accent.
+- gpui views have no fragment shaders, so it is drawn from quads in one `canvas`, clipped to
+  the field's corners: a 1 pt line along the bottom, clear at the left to full accent at the
+  right; above it three stacked two-stop gradients that follow the shader's fall-off (alpha
+  0.72 at 1 pt, 0.37 at 3, 0.24 at 6, 0.14 at 15, 0.09 at 30), each multiplied by the same
+  left-to-right tail; and a white band 60% of the field wide, 40% at its centre, for the
+  shine. `// ponytail:` quads standing in for Dia's shader; a shader if gpui gains one.
+- One clock, Dia's numbers: sweep 200 ms, easing out; first shine at 450 ms, 550 ms across,
+  every 1.5 s; fade 350 ms when `LoadingChanged(false)` arrives. A load that ends early still
+  finishes its sweep first.
+- `LoadingChanged(bool)` is all it needs: Dia's glow does not show real progress either.
+- Reduce Motion: the line appears and goes, with no sweep and no shine. ASCII Chrome: the
+  field's bottom rule fills with `━` left to right, and one `╸` travels it.
+- Tests: the glow is there while a page loads and gone 350 ms after; a load that ends at 50 ms
+  still shows the whole sweep (on the test clock); Reduce Motion draws no shine.
+
+### Phase 11 — The page's colour in the bar (engine orchestrator, `baa-web`, `baa-ui`)
+
+- **Engine** (`chromium/baa/tab.mm`, `baa.h`, ABI 18): one new tab event, the top colour: an
+  RGB, or none. It reports the colour painted along the top edge of the page when that edge
+  is one flat colour, and none otherwise; after the first paint of a navigation, when it
+  changes, and no more than ten times a second while the page scrolls; for the visible tab
+  only. The plan's choice is a one-row read-back of the page's surface, because it reports
+  what is painted however it was painted (a header, an image, a gradient whose first row is
+  flat) and runs no script in the page. Chromium's own root background colour is cheaper and
+  misses headers. Which calls do this in the pinned tree is the engine owner's to settle;
+  nothing here names one. `ci.sh` gains two `.expect` cases: a red page reports red, a
+  left-to-right gradient reports none.
+- **`baa-web`**: `PageEvent::TopColor(Option<[u8; 3]>)` and the last value on the page. The
+  mock host gets a setter for tests. No other change to `WebHost`: the page's top corners are
+  squared with the `set_square_corners` it already has.
+- **`baa-ui`**:
+  - The header joins the page's card: same colour, square where they meet, the card's radius
+    on the header's top corners, a hairline between.
+  - `theme.rs`: `bar_inks(colour) -> (ink, dim, rule)` under the floor of §5.8. Test: for
+    every colour on a 16-step grid of the RGB cube, the host's ink is at 4.5 to 1 or better
+    and the dim ink at 3 to 1.
+  - No colour (none reported, a page baa draws itself, an error page, no page): the Space's
+    glass, as now.
+  - A change fades over 120 ms and at most one is taken every 100 ms, so a page cannot
+    strobe the bar. Reduce Motion: it cuts.
+  - In a split, the header takes the focused pane's colour.
+  - ASCII Chrome does not take page colours.
+- **Setting** (`baa-model/src/settings.rs`, Settings › Appearance): "Pages colour the
+  toolbar", on.
+- The colour is page-supplied and treated as that: it is a colour and nothing else, it is
+  never stored, and nothing but the header's fill, ink and hairline is derived from it.
+  Prompts, the not-secure mark and the env badge do not read it. Tests in `tests.rs`: a
+  security prompt over a coloured header keeps its own surface; a page reporting a new colour
+  every frame moves the bar at most ten times a second.
+
 ### Order and size
 
 1 → 2 → 3 are the URL bar and can ship before any model change. 4 → 5 → 6 are groups and
-must go in that order. 7 and 8 need 5. 9 needs 6. Phases 2, 3, 5 and 7 are the large ones.
+must go in that order. 7 and 8 need 5. 9 needs 6. 10 needs 2. 11 needs 2 and an engine build,
+and nothing else waits on it. Phases 2, 3, 5 and 7 are the large ones.
 
 ## 7. Decisions for the user
 
@@ -763,3 +995,7 @@ must go in that order. 7 and 8 need 5. 9 needs 6. Phases 2, 3, 5 and 7 are the l
 | D8 | ⌥⌘K for Round Up (Dia's Clean Up Tabs key)? | Yes |
 | D9 | Decided (user, 2026-12-09): the address reads `host / Page title`. Open: drop the title when it names another site (§5.6), or show it as Dia does? | Drop it |
 | D10 | Round Up groups by site. Should it ask the on-device model to group by topic instead? | By site; topic grouping only if by-site proves too blunt |
+| D11 | Decided (user, 2026-12-09): the bar takes the page's colour. Open: what an unmatched page gets | The Space's glass (Dia: white) |
+| D12 | Text on a page-coloured bar: Dia's look (white on anything but the palest, down to 1.5 to 1) or a 4.5 to 1 floor (§5.8)? | The floor |
+| D13 | The loading glow's colour: the Space's accent, or Dia's blue everywhere? | The Space's accent |
+| D14 | The four actions under the pointer | Favourite, Split, Copy Link, Site settings |
