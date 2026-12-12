@@ -38,6 +38,11 @@ pub(crate) struct AutoGroups {
     pub(crate) namer: Namer,
     /// Each group's size when it was last named: it is named again once it has doubled.
     named_at: HashMap<FolderId, usize>,
+    /// Each group's tabs that had no title when it was last named: the first title one of
+    /// them gets names the group again, once per tab.
+    untitled: HashMap<FolderId, HashSet<TabId>>,
+    /// Groups to name again once the call out for them answers.
+    again: HashSet<FolderId>,
 }
 
 impl<H: WebHost> Browser<H> {
@@ -150,6 +155,8 @@ impl<H: WebHost> Browser<H> {
         let Some(f) = self.session.folder(folder).filter(|f| f.auto) else { return };
         let private = self.session.space(f.space).is_some_and(|s| s.ephemeral);
         self.autogroup.named_at.insert(folder, self.session.folder_tabs(folder).count());
+        let untitled = self.session.folder_tabs(folder).filter(|t| t.title.is_empty()).map(|t| t.id).collect();
+        self.autogroup.untitled.insert(folder, untitled);
         self.name_by_rule(folder);
         if private || !self.settings.groups.name_on_mac || !(self.autogroup.namer.ready)() {
             return;
@@ -168,6 +175,9 @@ impl<H: WebHost> Browser<H> {
     /// The model's answer, cleaned; none, or nothing left once cleaned, keeps the rule's name.
     fn named(&mut self, folder: FolderId, answer: Option<(String, Option<String>)>, cx: &mut Context<Self>) {
         self.naming.remove(&folder);
+        if self.autogroup.again.remove(&folder) {
+            return self.name_group(folder, cx);
+        }
         match answer.map(|(n, e)| (group_name::clean(&n), e)).filter(|(n, _)| !n.is_empty()) {
             Some((name, emoji)) => {
                 let emoji = group_emoji(&name, emoji.as_deref(), true).filter(|_| self.settings.groups.emoji);
@@ -177,6 +187,21 @@ impl<H: WebHost> Browser<H> {
         }
         self.save();
         cx.notify();
+    }
+
+    /// A tab's page gave it a title: a ⌘-clicked tab has none until it is first shown, so its
+    /// group was named from the opener alone, and is named again now from both.
+    pub(crate) fn on_title_for_group(&mut self, id: TabId, cx: &mut Context<Self>) {
+        let Some(folder) = self.session.tab(id).filter(|t| !t.title.is_empty()).and_then(|t| t.folder) else { return };
+        if !self.autogroup.untitled.get_mut(&folder).is_some_and(|tabs| tabs.remove(&id)) {
+            return;
+        }
+        match self.naming.contains(&folder) {
+            true => {
+                self.autogroup.again.insert(folder);
+            }
+            false => self.name_group(folder, cx),
+        }
     }
 
     fn name_by_rule(&mut self, folder: FolderId) {

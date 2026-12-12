@@ -71,6 +71,7 @@ fn menus() -> Vec<Menu> {
         ]),
         Menu::new("File").items([
             a("New Tab", CommandBar),
+            a("New Tab in Group", NewTabInGroup),
             a("New Window", NewWindow),
             a("New Space", NewSpace),
             a("New Incognito Window", NewIncognitoWindow),
@@ -131,6 +132,7 @@ fn menus() -> Vec<Menu> {
             a("Split View", SplitView),
             a("Picture in Picture", PictureInPicture),
             Sep,
+            a("Round Up Tabs", RoundUpTabs),
             a("Clear Today", ClearToday),
         ]),
         Menu::new("The Fold").items([

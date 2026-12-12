@@ -376,3 +376,77 @@ fn a_private_window_cannot_write_the_grouping_switches(cx: &mut TestAppContext) 
     assert!(p.read_with(pcx, |p, _| p.settings_window.is_none()), "no settings window of its own");
     assert!(b.read_with(pcx, |b, _| b.settings_window.is_some()), "the regular window's opens instead");
 }
+
+/// `tab` is shown, as a click on its row does, and its page gives it `title`.
+fn titled(b: &B, cx: &mut VisualTestContext, tab: TabId, title: &str) {
+    b.update_in(cx, |b, window, cx| {
+        b.session.activate_tab(tab, now());
+        b.sync(window, cx);
+    });
+    let page = b.read_with(cx, |b, _| b.pages[&tab].0.clone());
+    page.update(cx, |_, cx| cx.emit(PageEvent::TitleChanged(title.into())));
+}
+
+#[gpui::test]
+fn the_name_improves_once_the_new_tab_has_its_title(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let asked = Arc::new(Mutex::new(0));
+    let count = asked.clone();
+    b.update(cx, |b, _| {
+        b.autogroup.namer = Namer {
+            ready: || true,
+            name: Arc::new(move |tabs| {
+                *count.lock().unwrap() += 1;
+                Some((format!("{} titled", tabs.iter().filter(|(_, t)| !t.is_empty()).count()), None))
+            }),
+        }
+    });
+    let opener = open(&b, cx, "https://a.example/", "A");
+    let new = cmd_click(&b, cx, opener, "https://b.example/");
+    let g = group_of(&b, cx, opener).unwrap();
+    // The title comes while the first call is still out: it is asked again after, not beside it.
+    titled(&b, cx, new, "B");
+    assert!(b.read_with(cx, |b, _| b.naming.contains(&g)));
+    cx.run_until_parked();
+    assert_eq!(name(&b, cx, g).0, "2 titled");
+    assert_eq!(*asked.lock().unwrap(), 2);
+    assert!(b.read_with(cx, |b, _| b.naming.is_empty()));
+    titled(&b, cx, new, "B again");
+    cx.run_until_parked();
+    assert_eq!(*asked.lock().unwrap(), 2, "once per tab");
+}
+
+#[gpui::test]
+fn a_user_rename_before_the_title_comes_wins(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let asked = model(&b, cx, Some(("Model", None)));
+    let opener = open(&b, cx, "https://a.example/", "A");
+    let new = cmd_click(&b, cx, opener, "https://b.example/");
+    cx.run_until_parked();
+    let g = group_of(&b, cx, opener).unwrap();
+    b.update(cx, |b, _| b.session.rename_folder(g, "Mine"));
+    titled(&b, cx, new, "B");
+    cx.run_until_parked();
+    assert_eq!(name(&b, cx, g).0, "Mine");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
+#[gpui::test]
+fn in_a_private_space_the_title_renames_by_rule_only(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let asked = model(&b, cx, Some(("Model", None)));
+    b.update_in(cx, |b, window, cx| {
+        let id = b.session.add_ephemeral_space("Incognito", b.host.ephemeral_profile());
+        b.activate_space(id, window, cx);
+    });
+    let opener = open(&b, cx, "https://github.com/rust-lang/rust", "rust-lang/rust");
+    let new = cmd_click(&b, cx, opener, "https://github.com/tokio-rs/tokio");
+    cx.run_until_parked();
+    let g = group_of(&b, cx, opener).unwrap();
+    assert_eq!(name(&b, cx, g).0, "Github", "only the domain to go on");
+    titled(&b, cx, new, "tokio-rs/tokio · GitHub");
+    assert!(b.read_with(cx, |b, _| b.naming.is_empty()));
+    cx.run_until_parked();
+    assert_eq!(name(&b, cx, g).0, "GitHub", "the site's own spelling, from the new title");
+    assert!(asked.lock().unwrap().is_empty());
+}

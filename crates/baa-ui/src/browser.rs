@@ -899,6 +899,7 @@ impl<H: WebHost> Browser<H> {
                         log::error!("recording history: {e}");
                     }
                 }
+                self.on_title_for_group(id, cx);
             }
             // The engine reports no icon whenever a navigation starts. A pinned tab keeps the
             // one it has, also when the page never brings another (offline, an error page).
