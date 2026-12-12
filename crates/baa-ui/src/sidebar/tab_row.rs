@@ -215,7 +215,7 @@ impl<H: WebHost> Browser<H> {
                 close_key,
                 cx,
             ));
-        feel(row, key, cx)
+        self.card_target(id, feel(row, key, cx), cx)
     }
 
     /// A playing or muted tab's speaker; clicking it mutes or unmutes.

@@ -333,6 +333,7 @@ pub struct Browser<H: WebHost> {
     /// Claude's tool server: clients, approvals, the chat panel (PLAN-m4-features D).
     pub(crate) agent: crate::agent::Agent<H>,
     pub(crate) hover_url: Option<(TabId, String)>,
+    pub(crate) hover_card: crate::sidebar::HoverCard,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
     /// `None` in a private window or with mail off.
     pub(crate) mail: Option<crate::mail::MailUi<H>>,
@@ -561,6 +562,7 @@ impl<H: WebHost> Browser<H> {
             last_frame: cx.background_executor().now(),
             agent: Default::default(),
             hover_url: None,
+            hover_card: Default::default(),
             actions: HashMap::new(),
             mail: None,
             _actions_changed: actions_changed,
@@ -1536,6 +1538,7 @@ impl<H: WebHost> Render for Browser<H> {
             (Some(sidebar), Some(self.render_reveal(None, &theme)))
         };
         let peek = self.render_peek(window, cx);
+        let hover_card = self.render_hover_card(window, cx);
         let bar = match (&self.bar, &self.closing_bar) {
             (Some(bar), _) => Some(self.render_command_bar(bar, true, &theme, window, cx)),
             (None, Some(bar)) => Some(self.render_command_bar(bar, false, &theme, window, cx)),
@@ -1562,7 +1565,8 @@ impl<H: WebHost> Render for Browser<H> {
             .child({
                 // Every move in the window, even over overlays that occlude the root.
                 let track = cx.listener(|this, e: &gpui::MouseMoveEvent, window, cx| {
-                    this.track_reveal(e.position, window, cx)
+                    this.track_reveal(e.position, window, cx);
+                    this.track_card(e.position, cx);
                 });
                 gpui::canvas(|_, _, _| {}, move |_, _, window, _| {
                     window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, cx| {
@@ -1604,6 +1608,7 @@ impl<H: WebHost> Render for Browser<H> {
             )
             .children(reveal.into_iter().flatten())
             .children(peek)
+            .children(hover_card)
             .children(bar)
             .children(self.render_toast(cx))
             .children(self.render_new_tab_cue())

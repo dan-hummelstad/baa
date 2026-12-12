@@ -20,7 +20,7 @@ icons!(
     "file-video-camera", "flag", "folder", "folder-open", "git-pull-request", "globe", "history", "hourglass", "house", "import", "inbox",
     "key-round", "languages", "link", "list-filter", "loader-circle", "lock", "mail", "mail-open", "map-pin", "maximize-2", "megaphone", "message-circle", "mic", "minus", "moon-star",
     "panel-left", "paperclip", "pause", "pencil-line", "picture-in-picture-2", "pin", "pin-off", "play", "plus", "printer", "puzzle", "rotate-cw", "rss", "search", "send", "settings",
-    "skip-forward", "sliders-horizontal", "sparkles", "square", "sun", "terminal", "trash-2", "triangle-alert", "user", "users", "volume-2", "volume-x", "x",
+    "skip-forward", "sliders-horizontal", "sparkles", "square", "star", "sun", "terminal", "trash-2", "triangle-alert", "user", "users", "volume-2", "volume-x", "x",
     "bold", "italic", "underline", "strikethrough", "subscript", "superscript", "list", "list-ordered", "indent-increase", "indent-decrease",
     "text-align-start", "text-align-center", "text-align-end", "text-align-justify", "undo-2", "redo-2", "image", "table", "text-quote", "smile",
     "baseline", "highlighter", "remove-formatting", "paintbrush", "case-sensitive", "pilcrow-left", "pilcrow-right", "list-collapse", "a-arrow-up",

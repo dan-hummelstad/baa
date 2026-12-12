@@ -1,0 +1,209 @@
+//! The sidebar in motion: the hover card, dragging, the flyout (PLAN-dia.md Phases 7 and 8).
+
+use std::time::Duration;
+
+use baa_model::{Store, TabId, Zone};
+use baa_web::{Dialog, DialogKind, PageEvent};
+use gpui::{point, px, Bounds, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
+
+use crate::{mock::MockHost, sidebar::hover_card::DELAY, Browser};
+
+fn browser(cx: &mut TestAppContext) -> (Entity<Browser<MockHost>>, &mut VisualTestContext) {
+    cx.update(crate::init);
+    cx.add_window_view(|window, cx| Browser::new(MockHost::new(cx), Store::open(":memory:").unwrap(), window, cx))
+}
+
+/// Opens a tab per site; the Today tabs, newest first.
+fn open(b: &Entity<Browser<MockHost>>, sites: &[&str], cx: &mut VisualTestContext) -> Vec<TabId> {
+    for site in sites {
+        cx.simulate_keystrokes("secondary-t");
+        cx.simulate_input(site);
+        cx.simulate_keystrokes("enter");
+    }
+    settle(cx);
+    b.read_with(cx, |b, _| b.session().tabs(b.session().active_space().unwrap(), Zone::Today).map(|t| t.id).collect())
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..40 {
+        wait(cx, 33);
+    }
+}
+
+fn wait(cx: &mut VisualTestContext, ms: u64) {
+    cx.executor().advance_clock(Duration::from_millis(ms));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+fn selector(prefix: &str, id: TabId) -> &'static str {
+    Box::leak(format!("{prefix}{}", id.0).into_boxed_str())
+}
+
+fn row_of(cx: &mut VisualTestContext, tab: TabId) -> Bounds<Pixels> {
+    cx.debug_bounds(selector("tab-row:", tab)).unwrap_or_else(|| panic!("no row for {tab:?}"))
+}
+
+fn card(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds("hover-card")
+}
+
+/// The card shows `tab`: its own actions are drawn.
+fn shows(cx: &mut VisualTestContext, tab: TabId) -> bool {
+    cx.debug_bounds(selector("card-copy-", tab)).is_some()
+}
+
+fn rest_on(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// Rests on `tab`'s row until its card is up and still.
+fn card_for(cx: &mut VisualTestContext, tab: TabId) -> Bounds<Pixels> {
+    let at = row_of(cx, tab).center();
+    rest_on(cx, at);
+    wait(cx, DELAY.as_millis() as u64 + 10);
+    settle(cx);
+    card(cx).expect("the card is up")
+}
+
+#[gpui::test]
+fn the_card_waits_then_shows_beside_its_row_over_the_page(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let row = row_of(cx, tabs[1]);
+    rest_on(cx, row.center());
+    wait(cx, DELAY.as_millis() as u64 - 100);
+    assert!(card(cx).is_none(), "not before the delay");
+    wait(cx, 110);
+    settle(cx);
+    let card = card(cx).expect("up after the delay");
+    assert!(shows(cx, tabs[1]));
+    let page = b.read_with(cx, |b, _| b.page_area.get());
+    assert!(card.left() >= page.left() && card.left() <= page.left() + px(12.), "past the sidebar, on the page: {card:?} {page:?}");
+    assert!((card.top() - row.top()).abs() < px(1.), "level with the row: {card:?} {row:?}");
+}
+
+#[gpui::test]
+fn from_row_to_row_it_follows_without_a_second_wait(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example"], cx);
+    let first = card_for(cx, tabs[0]);
+    let next = row_of(cx, tabs[1]);
+    rest_on(cx, next.center());
+    assert!(shows(cx, tabs[1]), "at once, no delay");
+    settle(cx);
+    let moved = card(cx).unwrap();
+    assert!(!shows(cx, tabs[0]), "the first tab's face has faded out");
+    assert!((moved.top() - next.top()).abs() < px(1.) && moved.top() > first.top(), "it glided down to the row: {first:?} {moved:?} {next:?}");
+}
+
+#[gpui::test]
+fn it_stays_while_the_pointer_heads_for_it_and_goes_when_the_pointer_leaves_both(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let up = card_for(cx, tabs[1]);
+    let row = row_of(cx, tabs[1]);
+    rest_on(cx, point(row.right() - px(2.), row.center().y));
+    // Off the row and onto the page, on the way to the card.
+    rest_on(cx, point(up.left() - px(2.), up.center().y));
+    assert!(shows(cx, tabs[1]), "on its way");
+    rest_on(cx, up.center());
+    wait(cx, 400);
+    assert!(shows(cx, tabs[1]), "over the card it stays");
+    rest_on(cx, point(up.right() + px(200.), up.bottom() + px(200.)));
+    settle(cx);
+    assert!(card(cx).is_none(), "gone with the pointer");
+}
+
+#[gpui::test]
+fn the_host_is_whole_or_cut_on_the_left_inside_the_card(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let long = format!("{}.evil.example", "a".repeat(400));
+    b.update(cx, |b, _| b.session.tab_mut(tabs[1]).unwrap().url = format!("https://bank.example@{long}/login"));
+    let card = card_for(cx, tabs[1]);
+    let host = cx.debug_bounds("hover-card-host").unwrap();
+    assert!(host.left() >= card.left() && host.right() <= card.right(), "cut to the card: {host:?} in {card:?}");
+}
+
+#[test]
+fn the_card_text_is_the_real_host_and_the_title_without_tricks() {
+    let (title, host) = crate::sidebar::hover_card::card_text("Sign in\u{202E}moc.knab\n\u{0007}", "https://bank.example:pw@www.evil.example:8443/x");
+    assert_eq!(host, "evil.example:8443");
+    assert_eq!(title, "Sign inmoc.knab");
+}
+
+#[test]
+fn the_path_to_the_card_is_the_wedge_from_where_the_pointer_left() {
+    use crate::sidebar::hover_card::toward;
+    let card = Bounds::new(point(px(300.), px(100.)), gpui::size(px(260.), px(116.)));
+    let from = point(px(250.), px(110.));
+    assert!(toward(from, point(px(290.), px(150.)), card), "diagonally down to it");
+    assert!(toward(from, point(px(270.), px(112.)), card), "straight across");
+    assert!(!toward(from, point(px(250.), px(150.)), card), "straight down is to the next row");
+    assert!(!toward(from, point(px(240.), px(110.)), card), "back into the sidebar");
+    assert!(!toward(from, point(px(260.), px(200.)), card), "steeper than the card's corner");
+}
+
+fn alert() -> Dialog {
+    Dialog {
+        id: 1,
+        kind: DialogKind::Alert,
+        message: "hi".into(),
+        default_text: String::new(),
+        title: String::new(),
+        ok_label: String::new(),
+        cancel_label: String::new(),
+        check_label: String::new(),
+    }
+}
+
+#[gpui::test]
+fn a_prompt_hides_it_at_once(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    card_for(cx, tabs[1]);
+    let page = b.read_with(cx, |b, _| b.pages[&tabs[0]].0.clone());
+    page.update(cx, |_, cx| cx.emit(PageEvent::Dialog(alert())));
+    cx.run_until_parked();
+    assert!(card(cx).is_none(), "not beside a dialog");
+    let at = row_of(cx, tabs[0]).center();
+    rest_on(cx, at);
+    wait(cx, DELAY.as_millis() as u64 + 10);
+    assert!(card(cx).is_none(), "nor shown while one is up");
+}
+
+#[gpui::test]
+fn a_drag_hides_it_at_once(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    card_for(cx, tabs[1]);
+    let start = row_of(cx, tabs[1]).center();
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(start + point(px(0.), px(8.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(card(cx).is_none());
+}
+
+#[gpui::test]
+fn its_actions_do_what_the_menu_does(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let zone = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.session().tab(tabs[1]).unwrap().zone);
+    card_for(cx, tabs[1]);
+    let click = |cx: &mut VisualTestContext, prefix: &str| {
+        let at = cx.debug_bounds(selector(prefix, tabs[1])).unwrap_or_else(|| panic!("{prefix} is drawn")).center();
+        cx.simulate_click(at, Modifiers::none());
+        settle(cx);
+    };
+    click(cx, "card-copy-");
+    let url = b.read_with(cx, |b, _| b.session().tab(tabs[1]).unwrap().url.clone());
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()), Some(url));
+    click(cx, "card-pin-");
+    assert_eq!(zone(&b, cx), Zone::Pinned);
+    assert!(card(cx).is_some(), "it holds still under the pointer");
+    assert!(cx.debug_bounds(selector("card-home-", tabs[1])).is_some(), "a pinned tab's first action goes back to its page");
+    click(cx, "card-favorite-");
+    assert_eq!(zone(&b, cx), Zone::Favorite);
+}

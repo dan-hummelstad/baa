@@ -6,10 +6,12 @@ mod bottom_bar;
 mod drag;
 mod favorites;
 mod folders;
+pub(crate) mod hover_card;
 mod tab_row;
 mod window_controls;
 
 pub(crate) use drag::DraggedTab;
+pub(crate) use hover_card::HoverCard;
 #[cfg(test)]
 pub(crate) use drag::landing;
 pub(crate) use window_controls::drag_or_zoom;
@@ -239,11 +241,14 @@ impl<H: WebHost> Browser<H> {
                 },
             )));
 
+        let measured = self.hover_card.sidebar.clone();
         div()
+            .relative()
             .w(px(SIDEBAR_WIDTH))
             .h_full()
             .flex()
             .flex_col()
+            .child(gpui::canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {}).absolute().inset_0())
             .pr(px(8.))
             .pb(px(4.))
             .pl(px(8.))

@@ -80,7 +80,7 @@ impl<H: WebHost> Browser<H> {
                     this.session.move_tab(d.id, space, Zone::Favorite, i);
                     this.sync(window, cx);
                 }));
-            feel(cell, key, cx).into_any_element()
+            self.card_target(id, feel(cell, key, cx), cx).flex_1().min_w_0().into_any_element()
         });
         let mut rows: Vec<Vec<AnyElement>> = Vec::new();
         for (i, tile) in tiles.enumerate() {
