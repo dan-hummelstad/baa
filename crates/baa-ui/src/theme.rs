@@ -536,16 +536,6 @@ mod tests {
         assert!((accent[2] - space[2]).abs() < 15. && accent[0] > 0.75, "gamut clipping may shift it a little: {accent:?}");
     }
 
-    /// WCAG 2's contrast ratio of two opaque colours.
-    fn contrast(a: Rgba, b: Rgba) -> f32 {
-        let lum = |c: Rgba| {
-            let f = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
-        };
-        let (x, y) = (lum(a), lum(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
-    }
-
     fn over(top: Hsla, under: Rgba) -> Rgba {
         let t = top.to_rgb();
         let l = |a: f32, b: f32| b + (a - b) * t.a;

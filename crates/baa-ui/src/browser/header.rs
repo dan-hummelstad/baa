@@ -21,7 +21,6 @@ pub(crate) struct AddressGeometry {
     pub text_size: Pixels,
 }
 
-/// What the page is in, beyond its URL, for [`address_parts`].
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AddressState {
     /// The pointer is in the field: the real path in place of the title.
@@ -29,7 +28,6 @@ pub(crate) struct AddressState {
     /// The page is secure and shows the committed document of its URL's own origin, with that
     /// document's title: not an error or interstitial page, not a load still on its way.
     pub settled: bool,
-    /// A security prompt is showing.
     pub prompt: bool,
 }
 
@@ -428,8 +426,6 @@ impl<H: WebHost> Browser<H> {
         feel(field, key, cx).into_any_element()
     }
 
-    /// Favourite, Split, Copy Link and the site's settings at the field's right end, growing
-    /// in from its edge with the hover.
     fn render_address_actions(&self, web: bool, shown: f32, copied: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let well = |key: motion::Key, name: &'static str, on: bool, tip: &'static str, action: Option<Box<dyn gpui::Action>>, cx: &mut Context<Self>| {
             let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
@@ -502,7 +498,6 @@ impl<H: WebHost> Browser<H> {
             .children(site)
     }
 
-    /// Adds the active tab to Favorites or takes it out, as its menu does.
     fn toggle_favorite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.active_tab().and_then(|id| self.session.tab(id)) else { return };
         let (id, own) = (tab.id, tab.space);

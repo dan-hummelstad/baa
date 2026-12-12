@@ -114,7 +114,6 @@ pub(crate) struct TopColor {
     watching: Option<(TabId, String, String)>,
     /// The page's last answer, passed back so the next question waits for a change.
     reported: Option<[u8; 3]>,
-    /// What is shown, what it fades from, and when that began.
     pub(crate) shown: Option<[u8; 3]>,
     from: Option<[u8; 3]>,
     since: Option<Instant>,
@@ -122,7 +121,6 @@ pub(crate) struct TopColor {
     held: Option<Option<[u8; 3]>>,
 }
 
-/// The bar as drawn at one moment: its fill and hairline (faded in or out), and the inks on it.
 #[derive(Clone, Copy)]
 pub(crate) struct Bar {
     pub fill: Hsla,
@@ -144,7 +142,6 @@ fn rgb_of([r, g, b]: [u8; 3]) -> Rgba {
     Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: 1. }
 }
 
-/// `theme` with its inks moved `k` of the way to `inks`.
 fn toward(theme: &Theme, inks: BarInks, k: f32) -> Theme {
     Theme {
         ink: mix(theme.ink, inks.ink, k),
@@ -183,8 +180,6 @@ fn lerp(a: Rgba, b: Rgba, t: f32) -> Rgba {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// The page whose colour the bar may take: the front pane's, a web page with a committed
-    /// document, with the setting on. ASCII Chrome takes no page colours.
     fn colour_source(&self, cx: &App) -> Option<(TabId, String, String)> {
         if !self.settings.page_colors || crate::theme::ascii() {
             return None;
@@ -199,8 +194,6 @@ impl<H: WebHost> Browser<H> {
         Some((tab, url, page.committed_origin()?))
     }
 
-    /// Asks the front page again when it is another page, another URL or another document;
-    /// a page that cannot be asked shows the Space's glass.
     pub(super) fn sync_top_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = self.colour_source(cx);
         if source != self.top_color.watching {
@@ -239,8 +232,8 @@ impl<H: WebHost> Browser<H> {
         );
     }
 
-    /// Takes a page's answer and asks again. A failed question (the document went) is not
-    /// asked again until the page changes or finishes loading.
+    /// A failed question (the document went) is not asked again until the page changes or
+    /// finishes loading.
     fn on_top_color(&mut self, generation: u64, answer: Result<serde_json::Value, String>, cx: &mut Context<Self>) {
         if generation != self.top_color.generation {
             return;

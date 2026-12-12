@@ -6,8 +6,6 @@ use gpui::{fill, App, Bounds, ContentMask};
 use header::FIELD_RADIUS;
 use std::time::Duration;
 
-/// The loading glow's clock (PLAN-dia.md §2.15): when the front page's load began, and when
-/// it ended, if it has.
 pub(crate) struct Glow {
     tab: TabId,
     start: Instant,
@@ -108,8 +106,6 @@ impl<H: WebHost> Browser<H> {
         Some(self.glow.as_ref()?.frame(cx.background_executor().now(), cx.reduce_motion()))
     }
 
-    /// The loading glow along the field's bottom edge, in the Space's accent; ASCII Chrome
-    /// fills the bottom rule with ━ and runs one ╸ along it.
     pub(super) fn render_glow(&self, theme: &Theme, cx: &App) -> Option<gpui::Div> {
         let f = self.glow_frame(cx)?;
         let layer = div().debug_selector(|| "address-glow".into()).absolute().inset_0();
