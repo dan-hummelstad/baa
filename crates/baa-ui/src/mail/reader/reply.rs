@@ -88,21 +88,23 @@ impl<H: WebHost> Browser<H> {
             .child("Send")
             .child(div().opacity(0.6).child("⌘↩"))
             .on_click(cx.listener(|this, _, _, cx| this.send_quick_reply(cx)));
-        let border: Hsla = surface::border().into();
+        // At rest it is a quiet well; with the keyboard it comes forward as a field.
+        let lit = self.follow(("mail-quick-focus", 0), focused, cx);
+        let (well, line): (Hsla, Hsla) = (surface::key().into(), surface::line().into());
         div()
             .debug_selector(|| "mail-quick-reply".into())
             .mx(px(20.))
             .mt(px(10.))
-            .pl(px(12.))
-            .pr(px(4.))
-            .py(px(4.))
+            .pl(px(14.))
+            .pr(px(5.))
+            .py(px(5.))
             .flex()
             .items_end()
             .gap(px(6.))
             .text_size(px(13.))
             .border_1()
-            .border_color(if focused { mix(border, paper.accent, 0.6) } else { border })
-            .when(!ascii(), |d| d.rounded(r(10.)))
+            .border_color(mix(line, mix(surface::border().into(), paper.accent, 0.6), lit))
+            .when(!ascii(), |d| d.rounded(r(12.)).bg(mix(well, surface::bg().into(), lit)))
             // ponytail: past the cap the field scrolls by hand; the caret is not followed. A
             // longer reply belongs in the composer (⌘R).
             .child(

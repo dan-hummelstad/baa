@@ -229,7 +229,9 @@ fn delete_archive_and_move_from_the_preview_show_the_next_and_after_the_last_the
         assert!(mail.conversation(t).is_empty(), "{action:?} reached mail");
     }
     assert_eq!((tab(&b, cx), preview(&b, cx), selected(&b, cx)), (Tab::List, Preview::Closed, None));
-    assert!(drawn(cx, "mail-tab-list") && !drawn(cx, "mail-tab-preview"));
+    assert!(!drawn(cx, "mail-tab-list") && !drawn(cx, "mail-tab-preview"), "with only the list left the strip goes");
+    b.update_in(cx, |b, window, cx| b.new_message(window, cx));
+    assert!(drawn(cx, "mail-tab-list"), "a draft is something to switch to: the strip is back");
 }
 
 #[gpui::test]

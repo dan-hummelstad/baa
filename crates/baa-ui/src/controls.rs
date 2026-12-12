@@ -61,6 +61,15 @@ pub(crate) fn spinner(size: f32, color: Hsla) -> AnyElement {
         .into_any_element()
 }
 
+/// The keys the keymap binds to `action`, as a tooltip or a hint shows them: read from the
+/// keymap, so neither drifts from it.
+pub(crate) fn keys_for(action: &dyn Action, cx: &gpui::App) -> Option<SharedString> {
+    let map = cx.key_bindings();
+    let map = map.borrow();
+    let chips = crate::command_bar::chips(map.bindings_for_action(action).last()?);
+    Some(SharedString::from(chips.iter().map(|c| c.as_ref()).collect::<Vec<&str>>().join(if cfg!(target_os = "macos") { "" } else { "+" })))
+}
+
 pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Option<AnyElement>, theme: &Theme) -> Div {
     let glyph = match state {
         State::Empty(name) => icon(name, 22., theme.ink_faint).into_any_element(),
@@ -248,12 +257,7 @@ impl<H: WebHost> Browser<H> {
         }
         let text = text.into();
         el.tooltip(move |_, cx| {
-            let keys = action.as_ref().and_then(|a| {
-                let map = cx.key_bindings();
-                let map = map.borrow();
-                let chips = crate::command_bar::chips(map.bindings_for_action(&**a).last()?);
-                Some(SharedString::from(chips.iter().map(|c| c.as_ref()).collect::<Vec<&str>>().join(if cfg!(target_os = "macos") { "" } else { "+" })))
-            });
+            let keys = action.as_ref().and_then(|a| keys_for(&**a, cx));
             cx.new(|_| Tip { text: text.clone(), keys }).into()
         })
     }

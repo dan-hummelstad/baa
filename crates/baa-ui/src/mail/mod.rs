@@ -586,34 +586,37 @@ impl<H: WebHost> Browser<H> {
         .size_full()
     }
 
-    /// The mail view: the page area's content (or a split pane's) while mail shows. The tab
-    /// strip, then the tab in front across the whole view: the list (beside the reading pane
-    /// when wide), the preview, or a draft; the list and the preview have their command row.
+    /// The mail view: the page area's content (or a split pane's) while mail shows. The tab in
+    /// front across the whole view: the list (beside the reading pane when wide), the preview,
+    /// or a draft. A conversation's commands sit over where it is read. The tab strip shows
+    /// once there is more than the list to switch between.
     pub(crate) fn render_view(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(mail) = &self.mail else { return div().into_any_element() };
         let tab = mail.state.tab();
         let paper = theme.paper();
+        let under = |top: Option<AnyElement>, body: AnyElement| div().size_full().flex().flex_col().children(top).child(div().flex_1().min_h_0().child(body));
         let commands = self.render_commands(tab, &paper, cx);
         let body = match tab {
             Tab::Draft(_) => self.render_composer(&paper, window, cx),
-            Tab::Preview => self.render_reader(&paper, window, cx),
+            Tab::Preview => under(commands, self.render_reader(&paper, window, cx)).into_any_element(),
             Tab::List if mail.wide() => div()
                 .size_full()
                 .flex()
                 .child(self.render_list(true, theme, &paper, cx))
                 .child(div().w(px(1.)).h_full().bg(surface::line()))
-                .child(div().flex_1().min_w_0().h_full().child(self.render_reader(&paper, window, cx)))
+                .child(div().flex_1().min_w_0().h_full().child(under(commands, self.render_reader(&paper, window, cx))))
                 .into_any_element(),
-            Tab::List => self.render_list(false, theme, &paper, cx),
+            Tab::List => under(commands, self.render_list(false, theme, &paper, cx)).into_any_element(),
         };
+        let tabs = (!mail.drafts.is_empty() || (mail.reader.is_some() && mail.state.preview != baa_mail::Preview::Closed))
+            .then(|| crate::browser::appear(div().flex_none().child(self.render_mail_tabs(&paper, cx)), "mail-tabs", 160, 0.));
         div()
             .size_full()
             .flex()
             .flex_col()
             .bg(surface::bg())
             .text_color(surface::ink())
-            .child(self.render_mail_tabs(&paper, cx))
-            .children(commands)
+            .children(tabs)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }

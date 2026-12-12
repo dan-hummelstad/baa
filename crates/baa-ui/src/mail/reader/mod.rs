@@ -15,8 +15,9 @@ use gpui::{div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, Di
 
 use super::{address_text, display_name};
 use crate::{
+    actions::{NewMessage, NextMessage, PreviousMessage},
     browser::{appear, menus::MenuEntry, plain_text, Browser, MenuKind},
-    controls::{view_state, Look, State},
+    controls::{keys_for, view_state, Look, State},
     icons::icon,
     input::TextField,
     theme::{ascii, r, surface, Theme},
@@ -279,12 +280,7 @@ impl<H: WebHost> Browser<H> {
 
     pub(crate) fn render_reader(&self, paper: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(mail) = &self.mail else { return div().into_any_element() };
-        let Some(reader) = &mail.reader else {
-            return view_state(State::Empty("mail"), "No message selected", None, paper)
-                .debug_selector(|| "mail-no-selection".into())
-                .size_full()
-                .into_any_element();
-        };
+        let Some(reader) = &mail.reader else { return self.render_no_selection(cx) };
         let Some(message) = reader.message() else { return div().into_any_element() };
         let body = match &reader.body {
             BodyState::Here(body) => Some(body),
@@ -308,6 +304,33 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
+    /// The reading pane with nothing in it: what waits in the list, and the keys that move
+    /// through it.
+    fn render_no_selection(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (title, n, of_unread) = self.list_title();
+        let waiting = of_unread.then(|| if n == 0 { format!("Nothing unread in {title}") } else { format!("{n} unread in {title}") });
+        let hints: [(&str, Box<dyn gpui::Action>); 3] = [("Next", Box::new(NextMessage)), ("Previous", Box::new(PreviousMessage)), ("New message", Box::new(NewMessage))];
+        let hints = hints.into_iter().filter_map(|(label, action)| {
+            let keys = keys_for(&*action, cx)?;
+            let cap = div().h(px(18.)).px(px(5.)).flex().items_center().text_size(px(10.5)).when(!ascii(), |d| d.rounded(r(5.)).bg(surface::key())).child(keys);
+            Some(div().flex().items_center().gap(px(5.)).child(cap).child(label))
+        });
+        let mark = div().size(px(64.)).mb(px(10.)).flex().items_center().justify_center().when(!ascii(), |d| d.rounded(r(20.)).bg(surface::key())).child(icon("mail-open", 26., surface::icon().into()));
+        let el = div()
+            .debug_selector(|| "mail-no-selection".into())
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .child(mark)
+            .child(div().text_size(px(15.)).font_weight(gpui::FontWeight::SEMIBOLD).child("No message selected"))
+            .children(waiting.map(|line| div().text_size(px(12.5)).text_color(surface::muted()).child(line)))
+            .child(div().mt(px(14.)).flex().flex_wrap().justify_center().gap_x(px(14.)).gap_y(px(6.)).text_size(px(11.5)).text_color(surface::muted()).children(hints));
+        appear(el, "mail-no-selection", 220, 0.).into_any_element()
+    }
+
     fn render_message_header(&self, reader: &Reader<H>, message: &Message, cx: &mut Context<Self>) -> Div {
         let accounts = self.mail_space().map(|(m, s)| m.accounts(s)).unwrap_or_default();
         let account = accounts.iter().position(|a| a.id == message.account);
@@ -319,22 +342,29 @@ impl<H: WebHost> Browser<H> {
             .id("mail-subject")
             .flex_1()
             .min_w_0()
-            .truncate()
-            .text_size(px(if ascii() { 15. } else { 19. }))
+            .line_clamp(2)
+            .text_size(px(if ascii() { 15. } else { 20. }))
+            .line_height(px(if ascii() { 20. } else { 26. }))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child(subject.clone());
-        let subject_el = if subject.chars().count() > 50 { self.tip(subject_el, subject, None) } else { subject_el };
+        let subject_el = if subject.chars().count() > 90 { self.tip(subject_el, subject, None) } else { subject_el };
         let subject_el = self.with_menu(subject_el, ("mail-subject", 0), MenuKind::MailReader(ReaderMenu::Subject), cx);
+        let thread = (count > 1).then(|| div().flex_none().h(px(18.)).mt(px(4.)).px(px(7.)).flex().items_center().rounded_full().bg(surface::key()).text_size(px(11.)).text_color(surface::muted()).child(format!("{count} messages")));
 
-        let dot = account.map(|i| {
-            let dot = div().id("mail-account-dot").size(px(8.)).flex_none().rounded_full().bg(crate::mail::list::account_colour(i));
+        let dot = account.filter(|_| accounts.len() > 1).map(|i| {
+            let dot = div().id("mail-account-dot").size(px(7.)).flex_none().rounded_full().bg(crate::mail::list::account_colour(i));
             self.tip(dot, accounts[i].address.clone(), None)
         });
         let (key, kind) = person(("mail-sender", 0), &message.from);
-        let name = self.with_menu(div().id("mail-sender-name").min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(display_name(&message.from).to_owned()), key, kind.clone(), cx);
+        let name = self.with_menu(
+            div().id("mail-sender-name").min_w_0().truncate().text_size(px(13.5)).font_weight(gpui::FontWeight::SEMIBOLD).child(display_name(&message.from).to_owned()),
+            key,
+            kind.clone(),
+            cx,
+        );
         // The real address always, never cut: a display name proves nothing.
         let address = self.with_menu(
-            div().id("mail-sender-address").debug_selector(|| "mail-sender-address".into()).flex_none().text_color(surface::muted()).child(message.from.email.clone()),
+            div().id("mail-sender-address").debug_selector(|| "mail-sender-address".into()).flex_none().text_size(px(12.)).text_color(surface::muted()).child(message.from.email.clone()),
             key,
             kind,
             cx,
@@ -344,23 +374,25 @@ impl<H: WebHost> Browser<H> {
             crate::mail::list::full_date(message.date),
             None,
         );
+        let who = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .children((!ascii()).then(|| crate::mail::list::avatar(display_name(&message.from), 36.)))
+            .child(div().flex_1().min_w_0().flex().flex_col().items_start().gap(px(1.)).child(name).child(address))
+            .children(dot)
+            .child(date);
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(12.))
             .px(px(20.))
-            .pt(px(16.))
-            .pb(px(12.))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(8.))
-                    .child(subject_el)
-                    .when(count > 1, |d| d.child(div().flex_none().text_size(px(11.)).text_color(surface::muted()).child(format!("{count} messages")))),
-            )
-            .child(div().flex().items_center().gap(px(8.)).children(dot).child(name).child(address).child(div().flex_1()).child(date))
+            .pt(px(18.))
+            .pb(px(10.))
+            .child(div().flex().items_start().gap(px(8.)).child(subject_el).children(thread))
+            .child(who)
             .children(self.render_recipients(reader, message, cx))
+            .child(div().h(px(1.)).bg(surface::line()))
     }
 
     fn render_recipients(&self, reader: &Reader<H>, message: &Message, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {

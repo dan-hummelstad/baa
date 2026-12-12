@@ -41,6 +41,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn toggle_read(&mut self, thread: ThreadId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ui) = &self.mail else { return };
         let unread = ui.mail.conversation(thread).iter().any(|m| m.unread);
+        self.motion.from(super::list::dot_pop(thread), Feel::Springy, -0.6, 0.);
         self.act_on_thread(thread, Action::Read(unread), window, cx);
     }
 

@@ -3,13 +3,14 @@
 
 use baa_mail::{AccountId, Action, Category, Role, Tab, ThreadId};
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, AnyElement, Context, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Hsla, Window};
 
 use crate::{
     actions,
     browser::{menus::MenuEntry, Browser, MenuKind},
     controls::Look,
-    theme::{ascii, surface, Theme},
+    icons::icon,
+    theme::{ascii, mix, r, surface, Theme},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,16 +25,17 @@ pub(crate) enum Command {
     Read,
 }
 
-/// (command, icon, Arc label, ASCII label). Flag and Read name what a click does.
+/// (command, icon, label, ASCII label), in the row's order: answering, filing, marking. Flag
+/// and Read name what a click does.
 const COMMANDS: [(Command, &str, &str, &str); 8] = [
-    (Command::Delete, "trash-2", "Delete", "⌫ Delete"),
+    (Command::Reply, "reply", "Reply", "↩ Reply"),
+    (Command::ReplyAll, "reply-all", "Reply All", "⇇ All"),
+    (Command::Forward, "forward", "Forward", "↪ Forward"),
     (Command::Archive, "archive", "Archive", "▤ Archive"),
-    (Command::Move, "folder", "Move to", "→ Move"),
-    (Command::Reply, "arrow-left", "Reply", "↩ Reply"),
-    (Command::ReplyAll, "arrow-left", "Reply all", "⇇ All"),
-    (Command::Forward, "arrow-right", "Forward", "↪ Forward"),
+    (Command::Delete, "trash-2", "Delete", "⌫ Delete"),
+    (Command::Move, "folder", "Move to…", "→ Move"),
     (Command::Flag, "flag", "Flag", "⚑ Flag"),
-    (Command::Read, "mail-open", "Mark read", "✉ Read"),
+    (Command::Read, "mail-open", "Mark as Read", "✉ Read"),
 ];
 
 impl<H: WebHost> Browser<H> {
@@ -66,7 +68,7 @@ impl<H: WebHost> Browser<H> {
             .filter(|f| f.account == account && f.role != Role::Drafts && Some(f.id) != shown)
             .map(|f| {
                 let id = f.id;
-                MenuEntry::item(f.name, move |this, window, cx| this.act_on_thread(thread, Action::Move(id), window, cx))
+                MenuEntry::item(super::nav::folder_label(&f), move |this, window, cx| this.act_on_thread(thread, Action::Move(id), window, cx))
             })
             .collect();
         if self.settings.mail.categories {
@@ -89,19 +91,31 @@ impl<H: WebHost> Browser<H> {
         let list_only = !preview && !ui.wide();
         let (flagged, unread) = (message.flagged, message.unread);
         let can_archive = self.archive_of(message.account).is_some();
-        let items = COMMANDS.iter().filter(|(command, ..)| !list_only || !matches!(command, Command::Reply | Command::ReplyAll | Command::Forward)).map(|&(command, glyph, label, ascii_label)| {
-            let label = match command {
-                Command::Flag if flagged => if ascii() { "⚑ Unflag" } else { "Unflag" },
-                Command::Read if !unread => if ascii() { "✉ Unread" } else { "Mark unread" },
-                _ if ascii() => ascii_label,
-                _ => label,
+        let answers = |command: Command| matches!(command, Command::Reply | Command::ReplyAll | Command::Forward);
+        let mut items: Vec<AnyElement> = Vec::new();
+        let mut last = None;
+        for &(command, glyph, label, ascii_label) in COMMANDS.iter().filter(|(command, ..)| !list_only || !answers(*command)) {
+            // A hairline where one kind of command ends and the next begins.
+            let group = (answers(command), matches!(command, Command::Flag | Command::Read));
+            if last.is_some_and(|l| l != group) && !ascii() {
+                items.push(div().flex_none().w(px(1.)).h(px(16.)).mx(px(6.)).bg(surface::line()).into_any_element());
+            }
+            last = Some(group);
+            let (glyph, label) = match command {
+                Command::Flag if flagged => (glyph, if ascii() { "⚑ Unflag" } else { "Unflag" }),
+                Command::Read if !unread => ("mail", if ascii() { "✉ Unread" } else { "Mark as Unread" }),
+                _ if ascii() => (glyph, ascii_label),
+                _ => (glyph, label),
             };
             let enabled = command != Command::Archive || can_archive;
+            let key = ("mail-command", command as u64);
+            let tone: Hsla = if command == Command::Flag && flagged { surface::warn().into() } else { mix(surface::icon().into(), surface::ink().into(), self.lit(key)) };
             let el = self
-                .pressable(("mail-command", command as u64), Look::Bare(Some(glyph)), enabled, paper, cx)
+                .pressable(key, Look::Bare(None), enabled, paper, cx)
                 .occlude()
-                .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.run_mail_command(command, e.position(), window, cx)))
-                .child(label);
+                .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.run_mail_command(command, e.position(), window, cx)));
+            // The icons say it in the Arc look, with the name a pointer's rest away.
+            let el = if ascii() { el.child(label) } else { el.w(px(32.)).h(px(30.)).px(px(0.)).justify_center().rounded(r(8.)).child(icon(glyph, 16., tone)) };
             let action: Option<Box<dyn gpui::Action>> = match command {
                 Command::Delete => Some(Box::new(actions::DeleteMessage)),
                 Command::Archive => Some(Box::new(actions::ArchiveMessage)),
@@ -113,20 +127,20 @@ impl<H: WebHost> Browser<H> {
                 Command::Read => Some(Box::new(actions::ToggleRead)),
             };
             let tip = if enabled { label } else { "This account has no Archive folder" };
-            self.tip(el, tip, action.filter(|_| enabled))
-        }).collect::<Vec<_>>();
+            items.push(self.tip(el, tip, action.filter(|_| enabled)).into_any_element());
+        }
         let back = preview.then(|| {
             let title = self.list_title().0;
-            self.pressable(("mail-back", 0), Look::Bare(None), true, paper, cx)
+            self.pressable(("mail-back", 0), Look::Bare(Some("chevron-left")), true, paper, cx)
                 .occlude()
                 .debug_selector(|| "mail-back".into())
-                .mr(px(6.))
+                .mr(px(8.))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.back_to_list(window, cx);
                 }))
-                .child(format!("← {title}"))
+                .child(if ascii() { format!("← {title}") } else { title })
         });
-        let row = div().flex().flex_wrap().items_center().gap(px(2.)).px(px(10.)).py(px(6.)).min_h(px(38.)).border_b_1().border_color(surface::line());
+        let row = div().flex().flex_wrap().items_center().gap(px(2.)).px(px(12.)).py(px(6.)).min_h(px(44.)).border_b_1().border_color(surface::line());
         let row = row.children(back).when(ascii(), |row| row.child(div().px(px(6.)).mr(px(6.)).text_size(px(11.)).text_color(surface::muted()).child("HOME")));
         Some(row.debug_selector(|| "mail-commands".into()).children(items).into_any_element())
     }

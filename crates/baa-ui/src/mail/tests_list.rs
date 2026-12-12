@@ -16,7 +16,7 @@ fn view_of(b: &B, cx: &mut gpui::VisualTestContext, space: MailSpace) -> View {
 }
 
 #[gpui::test]
-fn two_accounts_make_one_list_and_the_chips_filter_it(cx: &mut TestAppContext) {
+fn two_accounts_make_one_list_and_a_scope_filters_it(cx: &mut TestAppContext) {
     let (b, cx, mail, folders) = with_account(cx);
     let space = mail_space(&b, cx);
     let second = mail.seed_account(&testing::account(2, Some(space), "dan@work.example"));
@@ -50,14 +50,59 @@ fn the_fold_lists_each_accounts_folders_a_folder_opens_in_the_mail_view_and_an_a
         let state = &b.mail.as_ref().unwrap().state;
         assert_eq!((state.folder, state.account), (Some(second[2]), None), "the folder, out of the other account's scope");
     });
+    // Its folders are taken in under the header, then let out again: frames only draw when asked.
+    let settle = |cx: &mut gpui::VisualTestContext| {
+        for _ in 0..40 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(33));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        }
+    };
     click(cx, "nav-account-2");
+    assert!(drawn(cx, sent), "on its way in");
+    settle(cx);
     assert!(!drawn(cx, sent), "folded away");
     click(cx, "nav-account-2");
+    settle(cx);
     assert!(drawn(cx, sent), "and back");
+    click(cx, sent);
+    b.read_with(cx, |b, _| assert_eq!(b.mail.as_ref().unwrap().state.folder, Some(second[2]), "let out, its rows take clicks"));
 }
 
 #[gpui::test]
-fn an_open_folder_is_the_selected_row_and_its_account_is_the_chip_that_is_on(cx: &mut TestAppContext) {
+fn the_lists_title_is_the_way_to_another_account_when_there_is_one(cx: &mut TestAppContext) {
+    let (b, cx, mail, _) = with_account(cx);
+    let space = mail_space(&b, cx);
+    let menus = |b: &B, cx: &mut gpui::VisualTestContext| b.read_with(cx, |b, _| b.host.menus.borrow().len());
+    let click = |cx: &mut gpui::VisualTestContext| {
+        let at = cx.debug_bounds("mail-title").expect("the list has its title").center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    let before = menus(&b, cx);
+    click(cx);
+    assert_eq!(menus(&b, cx), before, "one account: the title is only a title");
+
+    mail.seed_account(&testing::account(2, Some(space), "dan@work.example"));
+    b.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    b.read_with(cx, |b, _| b.host.menu_pick.set(Some(2)));
+    click(cx);
+    assert_eq!(menus(&b, cx), before + 1, "two: it opens the account picker");
+    assert_eq!(mail.view_state(space).account, Some(AccountId(2)), "and the pick is the scope");
+}
+
+#[test]
+fn a_folder_with_a_role_is_named_for_it_and_the_users_own_keeps_its_name() {
+    use baa_mail::{Folder, FolderId, Role};
+    let label = |name: &str, role| super::nav::folder_label(&Folder { id: FolderId(1), account: AccountId(1), name: name.into(), role, unread: 0 });
+    assert_eq!(label("INBOX", Role::Inbox), "Inbox");
+    assert_eq!(label("[Gmail]/Sent Mail", Role::Sent), "Sent");
+    assert_eq!(label("Receipts 2026", Role::Other), "Receipts 2026");
+}
+
+#[gpui::test]
+fn an_open_folder_is_the_selected_row_and_its_account_is_the_scope(cx: &mut TestAppContext) {
     let (b, cx, mail, folders) = with_account(cx);
     let space = mail_space(&b, cx);
     let second = mail.seed_account(&testing::account(2, Some(space), "dan@work.example"));

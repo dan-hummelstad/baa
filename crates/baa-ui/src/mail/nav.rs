@@ -12,7 +12,7 @@ use crate::{
     controls::{on_accent, Look},
     icons::icon,
     library::{fold_rule, fold_search, ink_soft, plural},
-    motion::Key,
+    motion::{Feel, Key},
     theme::{ascii, fade, mix, r, Theme},
 };
 
@@ -25,6 +25,28 @@ pub(crate) fn inbox_unread(folders: &[Folder], account: Option<AccountId>) -> u3
 fn rank(role: Role) -> usize {
     [Role::Inbox, Role::Drafts, Role::Sent, Role::Archive, Role::Junk, Role::Trash, Role::Other].iter().position(|r| *r == role).unwrap_or(usize::MAX)
 }
+
+/// What a folder is called here. A server's own name for a folder it gives a role ("INBOX",
+/// "[Gmail]/Sent Mail") is its, not the user's; a folder the user made keeps its name.
+pub(crate) fn folder_label(folder: &Folder) -> String {
+    match folder.role {
+        Role::Inbox => "Inbox",
+        Role::Drafts => "Drafts",
+        Role::Sent => "Sent",
+        Role::Archive => "Archive",
+        Role::Junk => "Junk",
+        Role::Trash => "Trash",
+        Role::Other => return folder.name.clone(),
+    }
+    .into()
+}
+
+fn fold_key(account: AccountId) -> Key {
+    ("nav-fold", account.0)
+}
+
+const NAV_ROW: f32 = 30.;
+const NAV_GAP: f32 = 2.;
 
 fn role_icon(role: Role) -> &'static str {
     match role {
@@ -91,12 +113,22 @@ impl<H: WebHost> Browser<H> {
     }
 
     fn toggle_fold(&mut self, account: AccountId, cx: &mut Context<Self>) {
-        if let Some(ui) = &mut self.mail {
-            if !ui.folded.remove(&account) {
-                ui.folded.insert(account);
-            }
+        let at = self.fold_open(account);
+        let Some(ui) = &mut self.mail else { return };
+        let open = ui.folded.remove(&account);
+        if !open {
+            ui.folded.insert(account);
         }
+        self.motion.from(fold_key(account), Feel::Glide, at, open as u8 as f32);
         cx.notify();
+    }
+
+    /// How far `account`'s folders are open, 0 to 1: its fold in motion, or where it rests.
+    fn fold_open(&self, account: AccountId) -> f32 {
+        match self.motion.target(fold_key(account), Feel::Glide) {
+            Some(_) => self.motion.get(fold_key(account), Feel::Glide).clamp(0., 1.),
+            None => self.mail.as_ref().is_some_and(|ui| !ui.folded.contains(&account)) as u8 as f32,
+        }
     }
 
     fn open_nav_folder(&mut self, folder: FolderId, cx: &mut Context<Self>) {
@@ -163,7 +195,7 @@ impl<H: WebHost> Browser<H> {
             .child(if ascii() { "+ NEW" } else { "New" });
         let new_message = self.tip(new_message, "New Message", Some(Box::new(crate::actions::NewMessage)));
 
-        let mut list = div().id("mail-nav-body").flex_1().min_h_0().overflow_y_scroll().px(px(9.)).py(px(8.)).flex().flex_col().gap(px(2.));
+        let mut list = div().id("mail-nav-body").flex_1().min_h_0().overflow_y_scroll().px(px(9.)).py(px(8.)).flex().flex_col().gap(px(NAV_GAP));
         if accounts.is_empty() {
             list = list.child(
                 div()
@@ -218,25 +250,25 @@ impl<H: WebHost> Browser<H> {
                 let folded = ui.folded.contains(&id);
                 let key = ("nav-account", id.0);
                 let (h, p) = self.touch(key, true);
-                let open = self.follow(("nav-fold", id.0), !folded, cx);
+                let open = self.fold_open(id);
                 let own_unread = inbox_unread(&folders, Some(id));
+                // A label over its folders: the mail is theirs, the address only says whose.
                 let header = div()
                     .id(key)
                     .debug_selector(move || format!("nav-account-{}", id.0))
                     .flex_none()
-                    .h(px(34.))
-                    .pt(px(8.))
+                    .h(px(NAV_ROW))
+                    .mt(px(6.))
                     .px(px(8.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(7.))
                     .rounded(r(8.))
                     .bg(fade(theme.hover, (h * 0.5 + p * 0.25).min(1.)))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(id, cx)))
                     .child(icon("chevron-down", 12., ink_soft(theme)).with_transformation(Transformation::rotate(gpui::radians(-(1. - open) * std::f32::consts::FRAC_PI_2))))
-                    .child(div().flex_none().size(px(8.)).rounded_full().bg(account_colour(i)))
-                    .child(div().min_w_0().truncate().text_size(px(12.)).font_weight(gpui::FontWeight::BOLD).text_color(ink).child(account.address.clone()))
-                    .child(div().flex_none().text_size(px(10.5)).text_color(ink_soft(theme)).child(crate::settings::mail::provider_name(account.provider)))
+                    .child(div().flex_none().size(px(7.)).rounded_full().bg(account_colour(i)))
+                    .child(div().min_w_0().truncate().text_size(px(11.5)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(mix(muted, ink, 0.45)).child(account.address.clone()))
                     .children(self.account_status(id, theme, cx))
                     .child(div().flex_1())
                     .when(folded && own_unread > 0, |d| {
@@ -244,18 +276,19 @@ impl<H: WebHost> Browser<H> {
                     });
                 let header = self.tip(self.with_menu(self.wire(header, key, true, cx), key, MenuKind::MailAccount(id), cx), account.address.clone(), None);
                 list = list.child(header);
-                if folded {
+                if open <= 0.01 {
                     continue;
                 }
                 let mut own: Vec<&Folder> = folders.iter().filter(|f| f.account == id).collect();
                 own.sort_by_key(|f| rank(f.role));
+                let mut rows = Vec::new();
                 for f in own {
                     let folder = f.id;
                     let inbox = f.role == Role::Inbox;
                     let row = NavRow {
                         key: ("nav-folder", folder.0),
                         icon: role_icon(f.role),
-                        label: f.name.clone().into(),
+                        label: folder_label(f).into(),
                         count: f.unread as usize,
                         // A scope chip in the mail view on this account's mail is its inbox.
                         selected: ui.in_folder(Some(folder)) || (inbox && ui.in_folder(None) && scope == Some(id)),
@@ -263,8 +296,12 @@ impl<H: WebHost> Browser<H> {
                         unread: inbox,
                         menu: Some(MenuKind::MailFolder(folder)),
                     };
-                    list = list.child(self.nav_row(theme, row, cx, move |this, _, cx| this.open_nav_folder(folder, cx)));
+                    rows.push(self.nav_row(theme, row, cx, move |this, _, cx| this.open_nav_folder(folder, cx)));
                 }
+                let full = rows.len() as f32 * (NAV_ROW + NAV_GAP) - NAV_GAP;
+                let group = div().flex_none().flex().flex_col().gap(px(NAV_GAP)).children(rows);
+                // Folding, the rows are let out or taken in under the header.
+                list = list.child(if open < 1. { div().flex_none().h(px(full.max(0.) * open)).overflow_hidden().opacity(open).child(group) } else { group });
             }
         }
 
@@ -317,7 +354,7 @@ impl<H: WebHost> Browser<H> {
             .id(row.key)
             .debug_selector(move || format!("{name}-{n}"))
             .flex_none()
-            .h(px(if ascii() { 22. } else { 30. }))
+            .h(px(if ascii() { 22. } else { NAV_ROW }))
             .pl(px(if row.indent { 24. } else { 10. }))
             .pr(px(10.))
             .flex()
@@ -332,7 +369,7 @@ impl<H: WebHost> Browser<H> {
             el.child(if row.selected { "▸" } else { " " }).when(row.selected, |d| d.bg(fade(theme.accent, 0.15)))
         } else {
             el.bg(mix(fade(theme.hover, h), fade(theme.accent, 0.12), sel))
-                .child(icon(row.icon, 14., if row.selected { theme.accent } else { theme.ink_muted }))
+                .child(icon(row.icon, 15., if row.selected { theme.accent } else { theme.ink_muted }))
         };
         let count_tone = if row.unread { theme.accent } else { ink_soft(theme) };
         let el = el.child(div().flex_1().min_w_0().truncate().child(row.label)).when(row.count > 0, |d| {

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use baa_mail::{AccountId, Action, Category, Filter, FolderId, Role, Row, SyncState, Tab, ThreadId, View};
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedString, Window};
+use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, ElementId, FontWeight, Hsla, SharedString, Window};
 
 use super::{
     nav::inbox_unread,
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     actions,
-    browser::{Browser, MenuKind},
+    browser::{appear, shadow, Browser, MenuKind},
     motion::Feel,
     controls::{view_state, Look, State},
     icons::icon,
@@ -21,15 +21,15 @@ use crate::{
     theme::{ascii, fade, mix, r, surface, Theme},
 };
 
-const ROW_H: f32 = 82.;
+const ROW_H: f32 = 68.;
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const PILLS: [(Option<Category>, &str, &str); 4] = [
-    (Some(Category::Primary), "Primary", "user"),
-    (Some(Category::Social), "Social", "users"),
-    (Some(Category::Promotions), "Promotions", "megaphone"),
-    (None, "All Mail", "inbox"),
-];
+const PILLS: [(Option<Category>, &str); 4] = [(Some(Category::Primary), "Primary"), (Some(Category::Social), "Social"), (Some(Category::Promotions), "Promotions"), (None, "All")];
+
+/// The spring a conversation's dot pops on when it is marked read or unread.
+pub(crate) fn dot_pop(thread: ThreadId) -> crate::motion::Key {
+    ("mail-dot-pop", thread.0)
+}
 
 pub(crate) fn inbox_filter(categories: bool) -> Filter {
     if categories { Filter::Category(Category::Primary) } else { Filter::All }
@@ -63,6 +63,26 @@ pub(crate) fn account_colour(index: usize) -> Hsla {
     const HUES: [(f32, f32, f32); 6] = [(0.70, 0.65, 0.58), (0.08, 0.85, 0.52), (0.38, 0.55, 0.42), (0.58, 0.75, 0.52), (0.92, 0.65, 0.58), (0.50, 0.65, 0.42)];
     let (h, s, l) = HUES[index % HUES.len()];
     gpui::hsla(h, s, l, 1.)
+}
+
+/// A sender's mark: their initial on a tint, both from the name alone. Nothing is fetched for
+/// it: what a message says about its sender is untrusted, a picture of them included.
+pub(crate) fn avatar(name: &str, size: f32) -> Div {
+    let initial = name.chars().find(|c| c.is_alphanumeric()).map_or_else(|| "?".to_string(), |c| c.to_uppercase().collect());
+    let hue = name.to_lowercase().bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 360;
+    let tint = gpui::hsla(hue as f32 / 360., 0.6, 0.55, 1.);
+    div()
+        .flex_none()
+        .size(px(size))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(mix(surface::bg().into(), tint, 0.18))
+        .text_size(px((size * 0.42).round()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(mix(surface::ink().into(), tint, 0.6))
+        .child(initial)
 }
 
 /// (year, month, day) of a day count since 1970-01-01 (Hinnant's civil_from_days).
@@ -168,24 +188,45 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    fn render_pills(&self, view: &View, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Primary, Social, Promotions and All over the inbox: one control, whose thumb slides to
+    /// the category shown. A conversation dropped on a category moves there.
+    fn render_pills(&self, view: &View, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shown = self.settings.mail.categories
             && view.search.is_empty()
             && matches!(view.filter, Filter::All | Filter::Category(_))
             && self.is_inbox(view.folder);
         let (Some(ui), true) = (&self.mail, shown) else { return None };
-        let mut row = div().flex_none().px(px(12.)).pb(px(8.)).flex().gap(px(6.));
-        for (i, (category, name, glyph)) in PILLS.into_iter().enumerate() {
-            let filter = category.map_or(Filter::All, Filter::Category);
+        let filter_of = |category: Option<Category>| category.map_or(Filter::All, Filter::Category);
+        let at = PILLS.iter().position(|(c, _)| view.filter == filter_of(*c)).unwrap_or(0);
+        let (pos, n) = (self.glide(("mail-pill-thumb", 0), at as f32, cx), PILLS.len() as f32);
+        let thumb = div().absolute().top_0().bottom_0().left(relative(pos / n)).w(relative(1. / n)).p(px(3.)).child(
+            div()
+                .size_full()
+                .when(ascii(), |d| d.border_1().border_color(surface::ink()))
+                .when(!ascii(), |d| d.rounded(r(8.)).bg(surface::raised()).shadow(vec![shadow(fade(surface::ink().into(), 0.12), 1., 3.)])),
+        );
+        let mut row = div().relative().size_full().flex();
+        for (i, (category, name)) in PILLS.into_iter().enumerate() {
+            let filter = filter_of(category);
             let on = view.filter == filter;
-            let unread = category.is_some() && ui.mail.unread(&View { filter, ..view.clone() }) > 0;
-            let ink: Hsla = if on { theme.ink } else { surface::icon().into() };
-            let mut pill = self
-                .pressable(("mail-pill", i as u64), Look::Chip(on), true, paper, cx)
-                .when(ascii(), |d| d.px(px(12.)))
-                .when(!ascii(), |d| d.child(icon(glyph, 14., ink)))
-                .when(on || ascii(), |d| d.child(name))
-                .when(unread && !on, |d| d.child(div().size(px(6.)).rounded_full().bg(theme.accent)))
+            let unread = category.is_some() && !on && ui.mail.unread(&View { filter, ..view.clone() }) > 0;
+            let key = ("mail-pill", i as u64);
+            let (h, _) = self.touch(key, true);
+            let mut pill = div()
+                .id(key)
+                .debug_selector(move || format!("mail-pill-{i}"))
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(5.))
+                .text_size(px(12.))
+                .text_color(mix(surface::muted().into(), surface::ink().into(), if on { 1. } else { h }))
+                .when(on, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .child(div().min_w_0().truncate().child(name))
+                .when(unread, |d| d.child(div().flex_none().size(px(5.)).rounded_full().bg(theme.accent)))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(ui) = &mut this.mail {
                         ui.filter = filter;
@@ -194,14 +235,15 @@ impl<H: WebHost> Browser<H> {
                     cx.notify();
                 }));
             if let Some(category) = category {
-                let accent = theme.accent;
+                let wash = fade(theme.accent, 0.18);
                 pill = pill
-                    .drag_over::<DraggedThread>(move |s, _, _, _| s.border_1().border_color(accent))
+                    .drag_over::<DraggedThread>(move |s, _, _, _| s.rounded(r(8.)).bg(wash))
                     .on_drop(cx.listener(move |this, d: &DraggedThread, _, cx| this.move_to_category(d.thread, category, cx)));
             }
-            row = row.child(if on || ascii() { pill } else { self.tip(pill, name, None) });
+            row = row.child(self.wire(pill, key, true, cx));
         }
-        Some(row.into_any_element())
+        let track = div().relative().h(px(32.)).max_w(px(440.)).when(!ascii(), |d| d.rounded(r(10.)).bg(surface::key())).child(thumb).child(row);
+        Some(div().flex_none().px(px(12.)).pb(px(10.)).child(track).into_any_element())
     }
 
     /// A scope chip or the account picker: one account's mail, or all of them (`None`). From a
@@ -229,7 +271,7 @@ impl<H: WebHost> Browser<H> {
             (true, ..) => ("Search".into(), mail.count(&view), false),
             (_, Filter::Unread, _) => ("Unread".into(), mail.count(&view), false),
             (_, Filter::Flagged, _) => ("Flagged".into(), mail.count(&view), false),
-            (_, _, Some(f)) => (f.name.clone(), f.unread as usize, true),
+            (_, _, Some(f)) => (super::nav::folder_label(f), f.unread as usize, true),
             _ => ((if several { "All inboxes" } else { "Inbox" }).into(), inbox_unread(&folders, view.account) as usize, true),
         }
     }
@@ -246,40 +288,51 @@ impl<H: WebHost> Browser<H> {
         let unread = inbox_unread(&folders, view.account);
         let searching = !view.search.is_empty();
         let (title, n, of_unread) = self.list_title();
-        let pill = match of_unread {
+        let badge = match of_unread {
             true => Some(n).filter(|n| *n > 0).map(|n| format!("{n} unread")),
             false => Some(n.to_string()),
-        };
-        let header = div()
-            .flex_none()
-            .h(px(46.))
-            .px(px(14.))
+        }
+        .map(|text| {
+            let (fill, ink): (Hsla, Hsla) = if of_unread { (fade(theme.accent, 0.12), theme.accent) } else { (surface::key().into(), surface::muted().into()) };
+            let el = div().flex_none().h(px(18.)).px(px(7.)).flex().items_center().rounded_full().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).bg(fill).text_color(ink).child(text.clone());
+            appear(el, ElementId::Name(format!("mail-count-{text}").into()), 160, 4.)
+        });
+        // With several accounts the title is the way to another: the menu the nav's footer opens.
+        let several = accounts.len() > 1;
+        let key = ("mail-title", 0);
+        let (h, p) = self.touch(key, several);
+        let title = div()
+            .id(key)
+            .debug_selector(|| "mail-title".into())
+            .min_w_0()
+            .h(px(30.))
+            .px(px(6.))
+            .mx(px(-6.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
-            .children(pill.map(|p| div().flex_none().px(px(7.)).py(px(1.)).rounded(r(8.)).text_size(px(11.)).bg(surface::key()).text_color(theme.accent).child(p)));
-
-        let scope = ui.scope(&folders);
-        let chips = (accounts.len() > 1).then(|| {
-            let chip = |key: u64, label: String, dot: Option<Hsla>, n: u32, account: Option<AccountId>, cx: &mut Context<Self>| {
-                let on = scope == account;
-                self.pressable(("mail-chip", key), Look::Chip(on), true, paper, cx)
-                    .h(px(22.))
-                    .px(px(8.))
-                    .gap(px(5.))
-                    .text_size(px(11.))
-                    .children(dot.map(|c| div().flex_none().size(px(6.)).rounded_full().bg(c)))
-                    .child(div().min_w_0().max_w(px(180.)).truncate().child(label))
-                    .when(n > 0, |d| d.child(div().text_color(surface::muted()).child(n.to_string())))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_scope(account, cx)))
-            };
-            let mut row = div().flex_none().px(px(12.)).pb(px(8.)).flex().flex_wrap().gap(px(6.)).child(chip(0, "All inboxes".into(), None, unread, None, cx));
-            for (i, a) in accounts.iter().enumerate() {
-                row = row.child(chip(a.id.0 + 1, a.address.clone(), Some(account_colour(i)), inbox_unread(&folders, Some(a.id)), Some(a.id), cx));
-            }
-            row
+            .gap(px(4.))
+            .rounded(r(8.))
+            .bg(fade(paper.hover, (h + 0.5 * p).min(1.)))
+            .child(div().min_w_0().truncate().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .when(several && !ascii(), |d| d.child(icon("chevron-down", 13., surface::muted().into())));
+        let title = match several {
+            true => self.tip(self.wire(title, key, true, cx), "Choose an account", None).on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
+                this.open_menu_for(("mail-title", 0), MenuKind::MailScope, e.position(), window, cx)
+            })),
+            false => title,
+        };
+        let whose = ui.scope(&folders).filter(|_| several).and_then(|id| accounts.iter().position(|a| a.id == id)).map(|i| {
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(11.5))
+                .text_color(surface::muted())
+                .child(div().flex_none().size(px(6.)).rounded_full().bg(account_colour(i)))
+                .child(div().min_w_0().truncate().child(accounts[i].address.clone()))
         });
+        let header = div().flex_none().h(px(52.)).pl(px(18.)).pr(px(14.)).flex().items_center().gap(px(8.)).child(title).children(badge).child(div().flex_1()).children(whose);
 
         // A first sync has nothing to show yet: that is loading, not an empty folder.
         let first_sync = ui.synced_at.is_none() && accounts.iter().any(|a| ui.status.get(&a.id) == Some(&SyncState::Syncing));
@@ -320,9 +373,12 @@ impl<H: WebHost> Browser<H> {
                 .child(div().truncate().child(line))
         });
 
-        let pills = self.render_pills(&view, theme, paper, cx);
+        let pills = self.render_pills(&view, theme, cx);
+        // Another folder, account or filter comes in as a new list; a search narrows the one shown.
+        let shown = ElementId::Name(format!("mail-list-{:?}-{:?}-{:?}", view.folder, view.account, view.filter).into());
+        let body = appear(div().size_full().child(body), shown, 180, 6.);
         let body = self.with_menu(div().id("mail-list-body").flex_1().min_h_0().child(body), ("mail-list-body", 0), MenuKind::MailList, cx);
-        col.child(header).children(pills).children(chips).child(body).children(status).into_any_element()
+        col.child(header).children(pills).child(body).children(status).into_any_element()
     }
 
     fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -361,44 +417,44 @@ impl<H: WebHost> Browser<H> {
     fn list_row(&self, theme: &Theme, paper: &Theme, index: usize, row: &Row, dot: Hsla, now: u64, drop: f32, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.mail.as_ref().is_some_and(|ui| ui.state.selected == Some(row.thread));
         let thread = row.thread;
+        let unread = row.unread;
+        let (ink, muted): (Hsla, Hsla) = (surface::ink().into(), surface::muted().into());
         let mark = |name: &'static str, glyph: &'static str, c: Hsla| if ascii() { div().text_size(px(11.)).text_color(c).child(glyph).into_any_element() } else { icon(name, 12., c).into_any_element() };
         let line = |h: f32| div().h(px(h)).flex().items_center().gap(px(8.)).min_w_0();
+        // Unread mail is the heavier line; read mail steps back, sender first.
         let text = div()
             .flex_1()
             .min_w_0()
-            .h_full()
-            .pt(px(7.))
             .pr(px(12.))
             .flex()
             .flex_col()
-            .when(!selected, |d| d.border_b_1().border_color(surface::line()))
             .child(
                 line(18.)
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(SharedString::from(row.from.clone())))
-                    .child(div().flex_none().text_size(px(11.5)).text_color(surface::muted()).child(when_at(local(row.date), now))),
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(if unread { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).child(SharedString::from(row.from.clone())))
+                    .child(div().flex_none().text_size(px(11.5)).text_color(muted).child(when_at(local(row.date), now))),
             )
             .child(
                 line(17.)
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).child(SharedString::from(row.subject.clone())))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(if unread { ink } else { mix(ink, muted, 0.45) }).child(SharedString::from(row.subject.clone())))
                     .when(row.attachments, |d| d.child(mark("paperclip", "▯", surface::icon().into())))
                     .when(row.flagged, |d| d.child(mark("flag", "⚑", surface::warn().into()))),
             )
-            .child(div().text_size(px(12.)).line_height(px(15.)).line_clamp(2).text_color(surface::muted()).child(SharedString::from(row.snippet.clone())));
+            .child(div().h(px(16.)).truncate().text_size(px(12.)).text_color(muted).child(SharedString::from(row.snippet.clone())));
         let key = ("mail-row", index as u64);
         let (h, p) = self.touch(key, true);
         let sel = self.follow(key, selected, cx);
         let offset = self.motion.get(swipe_key(thread), Feel::Glide);
-        let unread = row.unread;
         let dot_key = ("mail-dot", index as u64);
         let ring = self.lit(dot_key).max(h * 0.5);
+        let size = px(8. * (1. + self.motion.get(dot_pop(thread), Feel::Springy)).max(0.25));
         let dot = div()
             .id(dot_key)
             .debug_selector(move || format!("mail-dot-{index}"))
             .flex_none()
-            .w(px(22.))
-            .h(px(30.))
-            .pt(px(12.))
+            .w(px(20.))
+            .h_full()
             .flex()
+            .items_center()
             .justify_center()
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -406,8 +462,8 @@ impl<H: WebHost> Browser<H> {
                 this.toggle_read(thread, window, cx);
             }))
             .child(match unread {
-                true => div().size(px(8.)).rounded_full().bg(dot),
-                false => div().size(px(8.)).rounded_full().border_1().border_color(fade(dot, ring)),
+                true => div().size(size).rounded_full().bg(dot),
+                false => div().size(size).rounded_full().border_1().border_color(fade(dot, ring)),
             });
         let dot = self.tip(self.wire(dot, dot_key, true, cx), if unread { "Mark as Read" } else { "Mark as Unread" }, Some(Box::new(actions::ToggleRead)));
         let quick = (h > 0.01 && offset == 0.).then(|| self.quick_actions(index, thread, row, h, paper, cx));
@@ -416,10 +472,12 @@ impl<H: WebHost> Browser<H> {
             .left(px(offset))
             .size_full()
             .flex()
-            .rounded(r(8.))
+            .items_center()
+            .rounded(r(10.))
             .mx(px(2. * p))
-            .bg(mix(mix(surface::bg().into(), paper.hover, h), surface::key().into(), sel))
+            .bg(mix(mix(surface::bg().into(), paper.hover, h), mix(surface::bg().into(), theme.accent, 0.11), sel))
             .child(dot)
+            .children((!ascii()).then(|| avatar(&row.from, 30.).mr(px(10.))))
             .child(text)
             .children(quick);
         let el = div()
@@ -430,6 +488,7 @@ impl<H: WebHost> Browser<H> {
             .w_full()
             .h(px(ROW_H))
             .px(px(6.))
+            .py(px(1.))
             .children(self.swipe_reveal(thread, row.account, offset, theme))
             .child(card)
             .on_scroll_wheel(cx.listener(move |this, e, window, cx| this.on_row_scroll(thread, e, window, cx)))
@@ -457,7 +516,7 @@ impl<H: WebHost> Browser<H> {
         let archive = self.archive_of(row.account).is_some();
         div()
             .absolute()
-            .top(px(4.))
+            .top(px(5.))
             .right(px(8.))
             .flex()
             .gap(px(1.))
@@ -486,15 +545,15 @@ impl<H: WebHost> Browser<H> {
         Some(
             div()
                 .absolute()
-                .top_0()
-                .bottom_0()
+                .top(px(1.))
+                .bottom(px(1.))
                 .left(px(6.))
                 .right(px(6.))
                 .px(px(18.))
                 .flex()
                 .items_center()
                 .when(offset < 0., |d| d.justify_end())
-                .rounded(r(8.))
+                .rounded(r(10.))
                 .bg(fade(tone, if ready { 0.9 } else { 0.18 }))
                 .text_size(px(12.))
                 .text_color(ink)
