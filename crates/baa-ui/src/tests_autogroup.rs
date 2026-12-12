@@ -12,6 +12,7 @@ use crate::{
     browser::autogroup::Namer,
     command_bar::{Command, Item},
     mock::MockHost,
+    motion::Feel,
     settings::{rows, Tab},
     space_picker::group_emoji,
     Browser,
@@ -92,8 +93,13 @@ fn a_cmd_click_on_a_loose_tab_makes_a_group_of_the_two_where_it_stands(cx: &mut 
     let opener = open(&b, cx, "https://github.com/rust-lang/rust", "rust-lang/rust · GitHub");
     let y = open(&b, cx, "https://y.example/", "Y");
     let new = cmd_click(&b, cx, opener, "https://github.com/tokio-rs/tokio");
-    cx.run_until_parked();
     let g = group_of(&b, cx, opener).expect("a group");
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.motion.target(("group-in", g.0), Feel::Springy), Some(0.), "the card grows in on a spring");
+        assert!(b.ghosts.iter().all(|ghost| ghost.id != opener), "the opener keeps its row: the card forms round it");
+        assert_eq!(b.motion.target(("tab-in", new.0), Feel::Glide), Some(0.), "the new row drops in under it");
+    });
+    cx.run_until_parked();
     assert_eq!(today(&b, cx), [Entry::Tab(y), Entry::Folder(g), Entry::Tab(x)], "at the opener's place");
     assert_eq!(members(&b, cx, g), [opener, new], "the new tab under the opener");
     assert_eq!(name(&b, cx, g), ("GitHub".into(), None), "by rule: the model is not there in tests");

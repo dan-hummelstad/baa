@@ -60,6 +60,7 @@ impl<H: WebHost> Browser<H> {
             }
             None => {
                 let folder = self.session.add_group(&[opener, id], "", true)?;
+                self.form(folder, Some(opener));
                 self.name_group(folder, cx);
                 folder
             }
@@ -94,6 +95,7 @@ impl<H: WebHost> Browser<H> {
         let mut moved = Vec::new();
         for (_, tabs) in sites.into_iter().filter(|(_, tabs)| tabs.len() > 1) {
             let Some(folder) = self.session.add_group(&tabs, "", true) else { continue };
+            self.form(folder, None);
             self.name_group(folder, cx);
             moved.extend(tabs[1..].iter().map(|id| (*id, before.iter().position(|e| *e == Entry::Tab(*id)).unwrap_or(0))));
             made.push((folder, tabs.len()));
@@ -128,6 +130,16 @@ impl<H: WebHost> Browser<H> {
             self.session.move_tab(id, space, Zone::Today, at);
         }
         self.sync(window, cx);
+    }
+
+    /// The card grows in on a spring, round `stays` when given: that row keeps its place
+    /// instead of leaving Today and growing in again, so only the header and the new rows
+    /// arrive. Every other tab of the group collapses where it was and grows in inside it.
+    fn form(&mut self, folder: FolderId, stays: Option<TabId>) {
+        if let Some(p) = stays.and_then(|id| self.placements.as_mut()?.get_mut(&id)) {
+            p.list.2 = Some(folder);
+        }
+        self.motion.from(("group-in", folder.0), Feel::Springy, 1., 0.);
     }
 
     /// By rule at once; then, where the model may be asked, by the model, with the shimmer

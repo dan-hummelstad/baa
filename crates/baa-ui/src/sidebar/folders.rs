@@ -70,7 +70,9 @@ impl<H: WebHost> Browser<H> {
                 }
                 Entry::Folder(id) => {
                     let Some(folder) = self.session.folder(id) else { continue };
-                    rows.push((1.0, self.render_folder(folder, 1.0, theme, cx)));
+                    // A group baa just made grows in (browser/autogroup.rs sets the spring).
+                    let forming = 1. - self.motion.get(("group-in", id.0), Feel::Springy).clamp(0., 1.);
+                    rows.push((forming, self.render_folder(folder, forming, theme, cx)));
                 }
             }
         }
