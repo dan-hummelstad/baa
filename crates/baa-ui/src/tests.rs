@@ -430,7 +430,7 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
     let header = cx.debug_bounds("header").expect("the URL row stays, above the page");
     assert_eq!(f32::from(toolbar.top()), 0., "the sidebar starts at the window's top");
     assert!(header.left() >= toolbar.right(), "the URL row is over the page, not the sidebar");
-    assert_eq!(b.read_with(cx, |b, _| b.lights), Some((16., 12.)), "in the sidebar's top row, where launch put them");
+    assert_eq!(b.read_with(cx, |b, _| b.lights), Some((16., crate::browser::LIGHTS_TOP)), "in the sidebar's top row, where launch put them");
 
     cx.dispatch_action(ToggleSidebar);
     // Frames only draw when asked under test: skip the fold.
@@ -449,7 +449,7 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
     });
     cx.run_until_parked();
     let at = b.read_with(cx, |b, _| b.lights).unwrap();
-    assert_eq!(at, (crate::browser::INSET + 17., crate::browser::INSET + 17.), "inside the card's top-left");
+    assert_eq!(at, (crate::browser::INSET + 17., crate::browser::INSET + 5. + crate::browser::LIGHTS_TOP), "inside the card's top-left");
 }
 
 #[gpui::test]
@@ -555,7 +555,7 @@ fn links_that_open_a_tab_peek_and_expand_into_one(cx: &mut TestAppContext) {
         // The same live page, now a tab, with the page card's corners.
         let tab = b.active_tab().unwrap();
         assert_eq!(b.pages[&tab].0, peek);
-        assert_eq!(peek.read(cx).radius.get(), 8.0);
+        assert_eq!(peek.read(cx).radius.get(), crate::browser::PAGE_RADIUS);
         assert_eq!(peek.read(cx).moved.get(), 1);
         assert!(!peek.read(cx).floating.get());
     });

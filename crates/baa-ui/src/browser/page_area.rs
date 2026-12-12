@@ -640,19 +640,16 @@ impl<H: WebHost> Browser<H> {
     /// card, off the window's left edge while the sidebar is collapsed; with the sidebar on the
     /// right, at the header's left end.
     pub(super) fn lights_at(&self) -> (f32, f32) {
-        if self.side() == baa_model::SidebarSide::Right {
-            return (16., 12.);
-        }
-        // Docked: where the window put them at launch (main.rs, windows.rs).
-        if self.docked() {
-            return (16., 12.);
+        // Docked, or at the header's left end: where the window put them at launch (main.rs, windows.rs).
+        if self.side() == baa_model::SidebarSide::Right || self.docked() {
+            return (16., LIGHTS_TOP);
         }
         // The card's left edge as `render_reveal` places it; the lights sit as far inside its
         // border as docked, and 4 lower, as in Arc's card.
         // ponytail: gpui moves them but cannot hide them; off the left edge stands in.
         let width = self.reveal_w.value();
         let card = INSET + (self.reveal.value() - 1.0) * (width + INSET * 2.0);
-        (card + 1. + 16., INSET + 1. + 4. + 12.)
+        (card + 1. + 16., INSET + 1. + 4. + LIGHTS_TOP)
     }
 
     pub(crate) fn reveal_hovered(&self) -> bool {

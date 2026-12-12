@@ -49,7 +49,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
         titlebar: Some(TitlebarOptions {
             title: Some("baa".into()),
             appears_transparent: true,
-            traffic_light_position: Some(point(px(16.), px(12.))),
+            traffic_light_position: Some(point(px(16.), px(crate::browser::LIGHTS_TOP))),
         }),
         // Pages are native views under gpui's layer, seen through the hole
         // each page element punches; that needs a transparent layer.

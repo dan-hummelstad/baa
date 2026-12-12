@@ -66,11 +66,13 @@ pub(crate) use peek::{PeekPage, Shown};
 /// Arc's sidebar width.
 pub(crate) const SIDEBAR_WIDTH: f32 = 228.0;
 /// The row above the page (URL, extensions), and the sidebar's traffic lights row.
-pub(crate) const HEADER_H: f32 = 38.0;
+pub(crate) const HEADER_H: f32 = 41.0;
+/// The traffic lights' top (they are 14 tall), centred on the header's middle; main.rs launches them there.
+pub(crate) const LIGHTS_TOP: f32 = (HEADER_H - 14.) / 2.;
 /// Gap between the window edge and the page card (and the floating sidebar).
-pub(crate) const INSET: f32 = 9.0;
+pub(crate) const INSET: f32 = 6.0;
 /// The page card's corner radius; the native page view is rounded to match.
-pub(crate) const PAGE_RADIUS: f32 = 8.0;
+pub(crate) const PAGE_RADIUS: f32 = 10.0;
 const PEEK_RADIUS: f32 = 12.0;
 /// Collapsed sidebar (Arc): hot zone at the window edge, and how long the
 /// revealed card lingers after the pointer leaves: about the moment it does,
