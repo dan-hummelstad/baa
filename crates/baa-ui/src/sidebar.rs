@@ -171,16 +171,7 @@ impl<H: WebHost> Browser<H> {
                 }),
             )
             // The whole divider is the end of Pinned.
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                if e.bounds.contains(&e.event.position) {
-                    this.aim_drop(Some((pinned, this.list_end(pinned, cx))), cx);
-                }
-            }))
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
-                if e.bounds.contains(&e.event.position) {
-                    this.aim_drop(Some((pinned, this.list_end(pinned, cx))), cx);
-                }
-            })))))
+            .map(|d| Self::aims(d, move |this, cx| Some((pinned, this.list_end(pinned, cx))), cx)))))
             .child(
                 {
                     let key = ("new-tab", 0);
@@ -205,16 +196,7 @@ impl<H: WebHost> Browser<H> {
                                 cx.listener(|this, _, window, cx| this.open_bar(Mode::NewTab, window, cx)),
                             )
                             // New tabs open under this row, and a dropped one lands there too.
-                            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                                if e.bounds.contains(&e.event.position) {
-                                    this.aim_drop(Some((today, 0)), cx);
-                                }
-                            }))
-                            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
-                                if e.bounds.contains(&e.event.position) {
-                                    this.aim_drop(Some((today, 0)), cx);
-                                }
-                            }))
+                            .map(|d| Self::aims(d, move |_, _| Some((today, 0)), cx))
                             // The plus turns a quarter as the pointer arrives.
                             .child(icon("plus", 16., mix(theme.ink_muted, theme.ink, h)).with_transformation(
                                 Transformation::rotate(gpui::radians(h * std::f32::consts::FRAC_PI_2)),
@@ -234,16 +216,7 @@ impl<H: WebHost> Browser<H> {
                 div()
                     .flex_1()
                     .min_h(px(row_h()))
-                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                        if e.bounds.contains(&e.event.position) {
-                            this.aim_drop(Some((today, this.list_end(today, cx))), cx);
-                        }
-                    }))
-                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
-                        if e.bounds.contains(&e.event.position) {
-                            this.aim_drop(Some((today, this.list_end(today, cx))), cx);
-                        }
-                    })),
+                    .map(|d| Self::aims(d, move |this, cx| Some((today, this.list_end(today, cx))), cx)),
             );
 
         let measured = self.hover_card.sidebar.clone();
@@ -304,7 +277,7 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .flex_none()
             .flex_col()
-            // No gap: `stack` spaces the rows.
+            // No flex gap: `stack` spaces the rows.
             // An empty zone still needs somewhere to drop.
             .min_h(px(8.))
             .relative()

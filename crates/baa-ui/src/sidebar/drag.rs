@@ -160,6 +160,21 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
+    /// While a tab or a folder is dragged over `el`, the gap goes where `aim` says, or closes.
+    pub(super) fn aims<E: InteractiveElement>(el: E, aim: impl Fn(&Self, &App) -> Option<(List, usize)> + Clone + 'static, cx: &mut Context<Self>) -> E {
+        let for_folder = aim.clone();
+        el.on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+            if e.bounds.contains(&e.event.position) {
+                this.aim_drop(aim(this, cx), cx);
+            }
+        }))
+        .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+            if e.bounds.contains(&e.event.position) {
+                this.aim_drop(for_folder(this, cx), cx);
+            }
+        }))
+    }
+
     /// `el` takes a dragged folder to the place before it (its upper half) or after it.
     pub(super) fn folder_aim(&self, el: AnyElement, list: List, slot: usize, cx: &mut Context<Self>) -> AnyElement {
         div()

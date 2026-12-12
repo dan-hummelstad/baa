@@ -713,6 +713,7 @@ impl<H: WebHost> Browser<H> {
         let pages = &self.pages;
         self.asks.retain(|id, _| pages.contains_key(id));
         self.audible.retain(|id| pages.contains_key(id));
+        self.stale_titles.retain(|id| pages.contains_key(id));
         self.muted.retain(|id| pages.contains_key(id));
         self.media.retain(|id, _| pages.contains_key(id));
         self.retain_dev(cx);

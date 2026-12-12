@@ -30,7 +30,7 @@ impl<H: WebHost> Browser<H> {
 
     /// A tab's row, or its split's panes side by side in one row, as in Arc. `index`: its place
     /// in its list with the dragged tab lifted out.
-    // ponytail: the group row takes the lead pane's drop index; dropping above it puts a
+    // ponytail: a split's row takes the lead pane's drop index; dropping above it puts a
     // tab next to that pane only.
     pub(super) fn render_tab_entry(&self, tab: &Tab, index: usize, shown: f32, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(split) = self.split_of(tab) else {

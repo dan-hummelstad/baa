@@ -254,7 +254,7 @@ impl<H: WebHost> Browser<H> {
                         this.open_menu(MenuKind::Folder(id), e.position, window, cx);
                     }),
                 )
-                // Over the folder itself the tab goes into it (its end): no line elsewhere.
+                // Over the folder itself the tab goes into it (its end): the gap closes.
                 .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
                     if e.bounds.contains(&e.event.position) {
                         this.aim_drop(None, cx);
