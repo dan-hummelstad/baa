@@ -26,6 +26,7 @@ icons!(
     "baseline", "highlighter", "remove-formatting", "paintbrush", "case-sensitive", "pilcrow-left", "pilcrow-right", "list-collapse", "a-arrow-up",
     "a-arrow-down", "heading", "type", "calendar-clock", "separator-horizontal", "clipboard-paste",
     "cookie", "shield-check", "server", "power", "zoom-in", "sun-moon", "keyboard", "cpu", "layers",
+    "bookmark",
 );
 
 /// baa's own mark ("The leap, solid" in baa.pen, also the app icon: assets/baa.icns), for `img(MARK)`.

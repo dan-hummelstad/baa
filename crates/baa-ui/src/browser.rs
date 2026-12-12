@@ -60,6 +60,8 @@ mod tests_toss;
 #[cfg(test)]
 mod tests_m3_page;
 pub(crate) use header::Tip;
+#[cfg(test)]
+pub(crate) use header::{address_parts, clean_title, AddressState};
 pub(crate) use nav::HistoryMenu;
 pub(crate) use peek::{PeekPage, Shown};
 
@@ -335,6 +337,10 @@ pub struct Browser<H: WebHost> {
     pub(crate) hover_url: Option<(TabId, String)>,
     pub(crate) hover_card: crate::sidebar::HoverCard,
     pub(crate) drag: crate::sidebar::DragState,
+    /// Tabs whose title is still the last page's: the address leaves it out while they load.
+    pub(crate) stale_titles: HashSet<TabId>,
+    /// The address field as last painted, for the command bar to grow out of.
+    pub(crate) address_geometry: std::rc::Rc<std::cell::Cell<Option<header::AddressGeometry>>>,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
     /// `None` in a private window or with mail off.
     pub(crate) mail: Option<crate::mail::MailUi<H>>,
@@ -565,6 +571,8 @@ impl<H: WebHost> Browser<H> {
             hover_url: None,
             hover_card: Default::default(),
             drag: Default::default(),
+            stale_titles: HashSet::new(),
+            address_geometry: Default::default(),
             actions: HashMap::new(),
             mail: None,
             _actions_changed: actions_changed,
@@ -839,6 +847,10 @@ impl<H: WebHost> Browser<H> {
         self.console_event(id, event, cx);
         if matches!(event, PageEvent::UrlChanged(_)) {
             self.swipe_landed(id, cx);
+            self.stale_titles.insert(id);
+        }
+        if matches!(event, PageEvent::TitleChanged(_)) {
+            self.stale_titles.remove(&id);
         }
         if matches!(event, PageEvent::UrlChanged(_) | PageEvent::LoadingChanged(true)) {
             self.clear_hover_url(id, cx);

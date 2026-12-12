@@ -652,35 +652,6 @@ impl<H: WebHost> Browser<H> {
         .into_any_element()
     }
 
-    /// Lock (secure) or warning, at the right end of the address pill; opens
-    /// the site's settings.
-    pub(crate) fn render_site_button(&self, theme: &Theme, ink: Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let page = self.active_page()?;
-        let url = page.read(cx).url();
-        if !url.starts_with("http") {
-            return None;
-        }
-        let secure = page.read(cx).is_secure();
-        let key = ("site", 0);
-        let h = self.motion.get(key, Feel::Hover);
-        let el = div()
-            .id("site-button")
-            .size(px(18.))
-            .ml(px(4.))
-            .mr(px(-4.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(r(4.))
-            .bg(fade(theme.hover, h))
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.toggle_popover(Popover::Site, window, cx)
-            }))
-            .child(icon(if secure { "lock" } else { "triangle-alert" }, 12., ink));
-        Some(feel(el, key, cx).into_any_element())
-    }
-
     pub(crate) fn render_asks(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let account = self.render_account_ask(theme, cx);
         let tab = self.active_tab();

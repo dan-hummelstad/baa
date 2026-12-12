@@ -56,6 +56,8 @@ mod tests_autogroup;
 mod tests_bar;
 #[cfg(test)]
 mod tests_sidebar_motion;
+#[cfg(test)]
+mod tests_address;
 
 pub use agent::{AgentPeer, AgentSwitch};
 pub use browser::Browser;

@@ -1,0 +1,283 @@
+//! The address in the header (PLAN-dia.md §2.2, §5.6).
+
+use std::time::Duration;
+
+use baa_model::Store;
+use baa_web::{Dialog, DialogKind, PageEvent};
+use gpui::{point, px, Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext};
+
+use crate::{
+    browser::{address_parts, clean_title, host_of, AddressState},
+    mock::{MockHost, MockPage},
+    Browser,
+};
+
+fn settled() -> AddressState {
+    AddressState { settled: true, ..Default::default() }
+}
+
+#[test]
+fn the_host_is_always_host_of_the_url() {
+    let long = format!("{}.evil.example", "a".repeat(240));
+    let long_url = format!("https://{long}/login");
+    for url in ["https://bank.example@evil.test/login", "https://bücher.example/x", long_url.as_str(), "https://a.example:8443/x", "http://a.example/x"] {
+        let (host, _) = address_parts(url, "Title", "", settled());
+        assert_eq!(host, host_of(url), "{url}");
+        let (host, _) = address_parts(url, "Title", "", AddressState { hover: true, ..settled() });
+        assert_eq!(host, host_of(url), "{url} under the pointer");
+    }
+    assert_eq!(address_parts("https://bank.example@evil.test/login", "", "", settled()).0, "evil.test");
+    assert_eq!(address_parts("https://bücher.example/x", "", "", settled()).0, "xn--bcher-kva.example");
+    assert_eq!(address_parts("https://a.example:8443/x", "", "", settled()).0, "a.example:8443");
+}
+
+#[test]
+fn the_title_follows_the_host_deeper_in_a_site_and_the_path_under_the_pointer() {
+    let docs = "https://docs.github.com/en/get-started?x=1";
+    let title = "Get started with GitHub documentation - GitHub Docs";
+    let parts = |url: &str, title: &str, site: &str, state| address_parts(url, title, site, state).1;
+    assert_eq!(parts(docs, title, "github.com", settled()).as_deref(), Some("Get started with GitHub documentation"));
+    let hover = AddressState { hover: true, ..settled() };
+    assert_eq!(parts(docs, title, "github.com", hover).as_deref(), Some("/en/get-started?x=1"));
+    assert_eq!(parts("https://example.com/", "Example Domain", "example.com", settled()), None, "the host alone at a site's root");
+    assert_eq!(parts("https://example.com/?q=1#f", "Example", "example.com", settled()), None);
+    assert_eq!(parts("https://example.com/", "Example", "example.com", hover), None);
+    assert_eq!(parts("https://example.com/a", "", "example.com", settled()), None);
+    assert_eq!(parts("about:blank", "Blank", "", settled()), None);
+}
+
+#[test]
+fn the_title_goes_whenever_it_could_be_taken_for_something_else() {
+    let dropped = [
+        ("https://evil.test/login", "paypal.com – Log in", "evil.test", settled()),
+        ("https://evil.test/login", "Sign in at https://bank.example", "evil.test", settled()),
+        ("https://evil.test/login", "paypal。com", "evil.test", settled()),
+        ("https://evil.test/login", "you@bank.example", "evil.test", settled()),
+        ("https://evil.test/login", "Log in to evil.test.bank.example", "evil.test", settled()),
+        ("https://mail.google.com/mail/u/0", "Inbox - me@gmail.com - Gmail", "google.com", settled()),
+        ("http://a.example/x", "Plain", "a.example", settled()),
+        ("https://a.example/x", "Error page", "a.example", AddressState::default()),
+        ("https://a.example/x", "Plain", "a.example", AddressState { prompt: true, ..settled() }),
+    ];
+    for (url, title, site, state) in dropped {
+        let (host, rest) = address_parts(url, title, site, state);
+        assert_eq!((host, rest), (host_of(url), None), "{title:?} on {url}");
+    }
+    let kept = [
+        ("https://docs.github.com/a", "docs.github.com guide", "github.com", "docs.github.com guide"),
+        ("https://a.example/x", "Release 2.0.1 notes", "a.example", "Release 2.0.1 notes"),
+        ("https://a.example/x", "\u{202E}elaS \u{2066}Big", "a.example", "elaS Big"),
+        ("https://a.example/x", "Two\nlines\u{0007}", "a.example", "Twolines"),
+    ];
+    for (url, title, site, shown) in kept {
+        assert_eq!(address_parts(url, title, site, settled()), (host_of(url), Some(shown.into())), "{title:?}");
+    }
+    let long = "x".repeat(5000);
+    assert_eq!(address_parts("https://a.example/x", &long, "a.example", settled()).1.map(|t| t.chars().count()), Some(200));
+}
+
+#[test]
+fn a_title_loses_the_sites_own_name() {
+    for (title, site, clean) in [
+        ("Sheep - Wikipedia", "wikipedia.org", "Sheep"),
+        ("Get started with GitHub documentation - GitHub Docs", "github.com", "Get started with GitHub documentation"),
+        ("Issues · rust-lang/rust · GitHub", "github.com", "Issues · rust-lang/rust"),
+        ("GitHub · Build and ship software", "github.com", "Build and ship software"),
+        ("GitHub", "github.com", "GitHub"),
+        ("GitHub - GitHub", "github.com", "GitHub"),
+        ("A title with no separator", "example.com", "A title with no separator"),
+        ("News | The Other Paper", "bbc.co.uk", "News | The Other Paper"),
+        ("World news | BBC", "bbc.co.uk", "World news"),
+    ] {
+        assert_eq!(clean_title(title, site), clean, "{title}");
+    }
+}
+
+fn open<'a>(url: &str, cx: &'a mut TestAppContext) -> (Entity<Browser<MockHost>>, Entity<MockPage>, &'a mut VisualTestContext) {
+    cx.update(crate::init);
+    let (b, cx) = cx.add_window_view(|window, cx| Browser::new(MockHost::new(cx), Store::open(":memory:").unwrap(), window, cx));
+    cx.simulate_keystrokes("secondary-t");
+    cx.simulate_input("a.example");
+    cx.simulate_keystrokes("enter");
+    let p = b.read_with(cx, |b, _| b.pages[&b.active_tab().unwrap()].0.clone());
+    go(&p, url, "", cx);
+    (b, p, cx)
+}
+
+/// The page commits `url` titled `title` (none if empty).
+fn go(p: &Entity<MockPage>, url: &str, title: &str, cx: &mut VisualTestContext) {
+    p.update(cx, |p, cx| {
+        *p.url.borrow_mut() = url.into();
+        cx.emit(PageEvent::UrlChanged(url.into()));
+        if !title.is_empty() {
+            cx.emit(PageEvent::TitleChanged(title.into()));
+        }
+    });
+    settle(cx);
+}
+
+fn loading(p: &Entity<MockPage>, on: bool, cx: &mut VisualTestContext) {
+    p.update(cx, |p, cx| {
+        p.loading.set(on);
+        cx.emit(PageEvent::LoadingChanged(on));
+    });
+    frame(cx);
+}
+
+fn frame(cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+}
+
+/// Frames only draw when asked under test: half a second of them, so springs settle.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..15 {
+        cx.executor().advance_clock(Duration::from_millis(33));
+        frame(cx);
+    }
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::none());
+}
+
+fn point_at(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    settle(cx);
+}
+
+#[gpui::test]
+fn the_address_reads_host_then_title_and_only_the_host_at_the_root(cx: &mut TestAppContext) {
+    let (_, p, cx) = open("https://docs.example.com/", cx);
+    assert!(cx.debug_bounds("address-host").is_some());
+    assert!(cx.debug_bounds("address-title").is_none(), "the host alone at the root");
+    go(&p, "https://docs.example.com/guide", "Guide - Example Docs", cx);
+    let host = bounds(cx, "address-host");
+    let title = bounds(cx, "address-title");
+    assert!(title.left() >= host.right() && title.size.width > px(0.), "the title after the host: {host:?} {title:?}");
+    let field = bounds(cx, "address");
+    assert!(host.left() < field.left() + px(16.), "left-aligned, not centred: {host:?} in {field:?}");
+    assert_eq!(field.size.height, px(30.));
+}
+
+#[gpui::test]
+fn a_new_page_shows_no_title_until_its_own_arrives(cx: &mut TestAppContext) {
+    let (_, p, cx) = open("https://a.example/one", cx);
+    go(&p, "https://a.example/one", "One", cx);
+    assert!(cx.debug_bounds("address-title").is_some());
+    loading(&p, true, cx);
+    go(&p, "https://a.example/two", "", cx);
+    assert!(cx.debug_bounds("address-title").is_none(), "the last page's title is not this one's");
+    p.update(cx, |_, cx| cx.emit(PageEvent::TitleChanged("Two".into())));
+    settle(cx);
+    assert!(cx.debug_bounds("address-title").is_some());
+}
+
+#[gpui::test]
+fn a_long_host_is_cut_on_the_left_and_leaves_no_room_for_the_title(cx: &mut TestAppContext) {
+    let long = format!("{}.evil.example", "a".repeat(600));
+    let (_, p, cx) = open(&format!("https://{long}/"), cx);
+    go(&p, &format!("https://{long}/login"), "Log in", cx);
+    let (host, field) = (bounds(cx, "address-host"), bounds(cx, "address"));
+    assert!(host.left() >= field.left() && host.right() <= field.right(), "cut to the field: {host:?} in {field:?}");
+    let title = cx.debug_bounds("address-title").map_or(px(0.), |t| t.size.width);
+    assert_eq!(title, px(0.), "no room left for the title");
+}
+
+#[gpui::test]
+fn an_http_page_keeps_its_mark_and_shows_the_host_alone(cx: &mut TestAppContext) {
+    let (_, p, cx) = open("http://plain.example/", cx);
+    go(&p, "http://plain.example/a", "Plain", cx);
+    assert!(cx.debug_bounds("not-secure").is_some());
+    assert!(cx.debug_bounds("address-title").is_none());
+    let mark = bounds(cx, "not-secure");
+    assert!(mark.right() <= bounds(cx, "address-host").left(), "left of the host");
+    let middle = bounds(cx, "address").center();
+    point_at(cx, middle);
+    assert!(cx.debug_bounds("not-secure").is_some(), "the mark never hides");
+    go(&p, "https://plain.example/a", "Plain", cx);
+    assert!(cx.debug_bounds("not-secure").is_none());
+}
+
+fn alert() -> Dialog {
+    Dialog {
+        id: 1,
+        kind: DialogKind::Alert,
+        message: "hi".into(),
+        default_text: String::new(),
+        title: String::new(),
+        ok_label: String::new(),
+        cancel_label: String::new(),
+        check_label: String::new(),
+    }
+}
+
+#[gpui::test]
+fn a_security_prompt_takes_the_title_away(cx: &mut TestAppContext) {
+    let (_, p, cx) = open("https://a.example/", cx);
+    go(&p, "https://a.example/x", "A page", cx);
+    assert!(cx.debug_bounds("address-title").is_some());
+    p.update(cx, |_, cx| cx.emit(PageEvent::Dialog(alert())));
+    settle(cx);
+    assert!(cx.debug_bounds("address-title").is_none());
+    assert!(cx.debug_bounds("address-host").is_some());
+}
+
+#[gpui::test]
+fn under_the_pointer_the_path_and_four_actions_show_and_the_host_stays_put(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://docs.example.com/", cx);
+    // gpui's fades run on the real clock; settled at once, the host's own fade-in is not measured.
+    b.update(cx, |_, cx| cx.set_reduce_motion(true));
+    go(&p, "https://docs.example.com/guide/start?x=1", "Start - Example Docs", cx);
+    let host = bounds(cx, "address-host");
+    let actions = ["address-favorite", "address-split", "copy-link", "site-button"];
+    assert!(actions.iter().all(|a| cx.debug_bounds(a).is_none()), "no actions at rest");
+    let field = bounds(cx, "address");
+    point_at(cx, point(field.left() + px(200.), field.center().y));
+    assert_eq!(bounds(cx, "address-host"), host, "the host does not move");
+    assert!(cx.debug_bounds("address-title").is_none() && cx.debug_bounds("address-path").is_some());
+    for a in actions {
+        let at = bounds(cx, a);
+        assert!(at.right() <= field.right() && at.left() > host.right(), "{a} at the field's end: {at:?}");
+    }
+
+    click(cx, "copy-link");
+    assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).as_deref(), Some("https://docs.example.com/guide/start?x=1"));
+    click(cx, "address-favorite");
+    let zone = b.read_with(cx, |b, _| b.session.tab(b.active_tab().unwrap()).unwrap().zone);
+    assert_eq!(zone, baa_model::Zone::Favorite);
+    point_at(cx, point(field.left() + px(200.), field.center().y));
+    click(cx, "site-button");
+    assert_eq!(b.read_with(cx, |b, _| b.popover), Some(crate::prompts::Popover::Site));
+    assert!(b.read_with(cx, |b, _| b.bar.is_none()), "an action does not open the bar");
+
+    point_at(cx, point(px(2.), px(400.)));
+    cx.executor().advance_clock(crate::browser::COPIED_FOR);
+    settle(cx);
+    assert!(actions.iter().all(|a| cx.debug_bounds(a).is_none()), "all four go with the pointer");
+}
+
+#[gpui::test]
+fn the_field_publishes_where_its_text_starts(cx: &mut TestAppContext) {
+    let (b, _, cx) = open("https://a.example/", cx);
+    let g = b.read_with(cx, |b, _| b.address_geometry.get()).expect("painted");
+    assert_eq!(g.field, bounds(cx, "address"));
+    assert_eq!(g.text_origin.x, bounds(cx, "address-host").left());
+    assert_eq!(g.text_size, px(13.));
+}
+
+#[gpui::test]
+fn ascii_chrome_frames_the_address(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    b.update(cx, |b, cx| {
+        b.settings.chrome = baa_model::ChromeStyle::Ascii;
+        cx.notify();
+    });
+    go(&p, "https://a.example/x", "A page", cx);
+    assert!(cx.debug_bounds("address-host").is_some() && cx.debug_bounds("address-title").is_some());
+}
