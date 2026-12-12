@@ -174,7 +174,6 @@ impl<H: WebHost> Browser<H> {
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_chrome_scroll(e, window, cx)))
             .children(controls.map(|room| self.render_window_controls(theme, false, room, cx)))
             .child(self.render_address(theme, cx))
-            .child(div().flex_1())
             .child(self.render_header_tools(theme, cx).flex_none())
     }
 
@@ -280,7 +279,7 @@ impl<H: WebHost> Browser<H> {
     /// text with no fill. Under the pointer it becomes a field showing the real path, with the
     /// page's four actions at its end.
     fn render_address(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let tab = self.active_tab().and_then(|id| self.session.tab(id));
+        let tab = self.front_tab().and_then(|id| self.session.tab(id));
         let page = self.active_page().map(|p| p.read(cx));
         let url = tab.map(|t| t.url.clone()).unwrap_or_default();
         let site = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(|h| self.host.site_of(h))).unwrap_or_default();
@@ -292,6 +291,8 @@ impl<H: WebHost> Browser<H> {
         });
         let state = AddressState { hover: false, settled, prompt: self.prompt_shown() };
         let (host, title) = address_parts(&url, tab.map_or("", |t| t.title.as_str()), &site, state);
+        // Mail in front has no address: the bar names it, and says nothing of the tab behind it.
+        let host = if self.front() == Some(Pane::Mail) { "Mail".into() } else { host };
         let (_, path) = address_parts(&url, "", &site, AddressState { hover: true, ..state });
         let web = visible.is_some();
         let insecure = web && page.is_some_and(|p| !p.is_secure());
@@ -384,7 +385,7 @@ impl<H: WebHost> Browser<H> {
                 .child(icon("triangle-alert", 12., warn));
             self.tip(el, "Not secure", None)
         });
-        let actions = (shown > 0.).then(|| self.render_address_actions(web, shown, copied, theme, cx));
+        let actions = (shown > 0.).then(|| self.render_address_actions(tab.map(|t| t.id), web, shown, copied, theme, cx));
         let geometry = self.address_geometry.clone();
         let measure = gpui::canvas(
             move |bounds, _, _| geometry.set(Some(AddressGeometry { field: bounds, text_origin: bounds.origin, text_size: px(TEXT_SIZE) })),
@@ -398,8 +399,6 @@ impl<H: WebHost> Browser<H> {
             .relative()
             .flex_1()
             .min_w_0()
-            // Room is left to drag the window by beside it.
-            .max_w(px(720.))
             .h(px(30.))
             .px(px(10.))
             .flex()
@@ -425,21 +424,21 @@ impl<H: WebHost> Browser<H> {
         feel(field, key, cx).into_any_element()
     }
 
-    fn render_address_actions(&self, web: bool, shown: f32, copied: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    /// `tab`: the tab in front, whose actions Favourite and Copy Link are; mail has Split View only.
+    fn render_address_actions(&self, tab: Option<TabId>, web: bool, shown: f32, copied: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let well = |key: motion::Key, name: &'static str, on: bool, tip: &'static str, action: Option<Box<dyn gpui::Action>>, cx: &mut Context<Self>| {
             let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
             let el = crate::controls::icon_well(div().id(key).debug_selector(move || key.0.into()), name, h.max(on as u8 as f32), p, 0., 0., theme)
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
             feel(self.tip(el, tip, action), key, cx)
         };
-        let favorite = self.active_tab().and_then(|id| self.session.tab(id)).is_some_and(|t| t.zone == Zone::Favorite);
-        let favorite = well(("address-favorite", 0), "bookmark", favorite, if favorite { "Remove from Favorites" } else { "Add to Favorites" }, None, cx)
-            .on_click(cx.listener(|this, _, window, cx| {
+        let favorite = tab.map(|id| {
+            let on = self.session.tab(id).is_some_and(|t| t.zone == Zone::Favorite);
+            well(("address-favorite", 0), "bookmark", on, if on { "Remove from Favorites" } else { "Add to Favorites" }, None, cx).on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                if let Some(id) = this.active_tab() {
-                    this.toggle_favorite(id, window, cx);
-                }
-            }));
+                this.toggle_favorite(id, window, cx);
+            }))
+        });
         let split_on = self.session.active_space().is_some_and(|s| self.session.shown_split(s).is_some());
         let split = well(("address-split", 0), "columns-2", split_on, "Split View", Some(Box::new(SplitView)), cx).on_click(|_, window, cx| {
             cx.stop_propagation();
@@ -481,7 +480,7 @@ impl<H: WebHost> Browser<H> {
                 icon("check", 16., theme.accent).with_transformation(Transformation::scale(gpui::size(squash * copied.max(0.), squash * copied.max(0.)))).opacity(c),
             ));
         let copy = feel(self.tip(copy, if c > 0.5 { "Copied" } else { "Copy Link" }, Some(Box::new(CopyUrl))), key, cx);
-        let count = if web { 4. } else { 3. };
+        let count = 1. + 2. * tab.is_some() as u8 as f32 + web as u8 as f32;
         div()
             .flex_none()
             .flex()
@@ -493,9 +492,9 @@ impl<H: WebHost> Browser<H> {
             .w(px((24. * count + 2. * (count - 1.)) * shown))
             .overflow_hidden()
             .opacity(shown)
-            .child(favorite)
+            .children(favorite)
             .child(split)
-            .child(copy)
+            .children(tab.map(|_| copy))
             .children(site)
     }
 

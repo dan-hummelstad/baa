@@ -9,10 +9,7 @@ impl<H: WebHost> Browser<H> {
     /// `room` for the traffic lights, then the sidebar toggle and back/forward/reload;
     /// `spread`: navigation at the far end, as in Arc's sidebar.
     pub(crate) fn render_window_controls(&self, theme: &Theme, spread: bool, room: f32, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self
-            .active_tab()
-            .and_then(|id| self.pages.get(&id))
-            .map(|(p, _)| p.read(cx));
+        let page = self.active_page().map(|p| p.read(cx));
         let (back, fwd, loading) = page.map_or((false, false, false), |p| {
             (p.can_go_back(), p.can_go_forward(), p.is_loading())
         });

@@ -619,3 +619,32 @@ fn the_bar_runs_every_bound_action_by_name_where_it_would_run(cx: &mut TestAppCo
     cx.run_until_parked();
     assert!(section(&b, cx).is_some(), "the Fold opened");
 }
+
+/// Security: URL handling (CLAUDE.md). With mail in front the bar is not the hidden tab's: it
+/// does not offer that tab's address, copy it, or load what is typed into it.
+#[gpui::test]
+fn with_mail_in_front_the_bar_leaves_the_hidden_tab_alone(cx: &mut TestAppContext) {
+    let (b, cx, tab) = mail_over_a_tab(cx);
+    b.update(cx, |b, cx| b.copy_url(cx));
+    b.read_with(cx, |b, _| assert!(b.copied.is_none(), "nothing of the hidden tab is copied"));
+
+    let address = cx.debug_bounds("address").expect("the address is drawn").center();
+    cx.simulate_mouse_move(address, None, gpui::Modifiers::none());
+    // Frames only draw when asked under test: half a second of them, so the hover settles.
+    for _ in 0..15 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert!(drawn(cx, "address-split"), "mail can still be split");
+    assert!(!drawn(cx, "copy-link") && !drawn(cx, "address-favorite"), "a tab's actions are not offered on mail");
+
+    cx.dispatch_action(FocusAddress);
+    b.read_with(cx, |b, _| assert_eq!(b.bar.as_ref().unwrap().field.text, "", "the hidden tab's address is not in the bar"));
+    b.update_in(cx, |b, window, cx| b.navigate("https://b.com/", true, window, cx));
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.session.tab(tab).unwrap().url, "https://a.com/", "the hidden tab is not navigated");
+        let new = b.front_tab().expect("what was typed opens in a tab of its own, in front");
+        assert_eq!(b.session.tab(new).unwrap().url, "https://b.com/");
+    });
+}

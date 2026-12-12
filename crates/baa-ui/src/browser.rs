@@ -632,9 +632,13 @@ impl<H: WebHost> Browser<H> {
         self.active_space()?.front()
     }
 
-    /// The page in front: none while mail is, so page actions leave the hidden tab alone.
+    /// The tab in front: none while mail is, so the bar and page actions leave the hidden tab alone.
+    pub(crate) fn front_tab(&self) -> Option<TabId> {
+        self.front()?.tab()
+    }
+
     pub(crate) fn active_page(&self) -> Option<&Entity<H::Page>> {
-        self.pages.get(&self.front()?.tab()?).map(|(p, _)| p)
+        self.pages.get(&self.front_tab()?).map(|(p, _)| p)
     }
 
     pub(crate) fn with_page(&self, cx: &mut Context<Self>, f: impl FnOnce(&H::Page)) {
@@ -1112,7 +1116,7 @@ impl<H: WebHost> Browser<H> {
         if self.open_own_page(url, window, cx) {
             return;
         }
-        match self.active_tab().filter(|_| in_place) {
+        match self.front_tab().filter(|_| in_place) {
             Some(id) => {
                 if let Some(tab) = self.session.tab_mut(id) {
                     tab.url = url.into();
@@ -1138,7 +1142,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn open_bar(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let mut field = TextField::default();
         if mode == Mode::Address {
-            let url = self.active_tab().and_then(|id| self.session.tab(id)).map(|t| t.url.clone()).unwrap_or_default();
+            let url = self.front_tab().and_then(|id| self.session.tab(id)).map(|t| t.url.clone()).unwrap_or_default();
             // All of it selected with the caret at its start, so a long URL does not scroll
             // its start, which sits where the host did, out of place.
             field.show(url, 0);
@@ -1183,7 +1187,7 @@ impl<H: WebHost> Browser<H> {
 
     /// Copies the tab's URL; the header's link icon turns into a check for a moment.
     pub(crate) fn copy_url(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab().and_then(|id| self.session.tab(id)) else {
+        let Some(tab) = self.front_tab().and_then(|id| self.session.tab(id)) else {
             return;
         };
         let url = tab.url.clone();
