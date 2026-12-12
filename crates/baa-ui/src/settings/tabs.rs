@@ -206,6 +206,7 @@ impl<H: WebHost> SettingsView<H> {
                 "",
                 self.segments("pref-side", labels(&[(SidebarSide::Left, "Left"), (SidebarSide::Right, "Right")]), s.sidebar_side, |v, s| s.sidebar_side = v, cx),
             ),
+            self.row("page_colors", "The bar above a page takes the colour along its top.", self.toggle("pref-page-colors", s.page_colors, |s, v| s.page_colors = v, cx)),
             self.section("Websites"),
             self.row(
                 "page_scheme",

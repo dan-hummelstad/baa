@@ -346,3 +346,151 @@ fn reduce_motion_draws_the_line_without_sweep_or_shine(cx: &mut TestAppContext) 
     loading(&p, false, cx);
     assert!(glow(cx).is_none() && cx.debug_bounds("address-glow").is_none(), "it goes with the load");
 }
+
+/// The page answers the bar's latest question about its top colour; older ones are dropped.
+fn answer(p: &Entity<MockPage>, value: serde_json::Value, cx: &mut VisualTestContext) {
+    let done = p.update(cx, |p, _| std::mem::take(&mut *p.top_colors.borrow_mut()).pop().expect("the bar asked"));
+    cx.update(|_, cx| done(Ok(value), cx));
+    cx.run_until_parked();
+}
+
+fn asked(p: &Entity<MockPage>, cx: &mut VisualTestContext) -> bool {
+    p.read_with(cx, |p, _| !p.top_colors.borrow().is_empty())
+}
+
+fn shown(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Option<[u8; 3]> {
+    b.read_with(cx, |b, _| b.top_color.shown)
+}
+
+fn fill(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Option<gpui::Hsla> {
+    b.read_with(cx, |b, cx| b.page_bar(&b.theme(), cx).map(|bar| bar.fill))
+}
+
+#[test]
+fn only_three_whole_numbers_make_a_colour() {
+    use serde_json::json;
+    assert_eq!(crate::browser::parse_colour(&json!([0, 128, 255])), Some([0, 128, 255]));
+    for bad in [json!("red"), json!([1, 2, 3, 4]), json!([1, 2]), json!([1.5, 2, 3]), json!([-1, 2, 3]), json!([256, 0, 0]), json!({"r": 1}), json!(null), json!(["1", 2, 3])] {
+        assert_eq!(crate::browser::parse_colour(&bad), None, "{bad}");
+    }
+}
+
+#[gpui::test]
+fn the_bar_takes_the_pages_colour_and_fades_to_it(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    assert!(asked(&p, cx), "the front page is asked");
+    assert!(cx.debug_bounds("page-bar").is_none(), "glass until it answers");
+    let address = bounds(cx, "address");
+    answer(&p, serde_json::json!([200, 30, 30]), cx);
+    frame(cx);
+    assert_eq!(shown(&b, cx), Some([200, 30, 30]));
+    assert!(fill(&b, cx).unwrap().a < 1., "it fades in");
+    cx.executor().advance_clock(Duration::from_millis(120));
+    frame(cx);
+    let colour = fill(&b, cx).unwrap().to_rgb();
+    assert!(colour.a == 1. && (colour.r - 200. / 255.).abs() < 0.01 && (colour.g - 30. / 255.).abs() < 0.01, "{colour:?}");
+    let bar = bounds(cx, "page-bar");
+    assert_eq!(bounds(cx, "address"), address, "nothing moves");
+    assert!(bar.top() == px(crate::browser::INSET) && bar.bottom() == bounds(cx, "header").bottom(), "{bar:?}");
+    assert_eq!(p.read_with(cx, |p, _| p.square.get()), 1 | 2, "the page's top corners are the bar's");
+    assert!(asked(&p, cx), "and asked again, to hear of the next change");
+
+    answer(&p, serde_json::json!(null), cx);
+    cx.executor().advance_clock(Duration::from_millis(150));
+    frame(cx);
+    assert_eq!(shown(&b, cx), None);
+    assert!(cx.debug_bounds("page-bar").is_none(), "none is the Space's glass");
+    assert_eq!(p.read_with(cx, |p, _| p.square.get()), 0);
+}
+
+#[gpui::test]
+fn whatever_else_a_page_answers_is_no_colour(cx: &mut TestAppContext) {
+    use serde_json::json;
+    let (b, p, cx) = open("https://a.example/", cx);
+    for bad in [json!("rgb(1, 2, 3)"), json!([1, 2, 3, 4]), json!([1.5, 2, 3]), json!([-1, 2, 3]), json!({"r": 1, "g": 2, "b": 3})] {
+        answer(&p, json!([10, 20, 30]), cx);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        frame(cx);
+        assert_eq!(shown(&b, cx), Some([10, 20, 30]));
+        answer(&p, bad.clone(), cx);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        frame(cx);
+        assert_eq!(shown(&b, cx), None, "{bad}");
+    }
+}
+
+#[gpui::test]
+fn a_page_cannot_strobe_the_bar(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    let mut changes = 0;
+    let mut last = shown(&b, cx);
+    for i in 0..60u8 {
+        answer(&p, serde_json::json!([i * 4, 0, 0]), cx);
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.run_until_parked();
+        let now = shown(&b, cx);
+        changes += (now != last) as u32;
+        last = now;
+    }
+    assert!((9..=10).contains(&changes), "at most ten a second: {changes} in 0.96 s");
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(shown(&b, cx), Some([236, 0, 0]), "the last one is taken in the end");
+}
+
+#[gpui::test]
+fn a_security_prompt_over_a_coloured_bar_keeps_its_own_surface(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    go(&p, "https://a.example/x", "A page", cx);
+    answer(&p, serde_json::json!([20, 20, 120]), cx);
+    settle(cx);
+    p.update(cx, |_, cx| {
+        cx.emit(PageEvent::PermissionRequested { id: 3, origin: "https://a.example".into(), kinds: vec![baa_web::Permission::Camera] })
+    });
+    settle(cx);
+    let (bar, prompt) = (bounds(cx, "page-bar"), bounds(cx, "perm-allow"));
+    assert!(prompt.top() >= bar.bottom(), "the prompt is on the page, not on the bar");
+    assert_eq!(shown(&b, cx), Some([20, 20, 120]));
+    assert!(cx.debug_bounds("address-title").is_none(), "and the title goes while it shows");
+}
+
+#[gpui::test]
+fn a_private_window_shows_the_colour_and_keeps_nothing(cx: &mut TestAppContext) {
+    cx.update(crate::init);
+    let (_, cx) = cx.add_window_view(|window, cx| Browser::new(MockHost::new(cx), Store::open(":memory:").unwrap(), window, cx));
+    let (b, pcx) = crate::tests_windows::open(cx, true);
+    pcx.simulate_input("a.example");
+    pcx.simulate_keystrokes("enter");
+    settle(pcx);
+    let p = b.read_with(pcx, |b, _| b.pages[&b.active_tab().unwrap()].0.clone());
+    answer(&p, serde_json::json!([0, 90, 60]), pcx);
+    settle(pcx);
+    assert_eq!(shown(&b, pcx), Some([0, 90, 60]));
+    assert!(pcx.debug_bounds("page-bar").is_some());
+    b.read_with(pcx, |b, _| assert!(b.private && b.store().is_none(), "there is nowhere it could be written"));
+}
+
+#[gpui::test]
+fn with_the_setting_off_or_in_ascii_the_bar_is_glass(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    answer(&p, serde_json::json!([200, 30, 30]), cx);
+    settle(cx);
+    assert!(cx.debug_bounds("page-bar").is_some());
+    b.update(cx, |b, cx| {
+        b.settings.page_colors = false;
+        cx.notify();
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("page-bar").is_none() && shown(&b, cx).is_none());
+    p.update(cx, |p, _| p.top_colors.borrow_mut().clear());
+    go(&p, "https://a.example/next", "", cx);
+    assert!(!asked(&p, cx), "nor is the page asked");
+
+    b.update(cx, |b, cx| {
+        b.settings.page_colors = true;
+        b.settings.chrome = baa_model::ChromeStyle::Ascii;
+        cx.notify();
+    });
+    settle(cx);
+    assert!(!asked(&p, cx), "ASCII Chrome takes no page colours");
+}

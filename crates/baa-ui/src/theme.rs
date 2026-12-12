@@ -407,10 +407,73 @@ pub fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
     .into()
 }
 
+/// What is drawn on a bar its page has painted (PLAN-dia.md §2.14).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarInks {
+    pub ink: Hsla,
+    pub dim: Hsla,
+    /// The hairline between the bar and the page.
+    pub rule: Hsla,
+    /// The address field's fill under the pointer.
+    pub hover: Hsla,
+}
+
+/// Inks for a bar painted `colour`: dark or light, whichever contrasts more with it, at Dia's
+/// strengths and stronger where those fall short of 4.5 to 1 for the text and 3 to 1 for the
+/// dim text (§5.8: the host must stay readable on any colour a page picks). All opaque.
+pub fn bar_inks(colour: Rgba) -> BarInks {
+    let c = Rgba { a: 1., ..colour };
+    let (white, black) = (gpui::rgb(0xFFFFFF), gpui::rgb(0x000000));
+    let light = contrast(c, white) > contrast(c, black);
+    let toward = if light { white } else { black };
+    let over = |a: f32| Rgba { r: c.r + (toward.r - c.r) * a, g: c.g + (toward.g - c.g) * a, b: c.b + (toward.b - c.b) * a, a: 1. };
+    let at_least = |from: f32, ratio: f32| {
+        let a = (0..=100).map(|i| from + (1. - from) * i as f32 / 100.).find(|a| contrast(over(*a), c) >= ratio).unwrap_or(1.);
+        Hsla::from(over(a))
+    };
+    // Dia: 8 levels lighter than a dark or middling bar, 8 darker than a light one.
+    let step = if light { 8. } else { -8. } / 255.;
+    let rule = Rgba { r: (c.r + step).clamp(0., 1.), g: (c.g + step).clamp(0., 1.), b: (c.b + step).clamp(0., 1.), a: 1. };
+    BarInks {
+        ink: at_least(0.80, 4.5),
+        dim: at_least(0.45, 3.),
+        rule: rule.into(),
+        // Dia: #f5f5f5 on white, #171717 on black.
+        hover: over(if light { 0.09 } else { 0.04 }).into(),
+    }
+}
+
+/// WCAG 2's contrast ratio of two opaque colours.
+pub fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let lum = |c: Rgba| 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_inks_keep_the_floor_on_every_colour() {
+        let steps: Vec<f32> = (0..16).map(|i| i as f32 * 17. / 255.).collect();
+        for &r in &steps {
+            for &g in &steps {
+                for &b in &steps {
+                    let bar = Rgba { r, g, b, a: 1. };
+                    let inks = bar_inks(bar);
+                    let (ink, dim) = (contrast(inks.ink.to_rgb(), bar), contrast(inks.dim.to_rgb(), bar));
+                    assert!(ink >= 4.5 && dim >= 3., "{bar:?}: ink {ink}, dim {dim}");
+                    assert!(ink > dim, "the dim text is dimmer");
+                }
+            }
+        }
+        let white = bar_inks(rgb(0xFFFFFF));
+        assert!(white.ink.l < 0.3 && close(white.hover.to_rgb(), rgb(0xF5F5F5)) && close(white.rule.to_rgb(), rgb(0xF7F7F7)));
+        let black = bar_inks(rgb(0x000000));
+        assert!(black.ink.l > 0.7 && close(black.hover.to_rgb(), rgb(0x171717)) && close(black.rule.to_rgb(), rgb(0x080808)));
+    }
 
     #[test]
     fn mixing_with_transparent_keeps_the_colour() {

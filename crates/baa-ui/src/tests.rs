@@ -451,7 +451,7 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
     });
     cx.run_until_parked();
     let at = b.read_with(cx, |b, _| b.lights).unwrap();
-    assert_eq!(at, (crate::browser::INSET + 17., crate::browser::INSET + 5. + crate::browser::LIGHTS_TOP), "inside the card's top-left");
+    assert_eq!(at, (crate::browser::INSET + 17., crate::browser::LIGHTS_TOP + 5.), "inside the card's top-left");
 }
 
 #[gpui::test]

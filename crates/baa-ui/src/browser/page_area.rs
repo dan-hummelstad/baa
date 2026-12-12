@@ -78,7 +78,11 @@ impl<H: WebHost> Browser<H> {
             (Some(_), DevToolsDock::Left) => (1 | 4, 2 | 8),
             (Some(_), DevToolsDock::Bottom) => (4 | 8, 1 | 2),
         };
-        let (page_square, tools_square) = (page_square | inner(focused), tools_square | inner(focused));
+        // Under a bar in the page's colour the card's top corners are the bar's.
+        let joined = !split && self.top_color.shown.is_some();
+        let top = if joined { 1 | 2 } else { 0 };
+        let tools_top = if matches!(dock, DevToolsDock::Bottom) { 0 } else { top };
+        let (page_square, tools_square) = (page_square | inner(focused) | top, tools_square | inner(focused) | tools_top);
         if let Some(page) = self.active_page() {
             page.read(cx).set_square_corners(page_square);
         }
@@ -240,7 +244,8 @@ impl<H: WebHost> Browser<H> {
                     .w_full()
                     .flex()
                     .when(!split, |d| {
-                        d.rounded(r(PAGE_RADIUS))
+                        d.rounded_b(r(PAGE_RADIUS))
+                            .when(!joined, |d| d.rounded_t(r(PAGE_RADIUS)))
                             .overflow_hidden()
                             .bg(gpui::white())
                             .shadow(vec![shadow(Hsla { a: 0.12, ..theme.ink }, 1., 4.)])
@@ -636,7 +641,7 @@ impl<H: WebHost> Browser<H> {
         // ponytail: gpui moves them but cannot hide them; off the left edge stands in.
         let width = self.reveal_w.value();
         let card = INSET + (self.reveal.value() - 1.0) * (width + INSET * 2.0);
-        (card + 1. + 16., INSET + 1. + 4. + LIGHTS_TOP)
+        (card + 1. + 16., INSET + 1. + 4. + (BAR_H - 14.) / 2.)
     }
 
     pub(crate) fn reveal_hovered(&self) -> bool {

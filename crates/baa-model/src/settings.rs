@@ -318,6 +318,8 @@ pub struct Settings {
     pub page_scheme: PageScheme,
     /// baa's own windows; websites keep `page_scheme`.
     pub appearance: PageScheme,
+    /// The bar on a page's card takes the colour along the page's top edge.
+    pub page_colors: bool,
     /// Engines the user added, beside [`SEARCH_ENGINES`].
     pub search_engines: Vec<SearchEngine>,
     pub web: WebPrefs,
@@ -467,6 +469,7 @@ impl Default for Settings {
             auto_pip: true,
             page_scheme: PageScheme::default(),
             appearance: PageScheme::default(),
+            page_colors: true,
             search_engines: Vec::new(),
             web: WebPrefs::default(),
             environments: Vec::new(),

@@ -98,6 +98,8 @@ pub struct MockPage {
     pub activations: Cell<u32>,
     /// Each `eval_value` with its `done`, for the test to answer.
     pub evals: RefCell<Vec<(String, EvalDone)>>,
+    /// The bar's questions about the page's top colour, kept apart from `evals`, for the test to answer.
+    pub top_colors: RefCell<Vec<EvalDone>>,
     pub scripts: RefCell<Vec<String>>,
     pub screenshots: RefCell<Vec<Callback<Result<String, String>>>>,
     /// The other CDP-backed calls, in order: "click 1 2", "insert_text hi",
@@ -194,6 +196,9 @@ impl PageHandle for MockPage {
         self.activations.set(self.activations.get() + 1);
     }
     fn eval_value(&self, script: &str, done: Callback<Result<serde_json::Value, String>>) {
+        if script.starts_with(&format!("({}", crate::browser::TOP_COLOR_SCRIPT)) {
+            return self.top_colors.borrow_mut().push(done);
+        }
         self.evals.borrow_mut().push((script.into(), done));
     }
     fn screenshot(&self, done: Callback<Result<String, String>>) {
@@ -273,6 +278,7 @@ impl MockHost {
             focus: cx.focus_handle(),
             activations: Cell::default(),
             evals: RefCell::default(),
+            top_colors: RefCell::default(),
             scripts: RefCell::default(),
             screenshots: RefCell::default(),
             cdp: RefCell::default(),

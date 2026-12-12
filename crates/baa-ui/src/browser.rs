@@ -40,6 +40,7 @@ mod hover;
 pub(crate) mod ext_actions;
 mod header;
 mod glow;
+mod top_color;
 mod groups;
 mod live;
 mod page_state;
@@ -64,15 +65,19 @@ mod tests_m3_page;
 pub(crate) use header::Tip;
 #[cfg(test)]
 pub(crate) use header::{address_parts, clean_title, AddressState};
+#[cfg(test)]
+pub(crate) use top_color::{parse_colour, SCRIPT as TOP_COLOR_SCRIPT};
 pub(crate) use nav::HistoryMenu;
 pub(crate) use peek::{PeekPage, Shown};
 
 /// Arc's sidebar width.
 pub(crate) const SIDEBAR_WIDTH: f32 = 228.0;
 /// The row above the page (URL, extensions), and the sidebar's traffic lights row.
-pub(crate) const HEADER_H: f32 = 41.0;
-/// The traffic lights' top (they are 14 tall), centred on the header's middle; main.rs launches them there.
-pub(crate) const LIGHTS_TOP: f32 = (HEADER_H - 14.) / 2.;
+pub(crate) const HEADER_H: f32 = INSET + BAR_H;
+/// The bar at the top of the page's card (Dia's 41), under an inset as wide as the card's others.
+pub(crate) const BAR_H: f32 = 41.0;
+/// The traffic lights' top (they are 14 tall), centred on the bar's middle; main.rs launches them there.
+pub(crate) const LIGHTS_TOP: f32 = INSET + (BAR_H - 14.) / 2.;
 /// Gap between the window edge and the page card (and the floating sidebar).
 pub(crate) const INSET: f32 = 6.0;
 /// The page card's corner radius; the native page view is rounded to match.
@@ -349,6 +354,7 @@ pub struct Browser<H: WebHost> {
     /// The address field as last painted, for the command bar to grow out of.
     pub(crate) address_geometry: std::rc::Rc<std::cell::Cell<Option<header::AddressGeometry>>>,
     pub(crate) glow: Option<glow::Glow>,
+    pub(crate) top_color: top_color::TopColor,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
     /// `None` in a private window or with mail off.
     pub(crate) mail: Option<crate::mail::MailUi<H>>,
@@ -585,6 +591,7 @@ impl<H: WebHost> Browser<H> {
             stale_titles: HashSet::new(),
             address_geometry: Default::default(),
             glow: None,
+            top_color: Default::default(),
             actions: HashMap::new(),
             mail: None,
             _actions_changed: actions_changed,
@@ -863,6 +870,9 @@ impl<H: WebHost> Browser<H> {
         }
         if matches!(event, PageEvent::TitleChanged(_)) {
             self.stale_titles.remove(&id);
+        }
+        if matches!(event, PageEvent::LoadingChanged(false)) {
+            self.top_color_load_ended(id, cx);
         }
         if matches!(event, PageEvent::UrlChanged(_) | PageEvent::LoadingChanged(true)) {
             self.clear_hover_url(id, cx);
@@ -1590,6 +1600,7 @@ impl<H: WebHost> Render for Browser<H> {
             (false, true) => None,
         };
         self.tick_glow(window, cx);
+        self.sync_top_color(window, cx);
         let header = self.render_header(&theme, controls, cx);
         let root = div()
             .key_context("Browser")

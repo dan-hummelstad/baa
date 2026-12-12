@@ -170,6 +170,7 @@ pub(crate) static ROWS: &[Row] = &[
     row(Appearance, "appearance", "Appearance", "dark light mode theme baa system"),
     row(Appearance, "chrome", "Window style", "arc ascii terminal chrome"),
     row(Appearance, "side", "Sidebar side", "left right"),
+    row(Appearance, "page_colors", "Pages colour the toolbar", "website color colour tint header bar extend match"),
     row(Appearance, "page_scheme", "Website appearance", "dark light mode theme prefers-color-scheme"),
     row(Appearance, "zoom", "Default page zoom", "magnify scale"),
     row(Appearance, "font_size", "Font size", "text small large"),

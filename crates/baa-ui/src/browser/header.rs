@@ -139,11 +139,32 @@ impl Render for Tip {
 impl<H: WebHost> Browser<H> {
     /// The row above the page: `controls` (with that much room for the traffic lights) at the
     /// left, then the address, extensions at the right. Empty space drags the window.
+    /// With a page colour the bar is the top of the page's card: its fill, the card's corners
+    /// above, a hairline below. Nothing in it moves when the colour comes or goes.
     pub(super) fn render_header(&self, theme: &Theme, controls: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement {
+        let bar = self.page_bar(theme, cx);
+        let card = bar.map(|bar| {
+            div()
+                .debug_selector(|| "page-bar".into())
+                .absolute()
+                .top(px(INSET))
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .rounded_t(r(PAGE_RADIUS))
+                .bg(bar.fill)
+                .border_b_1()
+                .border_color(bar.rule)
+                .shadow(vec![shadow(Hsla { a: 0.12 * bar.fill.a, ..theme.ink }, 1., 4.)])
+        });
+        let theme = &bar.map_or(*theme, |bar| bar.theme);
         div()
             .id("header").debug_selector(|| "header".into())
+            .relative()
             .flex_none()
             .h(px(HEADER_H))
+            .pt(px(INSET))
+            .children(card)
             // The page column starts INSET in: the controls start 16 from the window edge.
             // Without them the field sits as far inside the card's edge as at the right (Dia).
             .pl(px(if controls.is_some() { 16. - INSET } else { FIELD_INSET }))
@@ -174,8 +195,9 @@ impl<H: WebHost> Browser<H> {
             .child(
                 div()
                     .id("toolbar").debug_selector(|| "toolbar".into())
-                    .h(px(HEADER_H))
-                    .when(card, |d| d.mt(px(4.)))
+                    // Its row lines up with the bar on the page's card; in the revealed card, 4 lower.
+                    .when(!card, |d| d.h(px(HEADER_H)).pt(px(INSET)))
+                    .when(card, |d| d.h(px(BAR_H)).mt(px(4.)))
                     .flex()
                     .items_center()
                     .on_mouse_down(gpui::MouseButton::Left, crate::sidebar::drag_or_zoom)
@@ -328,6 +350,8 @@ impl<H: WebHost> Browser<H> {
                 )
             }))
             .children(path.filter(|_| h > 0.).map(|path| dim(path, "address-path").opacity(h)));
+        // On a page's colour the marks sit on chips of their own (§5.8): the page picks the colour.
+        let chip = |tint: Hsla, a: f32| if self.top_color.shown.is_some() { mix(surface::bg().into(), tint, a) } else { fade(tint, a) };
         // The env the page is on, as Settings → Developer names it; production in red.
         let env = self.settings.env_of(&url).map(|(_, e)| {
             let prod = ["prod", "production"].iter().any(|p| e.label.trim().eq_ignore_ascii_case(p));
@@ -337,7 +361,7 @@ impl<H: WebHost> Browser<H> {
                 .flex_none()
                 .px(px(5.))
                 .rounded(r(4.))
-                .bg(fade(tint, 0.16))
+                .bg(chip(tint, 0.16))
                 .text_color(tint)
                 .text_size(px(10.))
                 .font_weight(gpui::FontWeight::BOLD)
@@ -354,7 +378,7 @@ impl<H: WebHost> Browser<H> {
                 .flex()
                 .items_center()
                 .rounded(r(4.))
-                .bg(fade(warn, 0.14))
+                .bg(chip(warn, 0.14))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
