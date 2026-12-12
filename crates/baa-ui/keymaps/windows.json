@@ -7,6 +7,7 @@
       "ctrl-s": "baa::ToggleSidebar",
       "ctrl-w": "baa::CloseTab",
       "ctrl-shift-t": "baa::ReopenClosedTab",
+      "ctrl-alt-t": "baa::NewTabInGroup",
       "ctrl-tab": "baa::NextTab",
       "ctrl-shift-tab": "baa::PrevTab",
       "ctrl-9": "baa::LastTab",

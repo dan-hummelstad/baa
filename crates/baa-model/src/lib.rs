@@ -668,17 +668,11 @@ impl Session {
         self.insert(tab, usize::MAX);
     }
 
-    /// Inserts at `index` within the tab's list, clamped to its end. A loose Today tab's
-    /// index counts the Today entries, groups included.
+    /// Inserts at `index` within the tab's list, clamped to its end.
     fn insert(&mut self, tab: Tab, index: usize) {
-        let today = tab.zone == Zone::Today;
-        let slots = if today && tab.folder.is_none() {
-            self.today_heads(tab.space)
-        } else {
-            (0..self.tabs.len()).filter(|&i| same_list(&self.tabs[i], &tab)).collect()
-        };
+        let slots = self.slots(&tab);
         let after_last = slots.last().map(|i| i + 1);
-        let end = match (today, tab.folder) {
+        let end = match (tab.zone == Zone::Today, tab.folder) {
             (false, _) => after_last,
             // An empty group has no place yet: the top of Today.
             (true, Some(_)) => after_last.or_else(|| self.today_heads(tab.space).first().copied()),
@@ -688,16 +682,20 @@ impl Session {
         self.tabs.insert(at, tab);
     }
 
-    /// Removes a live tab; returns it and its index within its list (as `insert` counts it).
+    /// Removes a live tab; returns it and its index within its list.
     fn take(&mut self, id: TabId) -> Option<(Tab, usize)> {
         let i = self.tabs.iter().position(|t| t.id == id)?;
-        let tab = &self.tabs[i];
-        let index = if tab.zone == Zone::Today && tab.folder.is_none() {
-            self.today_heads(tab.space).into_iter().filter(|&h| h < i).count()
-        } else {
-            self.tabs[..i].iter().filter(|t| same_list(t, tab)).count()
-        };
+        let index = self.slots(&self.tabs[i]).into_iter().filter(|&s| s < i).count();
         Some((self.tabs.remove(i), index))
+    }
+
+    /// Where each place in `tab`'s list starts in `tabs`. A loose Today tab's list is Today's
+    /// entries, groups included, so its index counts a group as one place.
+    fn slots(&self, tab: &Tab) -> Vec<usize> {
+        match tab.zone == Zone::Today && tab.folder.is_none() {
+            true => self.today_heads(tab.space),
+            false => (0..self.tabs.len()).filter(|&i| same_list(&self.tabs[i], tab)).collect(),
+        }
     }
 
     /// Drag: reorder, change zone (pin/unpin/favourite), move to another Space,

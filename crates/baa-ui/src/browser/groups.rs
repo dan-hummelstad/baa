@@ -44,7 +44,6 @@ impl<H: WebHost> Browser<H> {
         let applied = match group {
             None => {
                 if let Some(folder) = tab.folder.and_then(|f| self.session.folder(f)) {
-                    // Out of a group the tab stands just below it; out of a folder, at the end of Pinned.
                     let (zone, index) = match folder.pinned {
                         true => (Zone::Pinned, usize::MAX),
                         false => {
@@ -81,5 +80,66 @@ impl<H: WebHost> Browser<H> {
         // Chrome made this change: no set_group echoes back.
         groups.applied.insert(id, applied);
         self.sync(window, cx);
+    }
+}
+
+/// What the user does to a folder or group (PLAN-dia.md Phase 5).
+impl<H: WebHost> Browser<H> {
+    /// A group of `tab` where it is, named in place.
+    pub(crate) fn new_group(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.session.add_group(&[tab], "New Group", false) else { return };
+        self.sync(window, cx);
+        self.start_folder_rename(id, window, cx);
+    }
+
+    /// The bar, for a tab that lands at the end of `folder`.
+    pub(crate) fn new_tab_in_group(&mut self, folder: FolderId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.folder(folder).is_none_or(|f| f.live.is_some()) {
+            return;
+        }
+        self.set_folder_open(folder, true);
+        self.open_bar(Mode::NewTab, window, cx);
+        self.new_tab_in = Some(folder);
+    }
+
+    /// ⌥⌘T: a new tab in the group or folder the shown tab is in; ⌘T's bar otherwise.
+    pub(crate) fn new_tab_in_active_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active_tab().and_then(|t| self.session.tab(t)).and_then(|t| t.folder) {
+            Some(folder) => self.new_tab_in_group(folder, window, cx),
+            None => self.open_bar(Mode::NewTab, window, cx),
+        }
+    }
+
+    /// The header's ✕, Close and Delete: the folder or group goes with its tabs, and Undo (or
+    /// ⇧⌘T) brings it back whole.
+    pub(crate) fn close_group(&mut self, id: FolderId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = self.session.folder(id) else { return };
+        let text = if folder.pinned { "Folder deleted" } else { "Group closed" };
+        let shown = self.active_tab();
+        self.session.close_folder(id, now());
+        self.sync(window, cx);
+        let undo = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.session.reopen_closed_folder(id, now());
+            if let Some(tab) = shown.filter(|t| this.session.tab(*t).is_some()) {
+                this.session.activate_tab(tab, now());
+            }
+            this.sync(window, cx);
+        };
+        self.show_toast_action(text, "Undo", undo, cx);
+    }
+
+    pub(crate) fn copy_group_links(&mut self, id: FolderId, cx: &mut Context<Self>) {
+        let links: Vec<&str> = self.session.folder_tabs(id).map(|t| t.url.as_str()).collect();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(links.join("\n")));
+    }
+
+    pub(crate) fn open_folder_icon_picker(&mut self, id: FolderId, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.entity();
+        let Some(folder) = self.session.folder(id) else { return };
+        let picker = crate::space_picker::Shown::folder_icon(&me, folder, at, window, cx, |this, window, cx| {
+            this.close_overlays(window, cx)
+        });
+        self.space_picker = Some(picker);
+        cx.notify();
     }
 }

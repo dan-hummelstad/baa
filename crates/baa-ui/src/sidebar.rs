@@ -157,6 +157,7 @@ impl<H: WebHost> Browser<H> {
                     .children(
                         self.session
                             .subfolders(space, None)
+                            .filter(|f| f.pinned)
                             .map(|f| self.render_folder(f, 1.0, theme, cx))
                             .collect::<Vec<_>>(),
                     )
@@ -270,13 +271,16 @@ impl<H: WebHost> Browser<H> {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let rows: Vec<(f32, AnyElement)> = self
-            .session
-            .tabs(space, zone)
-            .enumerate()
-            .filter(|(_, t)| self.split_lead(t))
-            .map(|(i, tab)| (self.row_shown(tab.id, 1.0), self.render_tab_entry(tab, i, 1.0, theme, cx)))
-            .collect();
+        let rows: Vec<(f32, AnyElement)> = match zone {
+            Zone::Today => self.today_rows(space, theme, cx),
+            _ => self
+                .session
+                .tabs(space, zone)
+                .enumerate()
+                .filter(|(_, t)| self.split_lead(t))
+                .map(|(i, tab)| (self.row_shown(tab.id, 1.0), self.render_tab_entry(tab, i, 1.0, theme, cx)))
+                .collect(),
+        };
         let list: List = (space, zone, None);
         // An empty zone has no row to carry the line.
         let empty = rows.is_empty();

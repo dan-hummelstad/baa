@@ -1099,8 +1099,10 @@ fn an_opening_folder_pushes_today_down_with_it(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         let (below, height) = gap(cx).expect("the folder's rows render");
-        assert_eq!(below, 18., "TODAY stays the same distance under the rows at t={t}");
-        assert!((height - 82. * t).abs() < 1.5, "the rows are {height}px tall at t={t}, not grown with the spring");
+        // Under the rows: the card's edge, then the gap above the rule.
+        assert_eq!(below, 19., "TODAY stays the same distance under the rows at t={t}");
+        // The rows, and the card's padding under them, which opens with the card.
+        assert!((height - 86. * t).abs() < 1.5, "the rows are {height}px tall at t={t}, not grown with the spring");
     }
 }
 
@@ -1729,7 +1731,8 @@ fn a_dragged_tab_lands_where_the_line_between_rows_shows(cx: &mut TestAppContext
     };
     assert_eq!((in_folder(&b, cx), ids(&b, Zone::Today, cx)), (vec![c, bb, a], vec![]));
 
-    // An empty list still shows where the tab would land.
+    // An empty list still shows where the tab would land. The open folder's card moved the row.
+    let new_tab = cx.debug_bounds("new-tab").unwrap().center();
     drag_tab_to(cx, a, new_tab);
     assert!(cx.debug_bounds("drop-line").is_some());
     // Let go off the lists (the toolbar; the page would take it into a split): nothing moves.

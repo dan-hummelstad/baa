@@ -36,6 +36,7 @@ impl<H: WebHost> Browser<H> {
         .on_action(
             cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(window, cx)),
         )
+        .on_action(cx.listener(|this, _: &NewTabInGroup, window, cx| this.new_tab_in_active_group(window, cx)))
         .on_action(cx.listener(|this, _: &NextTab, window, cx| this.step_tab(1, window, cx)))
         .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.step_tab(-1, window, cx)))
         .on_action(cx.listener(|this, GoToTab(n): &GoToTab, window, cx| {

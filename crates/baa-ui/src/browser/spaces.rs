@@ -188,7 +188,7 @@ impl<H: WebHost> Browser<H> {
         folder.collapsed = !open;
         self.folder_motion
             .entry(id)
-            .or_insert_with(|| Spring::new(from))
+            .or_insert_with(|| Spring::feel(Feel::Firm, from))
             .set_target(if open { 1.0 } else { 0.0 });
     }
 

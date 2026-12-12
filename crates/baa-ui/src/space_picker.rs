@@ -6,7 +6,7 @@
 
 use std::{cell::Cell, ops::Range, rc::Rc, sync::LazyLock};
 
-use baa_model::{SpaceId, ThemeMode};
+use baa_model::{Folder, FolderId, SpaceId, ThemeMode};
 use baa_web::WebHost;
 use gpui::{
     anchored, canvas, deferred, div, prelude::*, px, AnyView, Bounds, Context,
@@ -43,19 +43,8 @@ impl Shown {
         closed: fn(&mut T, &mut Window, &mut Context<T>),
     ) -> Self {
         let browser = browser.downgrade();
-        fn watch<T: 'static, V: EventEmitter<DismissEvent>>(
-            p: &Entity<V>,
-            window: &mut Window,
-            cx: &mut Context<T>,
-            closed: fn(&mut T, &mut Window, &mut Context<T>),
-        ) -> Subscription {
-            cx.subscribe_in(p, window, move |this, _, _: &DismissEvent, window, cx| {
-                closed(this, window, cx);
-                cx.notify();
-            })
-        }
         let (view, focus, sub): (AnyView, FocusHandle, Subscription) = if icon {
-            let p = cx.new(|cx| EmojiPicker::new(browser, space.id, space.icon.clone(), cx));
+            let p = cx.new(|cx| EmojiPicker::new(browser, IconOf::Space(space.id), space.icon.clone(), cx));
             (p.clone().into(), p.read(cx).focus.clone(), watch(&p, window, cx, closed))
         } else {
             let p = cx.new(|cx| ColorPicker::new(browser, space, cx));
@@ -63,6 +52,22 @@ impl Shown {
         };
         window.focus(&focus, cx);
         Self { view, at, _dismiss: sub }
+    }
+
+    /// The emoji picker for a folder or group's icon.
+    pub(crate) fn folder_icon<H: WebHost, T: 'static>(
+        browser: &Entity<Browser<H>>,
+        folder: &Folder,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        closed: fn(&mut T, &mut Window, &mut Context<T>),
+    ) -> Self {
+        let current = folder.icon.clone().unwrap_or_default();
+        let p = cx.new(|cx| EmojiPicker::new(browser.downgrade(), IconOf::Folder(folder.id), current, cx));
+        let (focus, sub) = (p.read(cx).focus.clone(), watch(&p, window, cx, closed));
+        window.focus(&focus, cx);
+        Self { view: p.into(), at, _dismiss: sub }
     }
 
     pub(crate) fn render(&self) -> impl IntoElement {
@@ -76,6 +81,18 @@ impl Shown {
             ),
         )
     }
+}
+
+fn watch<T: 'static, V: EventEmitter<DismissEvent>>(
+    p: &Entity<V>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    closed: fn(&mut T, &mut Window, &mut Context<T>),
+) -> Subscription {
+    cx.subscribe_in(p, window, move |this, _, _: &DismissEvent, window, cx| {
+        closed(this, window, cx);
+        cx.notify();
+    })
 }
 
 fn card(id: &'static str) -> Stateful<gpui::Div> {
@@ -667,9 +684,16 @@ fn rows(query: &str) -> Vec<Row> {
     hits.chunks(COLS).map(|c| Row::Cells(c.to_vec())).collect()
 }
 
+/// What the emoji picker gives an icon to.
+#[derive(Clone, Copy)]
+enum IconOf {
+    Space(SpaceId),
+    Folder(FolderId),
+}
+
 pub(crate) struct EmojiPicker<H: WebHost> {
     browser: WeakEntity<Browser<H>>,
-    space: SpaceId,
+    target: IconOf,
     current: String,
     query: TextField,
     rows: Vec<Row>,
@@ -681,10 +705,10 @@ pub(crate) struct EmojiPicker<H: WebHost> {
 impl<H: WebHost> EventEmitter<DismissEvent> for EmojiPicker<H> {}
 
 impl<H: WebHost> EmojiPicker<H> {
-    fn new(browser: WeakEntity<Browser<H>>, space: SpaceId, current: String, cx: &mut Context<Self>) -> Self {
+    fn new(browser: WeakEntity<Browser<H>>, target: IconOf, current: String, cx: &mut Context<Self>) -> Self {
         Self {
             browser,
-            space,
+            target,
             current,
             query: TextField::default(),
             rows: rows(""),
@@ -695,10 +719,13 @@ impl<H: WebHost> EmojiPicker<H> {
     }
 
     fn pick(&mut self, glyph: &'static str, cx: &mut Context<Self>) {
-        let space = self.space;
+        let target = self.target;
         if let Some(b) = self.browser.upgrade() {
             b.update(cx, |b, cx| {
-                b.set_icon_of(space, glyph);
+                match target {
+                    IconOf::Space(space) => b.set_icon_of(space, glyph),
+                    IconOf::Folder(folder) => b.session.set_folder_icon(folder, Some(glyph.into())),
+                }
                 cx.notify();
             });
         }
@@ -780,7 +807,10 @@ impl<H: WebHost> Render for EmojiPicker<H> {
         };
         let (glyph, name) = match self.hovered {
             Some(e) => (e.glyph.to_string(), e.name.to_string()),
-            None => (self.current.clone(), "Space icon".to_string()),
+            None => (self.current.clone(), match self.target {
+                IconOf::Space(_) => "Space icon".to_string(),
+                IconOf::Folder(_) => "Icon".to_string(),
+            }),
         };
         let footer = div()
             .h(px(24.))

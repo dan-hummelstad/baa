@@ -643,6 +643,7 @@ fn shortcuts() -> Vec<(&'static str, Box<dyn gpui::Action>)> {
         ("Toggle sidebar", Box::new(ToggleSidebar)),
         ("Close tab", Box::new(CloseTab)),
         ("Reopen closed tab", Box::new(ReopenClosedTab)),
+        ("New tab in group", Box::new(NewTabInGroup)),
         ("Next tab", Box::new(NextTab)),
         ("Previous tab", Box::new(PrevTab)),
         ("Last tab", Box::new(LastTab)),

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use baa_model::TabId;
+use baa_model::{Entry, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{
     div, prelude::*, px, relative, Animation, AnimationExt, AnyElement, Context, Div, DragMoveEvent, Hsla, SharedString,
@@ -22,6 +22,7 @@ impl<H: WebHost> Browser<H> {
     pub(super) fn list_len(&self, (space, zone, folder): List) -> usize {
         match folder {
             Some(folder) => self.session.folder_tabs(folder).count(),
+            None if zone == Zone::Today => self.session.today_entries(space).len(),
             None => self.session.tabs(space, zone).count(),
         }
     }
@@ -46,6 +47,8 @@ impl<H: WebHost> Browser<H> {
         let from = here
             .then(|| match folder {
                 Some(folder) => self.session.folder_tabs(folder).position(|t| t.id == id),
+                // Today's slots count its groups too, as the model's do.
+                None if zone == Zone::Today => self.session.today_entries(space).iter().position(|e| *e == Entry::Tab(id)),
                 None => self.session.tabs(space, zone).position(|t| t.id == id),
             })
             .flatten();

@@ -186,6 +186,14 @@ impl Session {
         ids
     }
 
+    /// Undo for [`Self::close_folder`]: that folder back from the reopen stack, wherever it is
+    /// in it. Returns the tab it shows.
+    pub fn reopen_closed_folder(&mut self, id: FolderId, now: u64) -> Option<TabId> {
+        let i = self.closed.iter().rposition(|c| matches!(c, Closed::Folder { folders, .. } if folders[0].id == id))?;
+        let Closed::Folder { folders, tabs, index } = self.closed.remove(i) else { unreachable!("matched above") };
+        self.revive_folder(folders, tabs, index, now)
+    }
+
     /// Back where it was closed from: its Space (or the active one), its parent if that is
     /// still there, its place. Shows the tab in it shown last.
     pub(crate) fn revive_folder(&mut self, mut folders: Vec<Folder>, mut tabs: Vec<Tab>, index: usize, now: u64) -> Option<TabId> {
@@ -406,6 +414,18 @@ mod tests {
         assert_eq!(s.reopen_closed(3), Some(b));
         assert_eq!(s.folder_tabs(g).count(), 1, "the group comes back with what is left of it");
         assert!(s.tabs(sp, Zone::Today).any(|t| t.id == a));
+    }
+
+    #[test]
+    fn undo_reopens_that_group_whatever_was_closed_after_it() {
+        let (mut s, sp, [a, b, c]) = three();
+        let g = s.add_group(&[b, a], "G", false).unwrap();
+        s.close_folder(g, 1);
+        s.close_tab(c, 2);
+        s.reopen_closed_folder(g, 3);
+        assert_eq!(today(&s, sp), ["[b a]"]);
+        assert_eq!(s.reopen_closed(4), Some(c), "the tab closed after it is still next on the stack");
+        assert_eq!(s.reopen_closed_folder(g, 5), None, "and the group is not on it twice");
     }
 
     #[test]

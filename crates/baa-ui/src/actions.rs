@@ -17,6 +17,7 @@ gpui::actions!(
         ToggleSidebar,
         CloseTab,
         ReopenClosedTab,
+        NewTabInGroup,
         NextTab,
         PrevTab,
         LastTab,

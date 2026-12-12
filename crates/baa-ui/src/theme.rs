@@ -228,6 +228,51 @@ impl Theme {
     }
 }
 
+/// A group's colours (PLAN-dia.md §5.2): its swatch's hue in the Space's lightness and
+/// chroma band, so a red group is red in any Space and still belongs to it.
+#[derive(Clone, Copy, Debug)]
+pub struct GroupTint {
+    /// The card's fill: a wash in a pale Space, a deep tint in a dark one.
+    pub card: Hsla,
+    /// The selected row in the card: the same hue, lighter.
+    pub selected: Hsla,
+    /// A closed group's title.
+    pub title: Hsla,
+}
+
+/// The group colours after "None", in Dia's order: a name, an OKLCH hue, and the circle a
+/// native menu can show beside the name.
+// ponytail: emoji circles stand in for swatches drawn in the Space's band, and Unicode has
+// no pink circle; a custom menu item view if the submenu reads badly.
+pub const SWATCHES: [(&str, f32, &str); 7] = [
+    ("Green", 150., "🟢"),
+    ("Blue", 255., "🔵"),
+    ("Purple", 305., "🟣"),
+    ("Amber", 80., "🟡"),
+    ("Pink", 350., "🩷"),
+    ("Red", 25., "🔴"),
+    ("Orange", 55., "🟠"),
+];
+
+/// Swatch `index` (1 to 7, as `Folder::color` holds it) in `theme`'s Space; `None` for
+/// neutral or an index this build does not know.
+pub fn group_tint(theme: &Theme, index: u8) -> Option<GroupTint> {
+    let &(_, h, _) = SWATCHES.get(usize::from(index).checked_sub(1)?)?;
+    let oklch = |l: f32, c: f32, a: f32| Hsla { a, ..Hsla::from(from_oklch([l, c, h])) };
+    if ascii() {
+        return Some(GroupTint { card: gpui::transparent_black(), selected: theme.glass_strong, title: oklch(0.82, 0.12, 1.) });
+    }
+    let [l, c, _] = to_oklch(theme.bg_bottom);
+    let c = (c * 1.2).clamp(0.06, 0.12);
+    Some(if theme.ink.l > 0.5 {
+        let card = (l + 0.10).clamp(0.28, 0.40);
+        GroupTint { card: oklch(card, c, 0.7), selected: oklch(card + 0.14, c, 0.85), title: oklch(0.84, 0.10, 1.) }
+    } else {
+        let card = (l + 0.06).clamp(0.82, 0.92);
+        GroupTint { card: oklch(card, c, 0.75), selected: oklch((card + 0.06).min(0.97), c * 0.6, 0.95), title: oklch(0.32, 0.12, 1.) }
+    })
+}
+
 /// A gradient as drawn: top, an optional middle, bottom.
 pub type Stops = (Rgba, Option<Rgba>, Rgba);
 
@@ -426,6 +471,58 @@ mod tests {
         assert!(t.ink.l > 0.8 && to_oklch(t.bg_bottom)[0] < 0.2);
         let (accent, space) = (to_oklch(t.accent.to_rgb()), to_oklch(rgb(0x6C9CFF)));
         assert!((accent[2] - space[2]).abs() < 15. && accent[0] > 0.75, "gamut clipping may shift it a little: {accent:?}");
+    }
+
+    /// WCAG 2's contrast ratio of two opaque colours.
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let lum = |c: Rgba| {
+            let f = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    fn over(top: Hsla, under: Rgba) -> Rgba {
+        let t = top.to_rgb();
+        let l = |a: f32, b: f32| b + (a - b) * t.a;
+        Rgba { r: l(t.r, under.r), g: l(t.g, under.g), b: l(t.b, under.b), a: 1. }
+    }
+
+    #[test]
+    fn a_group_reads_on_its_tint_in_both_looks() {
+        // Pale and deep Spaces, grey and vivid ones, and each look's end nearest the ink's turn.
+        let spaces = [
+            (0xDCCFFB, 0xA592EC),
+            (0xF1F5F9, 0x94A3B8),
+            (0xDCFCE7, 0x4ADE80),
+            (0xC9BEEA, 0x7F72B5),
+            (0x34304A, 0x16151E),
+            (0x1E3A8A, 0x172554),
+            (0x6D5FA8, 0x4F4380),
+        ];
+        for (top, bottom) in spaces {
+            let theme = Theme::from_gradient(rgb(top), rgb(bottom));
+            for i in 1..=7 {
+                let tint = group_tint(&theme, i).unwrap();
+                for under in [theme.bg_top, theme.bg_bottom] {
+                    let card = over(tint.card, under);
+                    let name = format!("{top:06x}/{bottom:06x} swatch {i}");
+                    assert!(contrast(tint.title.to_rgb(), card) >= 4.5, "closed title, {name}");
+                    assert!(contrast(theme.ink.to_rgb(), card) >= 4.5, "title, {name}");
+                    assert!(contrast(theme.ink.to_rgb(), over(tint.selected, card)) >= 4.5, "selected row, {name}");
+                }
+            }
+            assert!(group_tint(&theme, 0).is_none() && group_tint(&theme, 8).is_none(), "neutral, and a newer baa's swatch");
+        }
+    }
+
+    #[test]
+    fn a_red_group_is_red_in_any_space() {
+        let red = |top, bottom| to_oklch(group_tint(&Theme::from_gradient(rgb(top), rgb(bottom)), 6).unwrap().card.to_rgb())[2];
+        for h in [red(0xDCFCE7, 0x4ADE80), red(0xF1F5F9, 0x94A3B8), red(0x34304A, 0x16151E)] {
+            assert!(!(50.0..350.0).contains(&h), "hue {h}");
+        }
     }
 
     #[test]

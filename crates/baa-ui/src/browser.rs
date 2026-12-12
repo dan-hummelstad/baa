@@ -204,6 +204,10 @@ pub struct Browser<H: WebHost> {
     pub(crate) renaming_folder: Option<FolderId>,
     /// Folders opening or closing: 0 closed, 1 open. Absent = at rest.
     pub(crate) folder_motion: HashMap<FolderId, Spring>,
+    /// Groups the on-device model is naming: their headers shimmer where the name goes.
+    pub(crate) naming: HashSet<FolderId>,
+    /// "New Tab in Group": the tab the bar opens next goes into this group or folder.
+    pub(crate) new_tab_in: Option<FolderId>,
     /// Why a live folder's last refresh failed.
     pub(crate) live_errors: HashMap<FolderId, String>,
     /// When each live folder last fetched, and everything it got (hidden repos included,
@@ -496,6 +500,8 @@ impl<H: WebHost> Browser<H> {
             renaming: None,
             renaming_folder: None,
             folder_motion: HashMap::new(),
+            naming: HashSet::new(),
+            new_tab_in: None,
             live_errors: HashMap::new(),
             live_fetched: HashMap::new(),
             live_items: HashMap::new(),
@@ -1067,7 +1073,11 @@ impl<H: WebHost> Browser<H> {
         if self.open_own_page(url, window, cx) {
             return;
         }
-        self.session.open_tab(space, url, now());
+        let id = self.session.open_tab(space, url, now());
+        // Only the bar that was opened for the group, and has just closed, puts a tab in it.
+        if let Some(group) = self.new_tab_in.take().filter(|_| self.closing_bar.is_some()) {
+            self.session.move_to_folder(id, group, usize::MAX);
+        }
         self.sync(window, cx);
     }
 
@@ -1115,6 +1125,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     pub(crate) fn open_bar(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_tab_in = None;
         let field = match mode {
             Mode::Address => TextField::selected(
                 self.active_tab()

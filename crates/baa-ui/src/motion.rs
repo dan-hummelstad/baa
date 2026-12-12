@@ -66,8 +66,6 @@ impl Spring {
     }
 
     /// A spring of its own with a [`Feel`]'s tuning.
-    // ponytail: allowed unused while the PLAN-dia lanes land; drop the allow once one uses it.
-    #[allow(dead_code)]
     pub fn feel(feel: Feel, value: f32) -> Self {
         Self::with(config(feel), value)
     }

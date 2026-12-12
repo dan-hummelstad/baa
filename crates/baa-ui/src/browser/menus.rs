@@ -122,6 +122,9 @@ impl<H: WebHost> Browser<H> {
                         "Move to New Folder",
                         move |this, window, cx| this.new_folder(Some(id), None, window, cx),
                     ));
+                    if zone == Zone::Today {
+                        items.push(MenuEntry::item("New Group with Tab", move |this, window, cx| this.new_group(id, window, cx)));
+                    }
                     // Incognito Spaces are neither source nor target: a move would write the tab to baa.db.
                     let from = tab.space;
                     let incognito = |s: SpaceId| self.session.space(s).is_none_or(|s| s.ephemeral);
@@ -177,31 +180,7 @@ impl<H: WebHost> Browser<H> {
             MenuKind::DownloadGroup(ref group) => return self.download_group_menu(group),
             MenuKind::ArchivedTab(id) => return self.archived_tab_menu(id),
             MenuKind::LibraryFilter => return self.library_filter_menu(),
-            MenuKind::Folder(id) => {
-                let Some(folder) = self.session.folder(id) else { return items };
-                let live = folder.live.is_some();
-                match &folder.live {
-                    Some(source) => {
-                        items.push(MenuEntry::Submenu(folder.name.clone(), self.live_menu(id, source)));
-                        items.push(MenuEntry::Separator);
-                    }
-                    None => items.push(MenuEntry::item(
-                        "New Subfolder",
-                        move |this, window, cx| this.new_folder(None, Some(id), window, cx),
-                    )),
-                }
-                items.push(MenuEntry::item(
-                    "Rename Folder",
-                    move |this, window, cx| this.start_folder_rename(id, window, cx),
-                ));
-                items.push(MenuEntry::item(
-                    if live { "Delete Live Folder" } else { "Delete Folder" },
-                    move |this, window, cx| {
-                        this.session.remove_folder(id);
-                        this.sync(window, cx);
-                    },
-                ));
-            }
+            MenuKind::Folder(id) => return self.folder_menu(id),
             MenuKind::Extension(ref id) => {
                 let Some(ext) = self.extensions.iter().find(|e| &e.id == id).cloned() else {
                     return items;
@@ -308,6 +287,66 @@ impl<H: WebHost> Browser<H> {
                 ));
             }
         }
+        items
+    }
+
+    /// One menu for the one container (PLAN-dia.md §2.6, §7 D3): a "Folder" while pinned, a
+    /// "Group" in Today.
+    pub(crate) fn folder_menu(&self, id: FolderId) -> Vec<MenuEntry<H>> {
+        let Some(folder) = self.session.folder(id) else { return Vec::new() };
+        let noun = if folder.pinned { "Folder" } else { "Group" };
+        let rename = MenuEntry::item(format!("Rename {noun}"), move |this, window, cx| this.start_folder_rename(id, window, cx));
+        if let Some(source) = &folder.live {
+            return vec![
+                MenuEntry::Submenu(folder.name.clone(), self.live_menu(id, source)),
+                MenuEntry::Separator,
+                rename,
+                MenuEntry::item("Delete Live Folder", move |this, window, cx| {
+                    this.session.remove_folder(id);
+                    this.sync(window, cx);
+                }),
+            ];
+        }
+        let colour = |index: Option<u8>, label: String| {
+            MenuEntry::check(label, folder.color == index, move |this, window, cx| {
+                this.session.set_folder_color(id, index);
+                this.sync(window, cx);
+            })
+        };
+        let mut colours = vec![colour(None, "⚪ None".into())];
+        colours.extend(crate::theme::SWATCHES.iter().zip(1..).map(|(&(name, _, dot), i)| colour(Some(i), format!("{dot} {name}"))));
+        let has_tabs = self.session.folder_tabs(id).next().is_some();
+        let mut items = vec![
+            MenuEntry::Submenu("Colour".into(), colours),
+            MenuEntry::Separator,
+            rename,
+            MenuEntry::item("Change Icon…", move |this, window, cx| this.open_folder_icon_picker(id, this.menu_at, window, cx)),
+            // A pinned folder with no tabs has nowhere to stand in Today.
+            MenuEntry::item(if folder.pinned { "Unpin" } else { "Pin" }, move |this, window, cx| {
+                match this.session.folder(id).is_some_and(|f| f.pinned) {
+                    true => this.session.unpin_folder(id),
+                    false => this.session.pin_folder(id),
+                }
+                this.sync(window, cx);
+            })
+            .enabled(!folder.pinned || has_tabs),
+            MenuEntry::Separator,
+            MenuEntry::item(format!("New Tab in {noun}"), move |this, window, cx| this.new_tab_in_group(id, window, cx)),
+        ];
+        if folder.pinned {
+            items.push(MenuEntry::item("New Subfolder", move |this, window, cx| this.new_folder(None, Some(id), window, cx)));
+        }
+        items.extend([
+            MenuEntry::item("Separate Tabs", move |this, window, cx| {
+                this.session.remove_folder(id);
+                this.sync(window, cx);
+            }),
+            MenuEntry::item("Copy All Links", move |this, _, cx| this.copy_group_links(id, cx)).enabled(has_tabs),
+            MenuEntry::Separator,
+            MenuEntry::item(if folder.pinned { "Delete Folder" } else { "Close Group" }, move |this, window, cx| {
+                this.close_group(id, window, cx)
+            }),
+        ]);
         items
     }
 
