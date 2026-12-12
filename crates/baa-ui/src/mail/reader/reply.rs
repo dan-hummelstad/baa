@@ -88,7 +88,6 @@ impl<H: WebHost> Browser<H> {
             .child("Send")
             .child(div().opacity(0.6).child("⌘↩"))
             .on_click(cx.listener(|this, _, _, cx| this.send_quick_reply(cx)));
-        // At rest it is a quiet well; with the keyboard it comes forward as a field.
         let lit = self.follow(("mail-quick-focus", 0), focused, cx);
         let (well, line): (Hsla, Hsla) = (surface::key().into(), surface::line().into());
         div()

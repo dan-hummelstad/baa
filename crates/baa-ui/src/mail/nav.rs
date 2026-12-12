@@ -16,7 +16,7 @@ use crate::{
     theme::{ascii, fade, mix, r, Theme},
 };
 
-/// The unread count of the inboxes in scope: what the nav, the chips, the door and the status
+/// The unread count of the inboxes in scope: what the nav, the list's title, the door and the status
 /// line show.
 pub(crate) fn inbox_unread(folders: &[Folder], account: Option<AccountId>) -> u32 {
     folders.iter().filter(|f| f.role == Role::Inbox && account.is_none_or(|a| f.account == a)).map(|f| f.unread).sum()
@@ -123,7 +123,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// How far `account`'s folders are open, 0 to 1: its fold in motion, or where it rests.
     fn fold_open(&self, account: AccountId) -> f32 {
         match self.motion.target(fold_key(account), Feel::Glide) {
             Some(_) => self.motion.get(fold_key(account), Feel::Glide).clamp(0., 1.),
@@ -290,7 +289,7 @@ impl<H: WebHost> Browser<H> {
                         icon: role_icon(f.role),
                         label: folder_label(f).into(),
                         count: f.unread as usize,
-                        // A scope chip in the mail view on this account's mail is its inbox.
+                        // The mail view scoped to this account's mail is its inbox.
                         selected: ui.in_folder(Some(folder)) || (inbox && ui.in_folder(None) && scope == Some(id)),
                         indent: true,
                         unread: inbox,
@@ -300,7 +299,6 @@ impl<H: WebHost> Browser<H> {
                 }
                 let full = rows.len() as f32 * (NAV_ROW + NAV_GAP) - NAV_GAP;
                 let group = div().flex_none().flex().flex_col().gap(px(NAV_GAP)).children(rows);
-                // Folding, the rows are let out or taken in under the header.
                 list = list.child(if open < 1. { div().flex_none().h(px(full.max(0.) * open)).overflow_hidden().opacity(open).child(group) } else { group });
             }
         }
@@ -323,7 +321,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// A folder of the nav, or All inboxes (`None`): a folder names its account, so a scope
-    /// chip set in the mail view goes.
+    /// set in the mail view goes.
     fn open_folder(&mut self, folder: Option<FolderId>, cx: &mut Context<Self>) {
         if let Some(ui) = &mut self.mail {
             ui.state.account = None;

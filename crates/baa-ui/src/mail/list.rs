@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use baa_mail::{AccountId, Action, Category, Filter, FolderId, Role, Row, SyncState, Tab, ThreadId, View};
+use baa_mail::{Account, AccountId, Action, Category, Filter, FolderId, Role, Row, SyncState, Tab, ThreadId, View};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, relative, AnyElement, Context, Div, ElementId, FontWeight, Hsla, SharedString, Window};
 
@@ -26,7 +26,6 @@ const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 
 const PILLS: [(Option<Category>, &str); 4] = [(Some(Category::Primary), "Primary"), (Some(Category::Social), "Social"), (Some(Category::Promotions), "Promotions"), (None, "All")];
 
-/// The spring a conversation's dot pops on when it is marked read or unread.
 pub(crate) fn dot_pop(thread: ThreadId) -> crate::motion::Key {
     ("mail-dot-pop", thread.0)
 }
@@ -83,6 +82,10 @@ pub(crate) fn avatar(name: &str, size: f32) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(mix(surface::ink().into(), tint, 0.6))
         .child(initial)
+}
+
+pub(crate) fn badge(text: impl Into<SharedString>, fill: Hsla, ink: Hsla) -> Div {
+    div().flex_none().h(px(18.)).px(px(7.)).flex().items_center().rounded_full().text_size(px(11.)).bg(fill).text_color(ink).child(text.into())
 }
 
 /// (year, month, day) of a day count since 1970-01-01 (Hinnant's civil_from_days).
@@ -188,8 +191,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// Primary, Social, Promotions and All over the inbox: one control, whose thumb slides to
-    /// the category shown. A conversation dropped on a category moves there.
     fn render_pills(&self, view: &View, theme: &Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let shown = self.settings.mail.categories
             && view.search.is_empty()
@@ -246,8 +247,8 @@ impl<H: WebHost> Browser<H> {
         Some(div().flex_none().px(px(12.)).pb(px(10.)).child(track).into_any_element())
     }
 
-    /// A scope chip or the account picker: one account's mail, or all of them (`None`). From a
-    /// folder it goes to the inbox: a folder is one account's, so a scope beside it shows nothing.
+    /// The account picker: one account's mail, or all of them (`None`). From a folder it goes
+    /// to the inbox: a folder is one account's, so a scope beside it shows nothing.
     pub(crate) fn set_scope(&mut self, account: Option<AccountId>, cx: &mut Context<Self>) {
         let categories = self.settings.mail.categories;
         let Some(ui) = &mut self.mail else { return };
@@ -287,52 +288,7 @@ impl<H: WebHost> Browser<H> {
         let count = mail.count(&view);
         let unread = inbox_unread(&folders, view.account);
         let searching = !view.search.is_empty();
-        let (title, n, of_unread) = self.list_title();
-        let badge = match of_unread {
-            true => Some(n).filter(|n| *n > 0).map(|n| format!("{n} unread")),
-            false => Some(n.to_string()),
-        }
-        .map(|text| {
-            let (fill, ink): (Hsla, Hsla) = if of_unread { (fade(theme.accent, 0.12), theme.accent) } else { (surface::key().into(), surface::muted().into()) };
-            let el = div().flex_none().h(px(18.)).px(px(7.)).flex().items_center().rounded_full().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).bg(fill).text_color(ink).child(text.clone());
-            appear(el, ElementId::Name(format!("mail-count-{text}").into()), 160, 4.)
-        });
-        // With several accounts the title is the way to another: the menu the nav's footer opens.
-        let several = accounts.len() > 1;
-        let key = ("mail-title", 0);
-        let (h, p) = self.touch(key, several);
-        let title = div()
-            .id(key)
-            .debug_selector(|| "mail-title".into())
-            .min_w_0()
-            .h(px(30.))
-            .px(px(6.))
-            .mx(px(-6.))
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .rounded(r(8.))
-            .bg(fade(paper.hover, (h + 0.5 * p).min(1.)))
-            .child(div().min_w_0().truncate().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(title))
-            .when(several && !ascii(), |d| d.child(icon("chevron-down", 13., surface::muted().into())));
-        let title = match several {
-            true => self.tip(self.wire(title, key, true, cx), "Choose an account", None).on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
-                this.open_menu_for(("mail-title", 0), MenuKind::MailScope, e.position(), window, cx)
-            })),
-            false => title,
-        };
-        let whose = ui.scope(&folders).filter(|_| several).and_then(|id| accounts.iter().position(|a| a.id == id)).map(|i| {
-            div()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .text_size(px(11.5))
-                .text_color(surface::muted())
-                .child(div().flex_none().size(px(6.)).rounded_full().bg(account_colour(i)))
-                .child(div().min_w_0().truncate().child(accounts[i].address.clone()))
-        });
-        let header = div().flex_none().h(px(52.)).pl(px(18.)).pr(px(14.)).flex().items_center().gap(px(8.)).child(title).children(badge).child(div().flex_1()).children(whose);
+        let header = self.render_list_header(&accounts, ui.scope(&folders), theme, paper, cx);
 
         // A first sync has nothing to show yet: that is loading, not an empty folder.
         let first_sync = ui.synced_at.is_none() && accounts.iter().any(|a| ui.status.get(&a.id) == Some(&SyncState::Syncing));
@@ -381,6 +337,53 @@ impl<H: WebHost> Browser<H> {
         col.child(header).children(pills).child(body).children(status).into_any_element()
     }
 
+    fn render_list_header(&self, accounts: &[Account], scope: Option<AccountId>, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> Div {
+        let (title, n, of_unread) = self.list_title();
+        let count = match of_unread {
+            true => Some(n).filter(|n| *n > 0).map(|n| format!("{n} unread")),
+            false => Some(n.to_string()),
+        }
+        .map(|text| {
+            let (fill, ink): (Hsla, Hsla) = if of_unread { (fade(theme.accent, 0.12), theme.accent) } else { (surface::key().into(), surface::muted().into()) };
+            appear(badge(text.clone(), fill, ink).font_weight(FontWeight::SEMIBOLD), ElementId::Name(format!("mail-count-{text}").into()), 160, 4.)
+        });
+        let several = accounts.len() > 1;
+        let key = ("mail-title", 0);
+        let (h, p) = self.touch(key, several);
+        let title = div()
+            .id(key)
+            .debug_selector(|| "mail-title".into())
+            .min_w_0()
+            .h(px(30.))
+            .px(px(6.))
+            .mx(px(-6.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .rounded(r(8.))
+            .bg(fade(paper.hover, (h + 0.5 * p).min(1.)))
+            .child(div().min_w_0().truncate().text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child(title))
+            .when(several && !ascii(), |d| d.child(icon("chevron-down", 13., surface::muted().into())));
+        let title = match several {
+            true => self.tip(self.wire(title, key, true, cx), "Choose an account", None).on_click(cx.listener(|this, e: &gpui::ClickEvent, window, cx| {
+                this.open_menu_for(("mail-title", 0), MenuKind::MailScope, e.position(), window, cx)
+            })),
+            false => title,
+        };
+        let whose = scope.filter(|_| several).and_then(|id| accounts.iter().position(|a| a.id == id)).map(|i| {
+            div()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(11.5))
+                .text_color(surface::muted())
+                .child(div().flex_none().size(px(6.)).rounded_full().bg(account_colour(i)))
+                .child(div().min_w_0().truncate().child(accounts[i].address.clone()))
+        });
+        div().flex_none().h(px(52.)).pl(px(18.)).pr(px(14.)).flex().items_center().gap(px(8.)).child(title).children(count).child(div().flex_1()).children(whose)
+    }
+
     fn list_empty(&self, state: State, text: &'static str, add: bool, theme: &Theme, paper: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let add = add.then(|| {
             self.pressable(("mail-add-account-button", 0), Look::Filled, true, theme, cx)
@@ -421,7 +424,6 @@ impl<H: WebHost> Browser<H> {
         let (ink, muted): (Hsla, Hsla) = (surface::ink().into(), surface::muted().into());
         let mark = |name: &'static str, glyph: &'static str, c: Hsla| if ascii() { div().text_size(px(11.)).text_color(c).child(glyph).into_any_element() } else { icon(name, 12., c).into_any_element() };
         let line = |h: f32| div().h(px(h)).flex().items_center().gap(px(8.)).min_w_0();
-        // Unread mail is the heavier line; read mail steps back, sender first.
         let text = div()
             .flex_1()
             .min_w_0()

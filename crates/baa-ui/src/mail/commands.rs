@@ -1,4 +1,4 @@
-//! The command row of the list's tab and the preview's: the ribbon's Home set in ASCII, pills
+//! The command row over a conversation: the ribbon's Home set in ASCII, icons in three groups
 //! in Arc, from one table (mocks A2/B2; WP-I). The ribbon's other tabs are stage 3.
 
 use baa_mail::{AccountId, Action, Category, Role, Tab, ThreadId};
@@ -25,18 +25,19 @@ pub(crate) enum Command {
     Read,
 }
 
-/// (command, icon, label, ASCII label), in the row's order: answering, filing, marking. Flag
-/// and Read name what a click does.
-const COMMANDS: [(Command, &str, &str, &str); 8] = [
-    (Command::Reply, "reply", "Reply", "↩ Reply"),
-    (Command::ReplyAll, "reply-all", "Reply All", "⇇ All"),
-    (Command::Forward, "forward", "Forward", "↪ Forward"),
-    (Command::Archive, "archive", "Archive", "▤ Archive"),
-    (Command::Delete, "trash-2", "Delete", "⌫ Delete"),
-    (Command::Move, "folder", "Move to…", "→ Move"),
-    (Command::Flag, "flag", "Flag", "⚑ Flag"),
-    (Command::Read, "mail-open", "Mark as Read", "✉ Read"),
+/// (command, group, icon, label, ASCII label) in the row's order; the groups answer, file and
+/// mark. Flag and Read name what a click does.
+const COMMANDS: [(Command, u8, &str, &str, &str); 8] = [
+    (Command::Reply, ANSWER, "reply", "Reply", "↩ Reply"),
+    (Command::ReplyAll, ANSWER, "reply-all", "Reply All", "⇇ All"),
+    (Command::Forward, ANSWER, "forward", "Forward", "↪ Forward"),
+    (Command::Archive, 1, "archive", "Archive", "▤ Archive"),
+    (Command::Delete, 1, "trash-2", "Delete", "⌫ Delete"),
+    (Command::Move, 1, "folder", "Move to…", "→ Move"),
+    (Command::Flag, 2, "flag", "Flag", "⚑ Flag"),
+    (Command::Read, 2, "mail-open", "Mark as Read", "✉ Read"),
 ];
+const ANSWER: u8 = 0;
 
 impl<H: WebHost> Browser<H> {
     pub(crate) fn run_mail_command(&mut self, command: Command, at: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -91,12 +92,9 @@ impl<H: WebHost> Browser<H> {
         let list_only = !preview && !ui.wide();
         let (flagged, unread) = (message.flagged, message.unread);
         let can_archive = self.archive_of(message.account).is_some();
-        let answers = |command: Command| matches!(command, Command::Reply | Command::ReplyAll | Command::Forward);
         let mut items: Vec<AnyElement> = Vec::new();
         let mut last = None;
-        for &(command, glyph, label, ascii_label) in COMMANDS.iter().filter(|(command, ..)| !list_only || !answers(*command)) {
-            // A hairline where one kind of command ends and the next begins.
-            let group = (answers(command), matches!(command, Command::Flag | Command::Read));
+        for &(command, group, glyph, label, ascii_label) in COMMANDS.iter().filter(|(_, group, ..)| !list_only || *group != ANSWER) {
             if last.is_some_and(|l| l != group) && !ascii() {
                 items.push(div().flex_none().w(px(1.)).h(px(16.)).mx(px(6.)).bg(surface::line()).into_any_element());
             }
@@ -114,7 +112,6 @@ impl<H: WebHost> Browser<H> {
                 .pressable(key, Look::Bare(None), enabled, paper, cx)
                 .occlude()
                 .on_click(cx.listener(move |this, e: &gpui::ClickEvent, window, cx| this.run_mail_command(command, e.position(), window, cx)));
-            // The icons say it in the Arc look, with the name a pointer's rest away.
             let el = if ascii() { el.child(label) } else { el.w(px(32.)).h(px(30.)).px(px(0.)).justify_center().rounded(r(8.)).child(icon(glyph, 16., tone)) };
             let action: Option<Box<dyn gpui::Action>> = match command {
                 Command::Delete => Some(Box::new(actions::DeleteMessage)),
@@ -140,7 +137,8 @@ impl<H: WebHost> Browser<H> {
                 }))
                 .child(if ascii() { format!("← {title}") } else { title })
         });
-        let row = div().flex().flex_wrap().items_center().gap(px(2.)).px(px(12.)).py(px(6.)).min_h(px(44.)).border_b_1().border_color(surface::line());
+        // As tall as the list's header beside it, so the two columns start on one line.
+        let row = div().flex().flex_wrap().items_center().gap(px(2.)).px(px(12.)).py(px(6.)).min_h(px(52.)).border_b_1().border_color(surface::line());
         let row = row.children(back).when(ascii(), |row| row.child(div().px(px(6.)).mr(px(6.)).text_size(px(11.)).text_color(surface::muted()).child("HOME")));
         Some(row.debug_selector(|| "mail-commands".into()).children(items).into_any_element())
     }

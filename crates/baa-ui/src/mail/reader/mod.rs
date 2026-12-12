@@ -304,8 +304,6 @@ impl<H: WebHost> Browser<H> {
             .into_any_element()
     }
 
-    /// The reading pane with nothing in it: what waits in the list, and the keys that move
-    /// through it.
     fn render_no_selection(&self, cx: &mut Context<Self>) -> AnyElement {
         let (title, n, of_unread) = self.list_title();
         let waiting = of_unread.then(|| if n == 0 { format!("Nothing unread in {title}") } else { format!("{n} unread in {title}") });
@@ -349,7 +347,7 @@ impl<H: WebHost> Browser<H> {
             .child(subject.clone());
         let subject_el = if subject.chars().count() > 90 { self.tip(subject_el, subject, None) } else { subject_el };
         let subject_el = self.with_menu(subject_el, ("mail-subject", 0), MenuKind::MailReader(ReaderMenu::Subject), cx);
-        let thread = (count > 1).then(|| div().flex_none().h(px(18.)).mt(px(4.)).px(px(7.)).flex().items_center().rounded_full().bg(surface::key()).text_size(px(11.)).text_color(surface::muted()).child(format!("{count} messages")));
+        let thread = (count > 1).then(|| crate::mail::list::badge(format!("{count} messages"), surface::key().into(), surface::muted().into()).mt(px(4.)));
 
         let dot = account.filter(|_| accounts.len() > 1).map(|i| {
             let dot = div().id("mail-account-dot").size(px(7.)).flex_none().rounded_full().bg(crate::mail::list::account_colour(i));

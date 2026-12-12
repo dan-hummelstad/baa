@@ -1124,3 +1124,34 @@ against `MockPage`, and sends the editor's output through `baa-mail`. The page s
 command by command in headless Chrome, against a document made by the same script the engine
 harness runs: `node crates/baa-ui/src/editor/js-test/test.mjs` (no window, no network; not run by
 `cargo test` or CI). Not seen yet: the toolbar on a bundled build, in both skins.
+
+---
+
+## 19. The mail view redrawn (built, 2026-12-12)
+
+The user asked for the mail view and the Fold's Mail section to get the care the Dia work gave the
+browser chrome. Where this differs from §2 and §5, this section is what is built. Checked by tests,
+not yet by eye.
+
+- **One title.** The tab strip is drawn only when there is a preview tab or a draft beside the
+  list's; the list's header is the title. Folders with a role are named for it (Inbox, Drafts,
+  Sent, Archive, Junk, Trash), whatever the server calls them; a folder the user made keeps its
+  name. With more than one account the title opens the account picker (`MenuKind::MailScope`),
+  and the row of scope chips is gone: the Fold's nav lists the same accounts.
+- **Rows.** 68 high, one line of preview (the mocks have two): a sender's initial on a tint made
+  from their name, nothing fetched for it; unread mail is the heavier line and keeps the dot,
+  coloured by account. No rules between rows. The selected row is a wash of the Space's accent.
+- **Categories.** Primary, Social, Promotions and All are one control with a thumb that slides to
+  the one shown; a category with unread mail has a dot.
+- **Commands.** Over where the conversation is read (beside the list in a wide view, not across
+  it), as icons in three groups: answer, file, mark. Lucide's `reply`, `reply-all` and `forward`
+  were added to the embedded set. ASCII keeps its labels.
+- **Reading pane.** Subject up to two lines; the sender's mark, the name over the whole address
+  (never cut); a rule over the message. Empty, it says what is unread in the list and shows the
+  keys for next, previous and new message, read from the keymap.
+- **The Fold.** An account's header is a label (no provider name); its folders fold in and out
+  under it.
+- **Motion.** The unread dot pops when toggled; a list fades in when the folder, account or filter
+  changes; the quick reply comes forward when it has the keyboard.
+
+Not touched: the composer and its editor (§18), attachments, setup, the code offer.
