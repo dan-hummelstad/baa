@@ -311,6 +311,7 @@ pub struct Settings {
     pub external_links: ExternalLinks,
     /// Links that open a new tab show in Peek first.
     pub peek_links: bool,
+    pub groups: GroupSettings,
     /// A playing video floats in Picture in Picture when you switch tab or Space
     /// (Chrome's auto PiP content setting at Allow, and a Space switch asks for it).
     pub auto_pip: bool,
@@ -330,6 +331,23 @@ pub struct Settings {
     pub revocation_updates: bool,
     pub mail: MailSettings,
     pub dark: crate::DarkReader,
+}
+
+/// Tab groups that make themselves (PLAN-dia.md §2.7, §5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GroupSettings {
+    /// A ⌘-clicked link's tab joins the group of the tab it came from, or makes one with it.
+    pub link_groups: bool,
+    /// Off, or where the model is not there, a new group is named by rule.
+    pub name_on_mac: bool,
+    pub emoji: bool,
+}
+
+impl Default for GroupSettings {
+    fn default() -> Self {
+        GroupSettings { link_groups: true, name_on_mac: true, emoji: true }
+    }
 }
 
 /// The mail client (PLAN-mail.md). Off by default: with it off no part of mail is drawn and
@@ -445,6 +463,7 @@ impl Default for Settings {
             restore_today: true,
             external_links: ExternalLinks::default(),
             peek_links: true,
+            groups: GroupSettings::default(),
             auto_pip: true,
             page_scheme: PageScheme::default(),
             appearance: PageScheme::default(),
@@ -558,6 +577,9 @@ mod tests {
     fn settings_saved_before_the_update_switches_have_them_on() {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert!(s.extension_updates && s.revocation_updates);
+        assert_eq!(s.groups, GroupSettings { link_groups: true, name_on_mac: true, emoji: true });
+        let s: Settings = serde_json::from_str(r#"{"groups":{"emoji":false}}"#).unwrap();
+        assert_eq!(s.groups, GroupSettings { link_groups: true, name_on_mac: true, emoji: false });
     }
 
     #[test]

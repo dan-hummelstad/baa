@@ -5,6 +5,7 @@
 //! archive policy is testable.
 
 pub mod dark;
+pub mod group_name;
 pub mod import;
 pub mod live;
 mod permission;
@@ -15,7 +16,7 @@ mod tolerant;
 pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
 pub use permission::{Permission, PermissionState};
 pub use settings::{
-    Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, Https, MailSettings, PageScheme, Preload,
+    Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, GroupSettings, Https, MailSettings, PageScheme, Preload,
     RemoteImages, SearchEngine, SecureDns, Settings, SidebarSide, WebPrefs, SEARCH_ENGINES,
     WEBKIT_DRM_SITES,
 };
