@@ -1,8 +1,19 @@
 # PLAN-dia — baa's chrome after Dia
 
-Status: draft, 2026-12-09. Nothing in here is built. §1–§3 are the study of Dia; §4 is where
-baa stands; §5 is the direction ("like Dia, with a baa spin"); §6 is the plan; §7 lists the
-decisions that are the user's, each with the default the plan takes if nobody says otherwise.
+Status: built, 2026-12-12: phases 1 to 11 are on `main`, every decision in §7 at its default,
+checked by tests and not yet by eye in the running app. §1–§3 are the study of Dia; §4 is
+where baa stood before; §5 is the direction ("like Dia, with a baa spin"); §6 is the plan; §7
+lists the decisions that are the user's, each with the default that was taken.
+
+Built differently from what §6 says:
+- Phase 11 reads the page's colour with a script (`eval_value`), so nothing needed the engine.
+- A group's swatches are fixed hues held in the Space's lightness and chroma band, not hues
+  stepped round from the Space's accent: a red group is red in every Space (§5.2, Phase 5).
+- A dragged row's lean is a small shift and a shadow, since gpui cannot turn a box (Phase 7).
+- A flyout lists a closed folder's tabs; a subfolder does not open a panel of its own (Phase 8).
+- The header's own Split View button went: the address field's action is the one (Phase 2).
+- The settings are in Settings › General under "Tab groups"; there is no Tabs page (Phase 6).
+- A title that reads like an address is dropped whole, "Node.js" included (§5.6).
 
 Dia studied: 1.60.1 (build 92169), macOS, sidebar tab layout, dark and light.
 
