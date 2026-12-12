@@ -20,7 +20,7 @@ impl<H: WebHost> Browser<H> {
         let favorites: Vec<&Tab> = self.session.tabs(space, Zone::Favorite).collect();
         let dragged = self.dragged(cx);
         let from = favorites.iter().position(|t| Some(t.id) == dragged);
-        let mut gap = self.drop_slot(cx).filter(|(l, _)| *l == list).map(|(_, slot)| slot);
+        let mut gap = self.gap_in(list, false, cx);
         let active = self.active_tab();
         let accent = theme.accent;
         let gap_tile = || {

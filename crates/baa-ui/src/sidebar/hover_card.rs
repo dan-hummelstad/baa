@@ -289,10 +289,11 @@ impl<H: WebHost> Browser<H> {
         match id {
             Hovered::Tab(_) => H,
             Hovered::Folder(f) => {
-                let n = self.session.folder_tabs(f).count();
+                let new_tab = self.session.folder(f).is_some_and(|f| f.live.is_none());
+                let n = self.session.folder_tabs(f).count() + new_tab as usize;
                 let more = if n > FLYOUT_ROWS { 18. } else { 0. };
                 // Padding, the name, the rows.
-                6. + 32. + FLYOUT_ROW_H * n.min(FLYOUT_ROWS) as f32 + more + 6.
+                6. + 32. + FLYOUT_ROW_H * n.min(FLYOUT_ROWS + new_tab as usize) as f32 + more + 6.
             }
         }
     }
@@ -311,6 +312,32 @@ impl<H: WebHost> Browser<H> {
         let tabs: Vec<_> = self.session.folder_tabs(id).collect();
         let more = tabs.len().saturating_sub(FLYOUT_ROWS);
         let active = self.active_tab();
+        // First, a new tab in it: the bar opens for one, as New Tab in Group does.
+        let new_tab = folder.live.is_none().then(|| {
+            let key = ("flyout-new-tab", id.0);
+            let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
+            let row = div()
+                .id(key)
+                .debug_selector(|| "flyout-new-tab".into())
+                .h(px(FLYOUT_ROW_H))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(r(8.))
+                .bg(crate::theme::fade(surface::line().into(), h))
+                .text_size(px(13.))
+                .text_color(surface::ink())
+                .child(crate::icons::icon("plus", 16. * (1. - 0.1 * p), surface::icon().into()))
+                .child("New Tab")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_bar(crate::command_bar::Mode::NewTab, window, cx);
+                    if let Some(bar) = &mut this.bar {
+                        bar.group = Some(id);
+                    }
+                }));
+            self.tip(crate::browser::feel(row, key, cx), "New Tab in Group", None)
+        });
         let rows = tabs.into_iter().take(FLYOUT_ROWS).map(|tab| {
             let tab_id = tab.id;
             let key = ("flyout-row", tab_id.0);
@@ -354,6 +381,7 @@ impl<H: WebHost> Browser<H> {
                         .truncate()
                         .child(plain_text(&folder.name)),
                 )
+                .children(new_tab)
                 .children(rows)
                 .when(more > 0, |d| {
                     d.child(

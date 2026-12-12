@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use baa_model::{Entry, TabId, Zone};
+use baa_model::{Entry, FolderId, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{
     div, prelude::*, px, relative, Animation, AnimationExt, AnyElement, App, Context, DragMoveEvent, Entity, Hsla,
@@ -31,8 +31,9 @@ const LEAN_AT: f32 = 1600.;
 const LEAN_HOLD: Duration = Duration::from_millis(60);
 const LEAN: Key = ("drag-lean", 0);
 
-/// The tab being dragged and where on its row it was picked up, set as the drag starts.
-type Held = Rc<Cell<Option<(TabId, Point<Pixels>)>>>;
+/// The tab, folder or group being dragged and where on it it was picked up, set as the drag
+/// starts.
+type Held = Rc<Cell<Option<(Entry, Point<Pixels>)>>>;
 
 /// What the drag in progress has done so far.
 #[derive(Default)]
@@ -45,6 +46,8 @@ pub(crate) struct DragState {
     lean: Rc<Cell<f32>>,
     last_move: Option<(Pixels, Instant)>,
     folding: bool,
+    /// The dragged folder's card height when it was picked up: its gap's.
+    card_h: f32,
 }
 
 impl<H: WebHost> Browser<H> {
@@ -56,9 +59,15 @@ impl<H: WebHost> Browser<H> {
                 self.drag.held.set(None);
                 (self.drag.started, self.drag.last_move) = (false, None);
             }
-            Some((id, _)) if !self.drag.started => {
+            Some((entry, _)) if !self.drag.started => {
                 self.drag.started = true;
-                self.drop_at = self.home_of(id);
+                self.drop_at = match entry {
+                    Entry::Tab(id) => self.home_of(id),
+                    Entry::Folder(id) => {
+                        self.drag.card_h = self.drag.flips.borrow().height(("folder", id.0)).unwrap_or(row_h());
+                        self.folder_home(id)
+                    }
+                };
             }
             Some(_) => {}
         }
@@ -94,9 +103,74 @@ impl<H: WebHost> Browser<H> {
         self.drag.last_move = Some((at.x, now));
     }
 
-    /// The tab being dragged, while it is.
+    /// What is being dragged, while it is.
+    pub(super) fn dragging(&self, cx: &App) -> Option<Entry> {
+        self.drag.held.get().map(|(e, _)| e).filter(|_| cx.has_active_drag())
+    }
+
     pub(super) fn dragged(&self, cx: &App) -> Option<TabId> {
-        self.drag.held.get().map(|(id, _)| id).filter(|_| cx.has_active_drag())
+        match self.dragging(cx)? {
+            Entry::Tab(id) => Some(id),
+            Entry::Folder(_) => None,
+        }
+    }
+
+    fn dragged_folder(&self, cx: &App) -> Option<FolderId> {
+        match self.dragging(cx)? {
+            Entry::Folder(id) => Some(id),
+            Entry::Tab(_) => None,
+        }
+    }
+
+    /// A top-level folder's or group's section and place: among the pinned folders, or among
+    /// Today's entries.
+    fn folder_home(&self, id: FolderId) -> Option<(List, usize)> {
+        let f = self.session.folder(id).filter(|f| f.parent.is_none())?;
+        match f.pinned {
+            true => Some(((f.space, Zone::Pinned, None), self.pinned_folders(f.space).iter().position(|p| *p == id)?)),
+            false => {
+                let list = (f.space, Zone::Today, None);
+                Some((list, self.list_entries(list).iter().position(|e| *e == Entry::Folder(id))?))
+            }
+        }
+    }
+
+    pub(super) fn pinned_folders(&self, space: baa_model::SpaceId) -> Vec<FolderId> {
+        self.session.subfolders(space, None).filter(|f| f.pinned).map(|f| f.id).collect()
+    }
+
+    /// Where the gap shows in `list` (its pinned folders when `folders`): a tab's gap is in
+    /// any list of tabs; a folder's only among the pinned folders or Today's entries, so a
+    /// group never lands inside another.
+    pub(super) fn gap_in(&self, list: List, folders: bool, cx: &App) -> Option<usize> {
+        let (_, slot) = self.drop_at.filter(|(l, _)| *l == list && cx.has_active_drag())?;
+        let fits = match self.dragged_folder(cx) {
+            Some(_) if folders => list.1 == Zone::Pinned,
+            Some(_) => list.1 == Zone::Today && list.2.is_none(),
+            None => !folders,
+        };
+        fits.then_some(slot)
+    }
+
+    /// The gap's height: a row's, or the dragged card's.
+    pub(super) fn gap_h(&self, cx: &App) -> f32 {
+        match self.dragged_folder(cx) {
+            Some(_) => self.drag.card_h,
+            None => row_h(),
+        }
+    }
+
+    /// `el` takes a dragged folder to the place before it (its upper half) or after it.
+    pub(super) fn folder_aim(&self, el: AnyElement, list: List, slot: usize, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .child(el)
+            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    let after = e.event.position.y > e.bounds.center().y;
+                    this.aim_drop(Some((list, slot + after as usize)), cx);
+                }
+            }))
+            .into_any_element()
     }
 
     /// The list `id` is drawn in and its place there.
@@ -119,15 +193,14 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// The places in `list` with the dragged tab lifted out: where a tab dropped last goes.
+    /// The places in `list` with what is dragged lifted out: where it goes when dropped last.
+    /// A folder's places in Pinned are among the pinned folders.
     pub(super) fn list_end(&self, list: List, cx: &App) -> usize {
-        let dragged = self.dragged(cx).map(Entry::Tab);
+        let dragged = self.dragging(cx);
+        if list.1 == Zone::Pinned && list.2.is_none() && self.dragged_folder(cx).is_some() {
+            return self.pinned_folders(list.0).into_iter().filter(|f| Some(Entry::Folder(*f)) != dragged).count();
+        }
         self.list_entries(list).into_iter().filter(|e| Some(*e) != dragged).count()
-    }
-
-    /// The gap's place, while something is being dragged.
-    pub(super) fn drop_slot(&self, cx: &Context<Self>) -> Option<(List, usize)> {
-        self.drop_at.filter(|_| cx.has_active_drag())
     }
 
     pub(crate) fn aim_drop(&mut self, at: Option<(List, usize)>, cx: &mut Context<Self>) {
@@ -149,6 +222,16 @@ impl<H: WebHost> Browser<H> {
             Some(folder) => self.session.move_to_folder(id, folder, index),
             None => self.session.move_tab(id, space, zone, index),
         }
+        self.sync(window, cx);
+    }
+
+    /// Lands the dragged folder or group in the gap: in Pinned it is pinned, in Today unpinned.
+    pub(crate) fn drop_folder(&mut self, id: FolderId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(((_, zone, _), index)) = self.drop_at.take() else { return };
+        if let Some((_, grip)) = self.drag.held.get() {
+            self.drag.flips.borrow_mut().land(("folder", id.0), window.mouse_position() - grip);
+        }
+        self.session.move_folder(id, zone == Zone::Pinned, index);
         self.sync(window, cx);
     }
 
@@ -272,8 +355,72 @@ impl<H: WebHost> Browser<H> {
 
 /// `on_drag`'s constructor: the preview, and the browser told which tab and where it was held.
 pub(super) fn lift(d: &DraggedTab, grip: Point<Pixels>, _: &mut Window, cx: &mut App) -> Entity<DraggedTab> {
-    d.held.set(Some((d.id, grip)));
+    d.held.set(Some((Entry::Tab(d.id), grip)));
     cx.new(|_| d.clone())
+}
+
+/// A folder or group picked up by its header; its preview is the card's header and a count.
+#[derive(Clone)]
+pub(crate) struct DraggedFolder {
+    pub(crate) id: FolderId,
+    pub(super) name: SharedString,
+    pub(super) glyph: &'static str,
+    pub(super) tabs: usize,
+    pub(super) theme: Theme,
+    pub(super) held: Held,
+    pub(super) lean: Rc<Cell<f32>>,
+}
+
+impl<H: WebHost> Browser<H> {
+    pub(super) fn dragged_folder_value(&self, id: FolderId, name: SharedString, glyph: &'static str, theme: &Theme) -> DraggedFolder {
+        let tabs = self.session.folder_tabs(id).count();
+        DraggedFolder { id, name, glyph, tabs, theme: *theme, held: self.drag.held.clone(), lean: self.drag.lean.clone() }
+    }
+}
+
+pub(super) fn lift_folder(d: &DraggedFolder, grip: Point<Pixels>, _: &mut Window, cx: &mut App) -> Entity<DraggedFolder> {
+    d.held.set(Some((Entry::Folder(d.id), grip)));
+    cx.new(|_| d.clone())
+}
+
+impl Render for DraggedFolder {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (lean, theme) = (self.lean.get(), self.theme);
+        let count = match self.tabs {
+            1 => "1 tab".to_string(),
+            n => format!("{n} tabs"),
+        };
+        div()
+            .relative()
+            .left(px(4. * lean))
+            .w(px(SIDEBAR_WIDTH - 16.))
+            .px(px(10.))
+            .pb(px(8.))
+            .flex()
+            .flex_col()
+            .rounded(r(10.))
+            .bg(theme.glass_strong)
+            .border_1()
+            .border_color(if ascii() { crate::theme::ascii::frame().into() } else { theme.divider })
+            .child(
+                div()
+                    .h(px(row_h() + 6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.ink)
+                    .child(icon(self.glyph, 16., theme.ink))
+                    .child(div().truncate().child(self.name.clone())),
+            )
+            .child(div().pl(px(26.)).text_size(px(12.)).text_color(theme.ink_muted).child(count))
+            .with_animation("lift", fade_in(), move |d, t| {
+                let mut lift = shadow(Hsla { a: 0.22 * t, ..theme.ink }, 2. + 6. * t, 6. + 14. * t);
+                lift.offset.x = px(-8. * lean);
+                d.opacity(0.7 + 0.25 * t).shadow(vec![lift])
+            })
+    }
 }
 
 impl Render for DraggedTab {

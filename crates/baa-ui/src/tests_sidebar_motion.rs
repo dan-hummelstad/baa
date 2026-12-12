@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use baa_model::{Entry, Store, TabId, Zone};
+use baa_model::{Entry, FolderId, Store, TabId, Zone};
 use baa_web::{Dialog, DialogKind, PageEvent};
 use gpui::{point, px, Bounds, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 
@@ -410,4 +410,168 @@ fn dragged_into_a_group_the_gap_takes_its_indent_and_the_tab_joins(cx: &mut Test
     settle(cx);
     let members = b.read_with(cx, |b, _| b.session().folder_tabs(group).map(|t| t.id).collect::<Vec<_>>());
     assert_eq!(members, [tabs[1], tabs[0], tabs[2]]);
+}
+
+fn card_of(cx: &mut VisualTestContext, folder: FolderId) -> Bounds<Pixels> {
+    cx.debug_bounds(selector("folder-card:", TabId(folder.0))).unwrap_or_else(|| panic!("no card for {folder:?}"))
+}
+
+/// A point on a folder's header.
+fn header_of(cx: &mut VisualTestContext, folder: FolderId) -> Point<Pixels> {
+    let card = card_of(cx, folder);
+    point(card.left() + px(40.), card.top() + px(18.))
+}
+
+/// Presses on `folder`'s header and drags it to `to`, without letting go.
+fn drag_folder(cx: &mut VisualTestContext, folder: FolderId, to: Point<Pixels>) {
+    let from = header_of(cx, folder);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for at in [from + point(px(0.), px(8.)), to, to] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    }
+}
+
+/// Today d, a group of c and b, a; and the group.
+fn with_group(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> (Vec<TabId>, FolderId) {
+    let tabs = open(b, &["a.example", "b.example", "c.example", "d.example"], cx);
+    let group = b.update_in(cx, |b, window, cx| {
+        let g = b.session.add_group(&[tabs[1], tabs[2]], "Reading", true).unwrap();
+        b.sync(window, cx);
+        g
+    });
+    settle(cx);
+    (tabs, group)
+}
+
+fn entries(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Vec<Entry> {
+    b.read_with(cx, |b, _| b.session().today_entries(b.session().active_space().unwrap()))
+}
+
+#[gpui::test]
+fn a_group_dragged_below_a_tab_lands_there_with_its_tabs(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (tabs, group) = with_group(&b, cx);
+    assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Folder(group), Entry::Tab(tabs[3])]);
+    let card = card_of(cx, group);
+    let at = lower(row_of(cx, tabs[3]));
+    drag_folder(cx, group, at);
+    settle(cx);
+    let gap = cx.debug_bounds("drop-gap").expect("a gap");
+    assert!((gap.size.height - card.size.height).abs() < px(1.), "the card's height: {gap:?} {card:?}");
+    assert!(gap.top() >= row_of(cx, tabs[3]).bottom(), "under the last tab");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Tab(tabs[3]), Entry::Folder(group)]);
+    let members = b.read_with(cx, |b, _| b.session().folder_tabs(group).map(|t| t.id).collect::<Vec<_>>());
+    assert_eq!(members, [tabs[1], tabs[2]], "with its tabs, and still a group baa made");
+    assert!(b.read_with(cx, |b, _| b.session().folder(group).unwrap().auto));
+    assert!(!b.read_with(cx, |b, _| b.session().folder(group).unwrap().collapsed), "a drag is not a click");
+}
+
+#[gpui::test]
+fn a_group_dragged_to_the_pinned_section_is_a_pinned_folder(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (tabs, group) = with_group(&b, cx);
+    let rule = cx.debug_bounds("today-rule").unwrap().center();
+    drag_folder(cx, group, rule);
+    settle(cx);
+    let now = cx.debug_bounds("today-rule").unwrap();
+    assert!(cx.debug_bounds("drop-gap").unwrap().bottom() <= now.top(), "the gap is in the pinned section");
+    cx.simulate_mouse_up(rule, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    b.read_with(cx, |b, _| {
+        let f = b.session().folder(group).unwrap();
+        assert!(f.pinned && !f.auto);
+        assert_eq!(b.session().tab(tabs[1]).unwrap().zone, Zone::Pinned);
+    });
+    assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Tab(tabs[3])]);
+    // And back: dropped on Today's New Tab row it is a group at the top of Today.
+    let new_tab = cx.debug_bounds("new-tab").unwrap().center();
+    drag_folder(cx, group, new_tab);
+    cx.simulate_mouse_up(new_tab, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(entries(&b, cx), [Entry::Folder(group), Entry::Tab(tabs[0]), Entry::Tab(tabs[3])]);
+    assert!(!b.read_with(cx, |b, _| b.session().folder(group).unwrap().pinned));
+}
+
+#[gpui::test]
+fn a_group_never_lands_inside_another(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (tabs, first) = with_group(&b, cx);
+    let second = b.update_in(cx, |b, window, cx| {
+        let g = b.session.add_group(&[tabs[0], tabs[3]], "Other", false).unwrap();
+        b.sync(window, cx);
+        g
+    });
+    settle(cx);
+    let order = entries(&b, cx);
+    let inner = cx.debug_bounds(selector("tab-row:", tabs[1])).unwrap();
+    drag_folder(cx, second, inner.center());
+    settle(cx);
+    let gap = cx.debug_bounds("drop-gap").expect("a gap");
+    let card = card_of(cx, first);
+    assert!(gap.bottom() <= card.top() || gap.top() >= card.bottom(), "outside the card: {gap:?} {card:?}");
+    assert!((gap.left() - card.left()).abs() < px(1.), "at Today's indent");
+    cx.simulate_mouse_up(inner.center(), MouseButton::Left, Modifiers::none());
+    settle(cx);
+    b.read_with(cx, |b, _| {
+        assert_eq!(b.session().folder(second).unwrap().parent, None);
+        assert_eq!(b.session().folder_tabs(first).map(|t| t.id).collect::<Vec<_>>(), [tabs[1], tabs[2]]);
+    });
+    let now = entries(&b, cx);
+    assert_eq!(now.len(), order.len(), "still two groups side by side: {now:?}");
+}
+
+#[gpui::test]
+fn a_click_on_the_header_still_folds_it(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (_, group) = with_group(&b, cx);
+    let collapsed = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.session().folder(group).unwrap().collapsed);
+    let was = collapsed(&b, cx);
+    let at = header_of(cx, group);
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx);
+    assert_eq!(collapsed(&b, cx), !was);
+    assert!(cx.debug_bounds("drop-gap").is_none());
+}
+
+#[gpui::test]
+fn the_cards_frame_glides_to_its_new_height_with_the_rows(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (tabs, group) = with_group(&b, cx);
+    let before = card_of(cx, group).size.height;
+    let at = lower(row_of(cx, tabs[1]));
+    drag_to(cx, tabs[0], at);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    wait(cx, 16);
+    let frame = cx.debug_bounds(selector("folder-frame:", TabId(group.0))).expect("a frame on its way");
+    let grown = card_of(cx, group).size.height;
+    assert!(frame.size.height > before - px(1.) && frame.size.height < grown, "{before} < {frame:?} < {grown}");
+    settle(cx);
+    assert!(cx.debug_bounds(selector("folder-frame:", TabId(group.0))).is_none(), "settled, the card is its own frame");
+    let _ = b;
+}
+
+#[gpui::test]
+fn the_flyouts_first_row_opens_a_new_tab_in_the_group(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (tabs, group) = with_group(&b, cx);
+    b.update_in(cx, |b, window, cx| {
+        b.activate_tab(tabs[0], window, cx);
+        b.session.folder_mut(group).unwrap().collapsed = true;
+        b.sync(window, cx);
+    });
+    settle(cx);
+    let at = header_of(cx, group);
+    rest_on(cx, at);
+    wait(cx, DELAY.as_millis() as u64 + 10);
+    settle(cx);
+    let new_tab = cx.debug_bounds("flyout-new-tab").expect("New Tab first");
+    let first = cx.debug_bounds(selector("flyout-row-", tabs[1])).unwrap();
+    assert!(new_tab.bottom() <= first.top());
+    cx.simulate_click(new_tab.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(b.read_with(cx, |b, _| b.bar.as_ref().and_then(|bar| bar.group)), Some(group));
 }

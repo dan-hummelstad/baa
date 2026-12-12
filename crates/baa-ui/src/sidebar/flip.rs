@@ -15,6 +15,8 @@ pub(crate) type FlipKey = (&'static str, u64);
 struct Track {
     x: Spring,
     y: Spring,
+    /// Its height, for a card's frame that glides as the rows do.
+    h: Spring,
     /// A row new to the sidebar fades in while the rows around it make room.
     appear: Spring,
     /// The frame it was last drawn in.
@@ -54,7 +56,7 @@ impl Flips {
         self.tracks.retain(|_, t| t.frame + 1 >= frame);
         let mut moving = false;
         for t in self.tracks.values_mut() {
-            moving |= t.x.tick(dt, reduce) | t.y.tick(dt, reduce) | t.appear.tick(dt, reduce);
+            moving |= t.x.tick(dt, reduce) | t.y.tick(dt, reduce) | t.h.tick(dt, reduce) | t.appear.tick(dt, reduce);
         }
         moving
     }
@@ -75,6 +77,7 @@ impl Flips {
             Track {
                 x: Spring::feel(Feel::FirmFast, 0.),
                 y: Spring::feel(Feel::FirmFast, 0.),
+                h: Spring::feel(Feel::FirmFast, 0.),
                 appear,
                 frame,
                 placed: false,
@@ -84,8 +87,19 @@ impl Flips {
         t.appear.value().clamp(0., 1.)
     }
 
-    /// Where `key` is drawn, from where layout put it (`at`, in the window).
-    fn place(&mut self, key: FlipKey, at: Point<Pixels>, window: &mut Window) -> Point<Pixels> {
+    /// `key`'s height as layout last gave it.
+    pub(super) fn height(&self, key: FlipKey) -> Option<f32> {
+        self.tracks.get(&key).filter(|t| t.placed).map(|t| t.h.target())
+    }
+
+    /// `key`'s height on its way to its new one, while it is on its way.
+    pub(super) fn gliding_height(&self, key: FlipKey) -> Option<f32> {
+        let t = self.tracks.get(&key).filter(|t| t.placed && !self.snap)?;
+        ((t.h.value() - t.h.target()).abs() > 0.5).then(|| t.h.value())
+    }
+
+    /// Where `key` is drawn, from where layout put it (`at`, in the window, `h` tall).
+    fn place(&mut self, key: FlipKey, at: Point<Pixels>, h: f32, window: &mut Window) -> Point<Pixels> {
         let rel = at - self.origin - (self.lifted - self.base);
         let (x, y) = (f32::from(rel.x), f32::from(rel.y));
         let landing = self
@@ -95,6 +109,12 @@ impl Flips {
         let Some(t) = self.tracks.get_mut(&key) else {
             return Point::default();
         };
+        if !t.placed || self.snap {
+            t.h.snap(h);
+        } else if t.h.target() != h {
+            t.h.set_target(h);
+            window.request_animation_frame();
+        }
         if !t.placed {
             t.placed = true;
             match landing {
@@ -190,7 +210,7 @@ impl gpui::Element for Flip {
         let offset = self
             .flips
             .borrow_mut()
-            .place(self.key, bounds.origin, window);
+            .place(self.key, bounds.origin, f32::from(bounds.size.height), window);
         self.flips.borrow_mut().lifted += offset;
         window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
         self.flips.borrow_mut().lifted -= offset;

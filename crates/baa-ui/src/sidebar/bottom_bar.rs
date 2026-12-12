@@ -102,6 +102,11 @@ impl<H: WebHost> Browser<H> {
                     this.aim_drop(None, cx);
                 }
             }))
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<super::DraggedFolder>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    this.aim_drop(None, cx);
+                }
+            }))
             .child(row)
     }
 }

@@ -11,7 +11,7 @@ pub(crate) mod hover_card;
 mod tab_row;
 mod window_controls;
 
-pub(crate) use drag::{DragState, DraggedTab};
+pub(crate) use drag::{DragState, DraggedFolder, DraggedTab};
 pub(crate) use hover_card::HoverCard;
 pub(crate) use window_controls::drag_or_zoom;
 use flip::{flip_origin, Flip, FlipKey};
@@ -19,7 +19,7 @@ use flip::{flip_origin, Flip, FlipKey};
 use crate::theme::r;
 use std::time::Duration;
 
-use baa_model::{Entry, SpaceId, TabId, Zone};
+use baa_model::{Entry, SpaceId, Zone};
 use baa_web::WebHost;
 use gpui::{
     div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, DragMoveEvent, Hsla, MouseButton,
@@ -146,13 +146,7 @@ impl<H: WebHost> Browser<H> {
                     .flex_none()
                     .flex_col()
                     .gap(px(ROW_GAP))
-                    .children(
-                        self.session
-                            .subfolders(space, None)
-                            .filter(|f| f.pinned)
-                            .map(|f| self.flip(("folder", f.id.0), div().child(self.render_folder(f, 1.0, theme, cx))))
-                            .collect::<Vec<_>>(),
-                    )
+                    .children(self.pinned_folder_rows(space, theme, cx))
                     .child(self.render_zone(space, Zone::Pinned, theme, cx)),
             )
             // As in Arc, no divider over an empty Today: the last pinned row's lower half
@@ -178,6 +172,11 @@ impl<H: WebHost> Browser<H> {
             )
             // The whole divider is the end of Pinned.
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    this.aim_drop(Some((pinned, this.list_end(pinned, cx))), cx);
+                }
+            }))
+            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
                 if e.bounds.contains(&e.event.position) {
                     this.aim_drop(Some((pinned, this.list_end(pinned, cx))), cx);
                 }
@@ -211,6 +210,11 @@ impl<H: WebHost> Browser<H> {
                                     this.aim_drop(Some((today, 0)), cx);
                                 }
                             }))
+                            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+                                if e.bounds.contains(&e.event.position) {
+                                    this.aim_drop(Some((today, 0)), cx);
+                                }
+                            }))
                             // The plus turns a quarter as the pointer arrives.
                             .child(icon("plus", 16., mix(theme.ink_muted, theme.ink, h)).with_transformation(
                                 Transformation::rotate(gpui::radians(h * std::f32::consts::FRAC_PI_2)),
@@ -226,13 +230,21 @@ impl<H: WebHost> Browser<H> {
             )
             .child(self.render_zone(space, Zone::Today, theme, cx))
             // Under the last tab: the end of Today.
-            .child(div().flex_1().min_h(px(row_h())).on_drag_move(cx.listener(
-                move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                    if e.bounds.contains(&e.event.position) {
-                        this.aim_drop(Some((today, this.list_end(today, cx))), cx);
-                    }
-                },
-            )));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(row_h()))
+                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                        if e.bounds.contains(&e.event.position) {
+                            this.aim_drop(Some((today, this.list_end(today, cx))), cx);
+                        }
+                    }))
+                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+                        if e.bounds.contains(&e.event.position) {
+                            this.aim_drop(Some((today, this.list_end(today, cx))), cx);
+                        }
+                    })),
+            );
 
         let measured = self.hover_card.sidebar.clone();
         div()
@@ -254,6 +266,13 @@ impl<H: WebHost> Browser<H> {
                 }
             }))
             .on_drop(cx.listener(|this, d: &DraggedTab, window, cx| this.drop_tab(d.id, window, cx)))
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+                this.lean_drag(e.event.position, cx);
+                if !e.bounds.contains(&e.event.position) {
+                    this.aim_drop(None, cx);
+                }
+            }))
+            .on_drop(cx.listener(|this, d: &DraggedFolder, window, cx| this.drop_folder(d.id, window, cx)))
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_chrome_scroll(e, window, cx)))
             .child(self.render_favorites(space, theme, cx))
             // The lists travel when the favourites open for a drag or close after it.
@@ -294,31 +313,74 @@ impl<H: WebHost> Browser<H> {
                     this.aim_drop(Some((list, 0)), cx);
                 }
             }))
+            // Over the pinned tabs a folder goes to the end of the pinned folders.
+            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedFolder>, _, cx| {
+                if e.bounds.contains(&e.event.position) && (zone == Zone::Pinned || empty) {
+                    let at = if zone == Zone::Pinned { this.list_end(list, cx) } else { 0 };
+                    this.aim_drop(Some((list, at)), cx);
+                }
+            }))
             .children(self.stack(rows, false))
+    }
+
+    /// The pinned folders, as the drag in progress has them.
+    fn pinned_folder_rows(&self, space: SpaceId, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let list: List = (space, Zone::Pinned, None);
+        let dragged = self.dragging(cx);
+        let mut gap = self.gap_in(list, true, cx);
+        let gap_row = |cx: &mut Context<Self>| {
+            let Row { key, el, .. } = self.drop_gap(("gap", 0), self.gap_h(cx), theme);
+            self.flip(key, div().child(el))
+        };
+        let mut rows = Vec::new();
+        let mut slot = 0;
+        for f in self.session.subfolders(space, None).filter(|f| f.pinned) {
+            if Some(Entry::Folder(f.id)) == dragged {
+                continue;
+            }
+            if gap == Some(slot) {
+                gap = None;
+                rows.push(gap_row(cx));
+            }
+            let card = self.render_folder(f, 1.0, theme, cx);
+            rows.push(self.flip(("folder", f.id.0), div().child(self.folder_aim(card, list, slot, cx))));
+            slot += 1;
+        }
+        if gap.is_some() {
+            rows.push(gap_row(cx));
+        }
+        rows
     }
 
     /// `list`'s rows, and in Today its groups, folded to `shown` (its active tab stays), as the
     /// drag in progress has them: the dragged tab lifted out, and a gap where it would land.
     pub(super) fn tab_rows(&self, list: List, shown: f32, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
         let entries = self.list_entries(list);
-        let dragged = self.dragged(cx);
+        let dragged = self.dragging(cx);
         // A split's row stays whole when one of its panes is picked up.
-        let lifted = |id: TabId| Some(id) == dragged && self.session.tab(id).is_some_and(|t| self.split_of(t).is_none());
-        let from = entries.iter().position(|e| dragged.is_some_and(|d| *e == Entry::Tab(d)));
-        let mut gap = self.drop_slot(cx).filter(|(l, _)| *l == list).map(|(_, slot)| slot);
+        let lifted = |e: Entry| {
+            Some(e) == dragged
+                && match e {
+                    Entry::Tab(id) => self.session.tab(id).is_some_and(|t| self.split_of(t).is_none()),
+                    Entry::Folder(_) => true,
+                }
+        };
+        let from = entries.iter().position(|e| Some(*e) == dragged);
+        let mut gap = self.gap_in(list, false, cx);
+        let gap_h = self.gap_h(cx);
+        // Today's own entries move a dragged folder or group: never into a group.
+        let aims = list.1 == Zone::Today && list.2.is_none();
         let active = self.active_tab();
         let mut rows = Vec::new();
         for (i, entry) in entries.into_iter().enumerate() {
-            if let Entry::Tab(id) = entry {
-                if lifted(id) {
-                    continue;
-                }
+            if lifted(entry) {
+                continue;
             }
             // Places count the list with the dragged tab out of it.
             let slot = i - from.is_some_and(|from| from < i) as usize;
             if gap.is_some_and(|g| g <= slot) {
                 gap = None;
-                rows.push(self.drop_gap(("gap", 0), row_h(), theme));
+                rows.push(self.drop_gap(("gap", 0), gap_h, theme));
             }
             match entry {
                 Entry::Tab(id) => {
@@ -331,18 +393,21 @@ impl<H: WebHost> Browser<H> {
                     let el = self.render_tab_entry(tab, slot, shown, theme, cx);
                     // The rows fade a step behind their folder's spring.
                     let el = if shown < 1. { div().opacity(shown).child(el).into_any_element() } else { el };
+                    let el = if aims { self.folder_aim(el, list, slot, cx) } else { el };
                     rows.push(Row { key: ("row", id.0), shown, el });
                 }
                 Entry::Folder(id) => {
                     let Some(folder) = self.session.folder(id) else { continue };
                     // A group baa just made grows in (browser/autogroup.rs sets the spring).
                     let forming = 1. - self.motion.get(("group-in", id.0), Feel::Springy).clamp(0., 1.);
-                    rows.push(Row { key: ("folder", id.0), shown: forming, el: self.render_folder(folder, forming, theme, cx) });
+                    let el = self.render_folder(folder, forming, theme, cx);
+                    let el = if aims { self.folder_aim(el, list, slot, cx) } else { el };
+                    rows.push(Row { key: ("folder", id.0), shown: forming, el });
                 }
             }
         }
         if gap.is_some() {
-            rows.push(self.drop_gap(("gap", 0), row_h(), theme));
+            rows.push(self.drop_gap(("gap", 0), gap_h, theme));
         }
         rows
     }

@@ -10,7 +10,7 @@ use gpui::{
     DragMoveEvent, Hsla, MouseButton, SharedString, Transformation,
 };
 
-use super::{hover_card::Hovered, rename_in, row_h, DraggedTab, Row};
+use super::{drag::lift_folder, hover_card::Hovered, rename_in, row_h, DraggedTab, Row};
 use crate::{
     browser::{feel, Browser, MenuKind},
     icons::icon,
@@ -90,16 +90,23 @@ impl<H: WebHost> Browser<H> {
                 .child(SharedString::from(e.clone()))
         });
         let fill = tint.map_or(theme.glass, |t| t.card);
+        // When a gap enters or leaves it, its frame glides to the new height with the rows.
+        let glide = self.drag.flips.borrow().gliding_height(("folder", id.0));
+        let frame = |d: gpui::Div| d.rounded(r(10.)).border_1().border_color(fade(theme.divider, card)).bg(fade(fill, card));
         div()
             .flex()
             .flex_none()
             .flex_col()
             .when(top && !ascii(), |d| {
-                d.debug_selector(move || format!("folder-card:{}", id.0))
-                    .rounded(r(10.))
-                    .border_1()
-                    .border_color(fade(theme.divider, card))
-                    .bg(fade(fill, card))
+                let d = d.debug_selector(move || format!("folder-card:{}", id.0));
+                match glide {
+                    None => frame(d),
+                    Some(h) => d
+                        .relative()
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .child(frame(div().debug_selector(move || format!("folder-frame:{}", id.0)).absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).h(px(h)))),
+                }
             })
             // Closed, it opens a flyout of its tabs beside the sidebar.
             .child(match folder.collapsed {
@@ -209,9 +216,13 @@ impl<H: WebHost> Browser<H> {
         // Only a group closes from its header: a pinned folder is kept, and goes from its menu.
         let close = (top && !folder.pinned && !framed).then(|| self.render_group_close(id, h, theme, cx));
         let glass = theme.glass;
+        // A top-level folder or group is dragged by its header; a click still folds it.
+        let drag = (top && renaming.is_none())
+            .then(|| self.dragged_folder_value(id, SharedString::from(folder.name.clone()), glyph, theme));
         feel(
             div()
                 .id(("folder", id.0))
+                .when_some(drag, |d, drag| d.on_drag(drag, lift_folder))
                 .debug_selector(move || if top { "folder-row" } else { "subfolder-row" }.into())
                 .flex()
                 .flex_none()
