@@ -10,7 +10,7 @@ pub(crate) mod hover_card;
 mod tab_row;
 mod window_controls;
 
-pub(crate) use drag::DraggedTab;
+pub(crate) use drag::{DragState, DraggedTab};
 pub(crate) use hover_card::HoverCard;
 #[cfg(test)]
 pub(crate) use drag::landing;

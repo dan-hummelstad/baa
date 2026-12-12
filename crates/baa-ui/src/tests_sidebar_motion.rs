@@ -207,3 +207,41 @@ fn its_actions_do_what_the_menu_does(cx: &mut TestAppContext) {
     click(cx, "card-favorite-");
     assert_eq!(zone(&b, cx), Zone::Favorite);
 }
+
+/// Presses on `tab`'s row and drags it to `to`, without letting go.
+fn drag_to(cx: &mut VisualTestContext, tab: TabId, to: Point<Pixels>) {
+    let start = row_of(cx, tab).center();
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    for at in [start + point(px(0.), px(8.)), to, to] {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn over_the_page_two_dashed_cards_offer_a_split_and_the_one_under_the_pointer_lights(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let area = b.read_with(cx, |b, _| b.page_area.get());
+    let lit = |b: &Entity<Browser<MockHost>>, left: bool, cx: &mut VisualTestContext| {
+        b.read_with(cx, |b, _| b.motion.target(("split-card", left as u64), crate::motion::Feel::Hover).unwrap_or(0.))
+    };
+    let left = area.origin + point(area.size.width / 4., area.size.height / 2.);
+    drag_to(cx, tabs[1], left);
+    settle(cx);
+    let (l, r) = (cx.debug_bounds("split-card-left").unwrap(), cx.debug_bounds("split-card-right").unwrap());
+    assert!(l.left() - area.left() < px(20.) && area.right() - r.right() < px(20.), "at the page's edges: {l:?} {r:?} {area:?}");
+    assert!((l.center().y - area.center().y).abs() < px(2.), "halfway down");
+    assert_eq!((lit(&b, true, cx), lit(&b, false, cx)), (1., 0.));
+    let right = area.origin + point(area.size.width * 0.75, area.size.height / 2.);
+    cx.simulate_mouse_move(right, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!((lit(&b, true, cx), lit(&b, false, cx)), (0., 1.));
+    cx.simulate_mouse_up(right, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert!(cx.debug_bounds("split-drop").is_none());
+    b.read_with(cx, |b, _| {
+        let s = b.session();
+        assert_eq!(s.shown_split(s.active_space().unwrap()).unwrap().tabs().last(), Some(tabs[1]), "on the right");
+    });
+}

@@ -159,21 +159,8 @@ impl<H: WebHost> Browser<H> {
         };
         // A tab dragged from the sidebar onto the page opens beside it: left or right half.
         // Only for a tab: the overlay would take a file or a recipient chip from the composer.
-        let drop_zone = (self.tab_drag && cx.has_active_drag() && (has_page || front == Some(Pane::Mail))).then(|| {
-            let accent = theme.accent;
-            let half = |left: bool| {
-                div()
-                    .id(if left { "split-drop-left" } else { "split-drop-right" })
-                    .flex_1()
-                    .h_full()
-                    .drag_over::<crate::sidebar::DraggedTab>(move |s, _, _, _| s.bg(Hsla { a: 0.18, ..accent }))
-                    .on_drop(cx.listener(move |this, d: &crate::sidebar::DraggedTab, window, cx| {
-                        this.drop_in_split(d.id, left, window, cx)
-                    }))
-            };
-            // Occludes, or the page under it would take the hover (slot.rs forwards it to Chromium).
-            div().id("split-drop").debug_selector(|| "split-drop".into()).absolute().inset_0().occlude().flex().child(half(true)).child(half(false))
-        });
+        let over_page = self.tab_drag && cx.has_active_drag() && (has_page || front == Some(Pane::Mail));
+        let drop_zone = self.render_split_drop(over_page, theme, window, cx);
         let split_drag = self.split_drag.map(|seam| {
             let area = self.split_area.clone();
             div()

@@ -334,6 +334,7 @@ pub struct Browser<H: WebHost> {
     pub(crate) agent: crate::agent::Agent<H>,
     pub(crate) hover_url: Option<(TabId, String)>,
     pub(crate) hover_card: crate::sidebar::HoverCard,
+    pub(crate) drag: crate::sidebar::DragState,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
     /// `None` in a private window or with mail off.
     pub(crate) mail: Option<crate::mail::MailUi<H>>,
@@ -563,6 +564,7 @@ impl<H: WebHost> Browser<H> {
             agent: Default::default(),
             hover_url: None,
             hover_card: Default::default(),
+            drag: Default::default(),
             actions: HashMap::new(),
             mail: None,
             _actions_changed: actions_changed,

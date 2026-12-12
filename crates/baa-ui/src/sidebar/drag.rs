@@ -4,12 +4,17 @@ use std::time::Duration;
 
 use baa_model::TabId;
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, Animation, AnimationExt, Context, Div, Hsla, SharedString, Window};
+use gpui::{
+    div, prelude::*, px, relative, Animation, AnimationExt, AnyElement, Context, Div, DragMoveEvent, Hsla, SharedString,
+    Window,
+};
 
 use super::row_h;
 use crate::{
     browser::{shadow, Browser, List, SIDEBAR_WIDTH},
-    theme::{r, Theme},
+    icons::icon,
+    motion::{Feel, Key},
+    theme::{ascii, fade, mix, r, surface, Theme},
 };
 
 impl<H: WebHost> Browser<H> {
@@ -51,6 +56,103 @@ impl<H: WebHost> Browser<H> {
         }
         self.sync(window, cx);
     }
+
+    /// While a tab is dragged over the page (`shown`): a dashed card at each of its edges, Dia's
+    /// "Add left split" and "Add right split". Each half of the page takes the drop and lights
+    /// its card, so the target is the whole half and the card says what it does.
+    pub(crate) fn render_split_drop(&mut self, shown: bool, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !shown {
+            if std::mem::take(&mut self.drag.split_shown) {
+                self.motion.forget("split-drop");
+                self.motion.forget("split-card");
+            }
+            return None;
+        }
+        // The drag has just come onto the page.
+        if !std::mem::replace(&mut self.drag.split_shown, true) {
+            self.motion.to(SPLIT_IN, Feel::Firm, 1.);
+            window.request_animation_frame();
+        }
+        let t = self.motion.get(SPLIT_IN, Feel::Firm);
+        let accent = theme.accent;
+        let half = |left: bool, cx: &mut Context<Self>| {
+            let key = ("split-card", left as u64);
+            let lit = self.motion.get(key, Feel::Hover).clamp(0., 1.);
+            let ink = mix(surface::muted().into(), accent, lit);
+            // Slides in from its own edge.
+            let at = 12. - 24. * (1. - t);
+            let card = div()
+                .debug_selector(move || if left { "split-card-left" } else { "split-card-right" }.into())
+                .absolute()
+                .top(relative(0.5))
+                .mt(px(-SPLIT_CARD.1 / 2.))
+                .w(px(SPLIT_CARD.0))
+                .h(px(SPLIT_CARD.1))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .opacity(t.clamp(0., 1.))
+                .rounded(r(14.))
+                .border_2()
+                .border_dashed()
+                .border_color(if ascii() { mix(crate::theme::ascii::frame().into(), accent, lit) } else { ink })
+                .bg(mix(fade(surface::bg().into(), 0.88), fade(accent, 0.16), lit))
+                .shadow(vec![shadow(Hsla { a: 0.10 + 0.08 * lit, ..theme.ink }, 4., 16.)])
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(ink)
+                .child(icon("columns-2", 20., ink))
+                .child(if left { "Add left split" } else { "Add right split" });
+            let card = if left { card.left(px(at)) } else { card.right(px(at)) };
+            div()
+                .id(if left { "split-drop-left" } else { "split-drop-right" })
+                .relative()
+                .flex_1()
+                .h_full()
+                .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                    let over = e.bounds.contains(&e.event.position) as u8 as f32;
+                    if this.motion.target(key, Feel::Hover).unwrap_or(0.) != over {
+                        this.motion.to(key, Feel::Hover, over);
+                        cx.notify();
+                    }
+                }))
+                .on_drop(cx.listener(move |this, d: &DraggedTab, window, cx| this.drop_in_split(d.id, left, window, cx)))
+                .child(card)
+        };
+        // Occludes, or the page under it would take the hover (slot.rs forwards it to Chromium).
+        Some(
+            div()
+                .id("split-drop")
+                .debug_selector(|| "split-drop".into())
+                .absolute()
+                .inset_0()
+                .occlude()
+                // Back over the sidebar the cards step aside, ready to come back.
+                .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                    let over = e.bounds.contains(&e.event.position) as u8 as f32;
+                    if this.motion.target(SPLIT_IN, Feel::Firm) != Some(over) {
+                        this.motion.to(SPLIT_IN, Feel::Firm, over);
+                        cx.notify();
+                    }
+                }))
+                .flex()
+                .child(half(true, cx))
+                .child(half(false, cx))
+                .into_any_element(),
+        )
+    }
+}
+
+const SPLIT_IN: Key = ("split-drop", 0);
+/// Dia's, measured on screen.
+const SPLIT_CARD: (f32, f32) = (155., 260.);
+
+/// What a drag in progress has shown so far.
+#[derive(Default)]
+pub(crate) struct DragState {
+    split_shown: bool,
 }
 
 #[derive(Clone)]
