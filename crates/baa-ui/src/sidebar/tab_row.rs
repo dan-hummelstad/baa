@@ -9,24 +9,17 @@ use gpui::{
     Hsla, MouseButton, SharedString, StyledImage, Transformation,
 };
 
-use super::{drop_line, row_h, DraggedTab, ROW_GAP};
+use super::{drag::lift, row_h, DraggedTab};
 use crate::{
-    browser::{feel, shadow, tab_title, Browser, List, MenuKind},
+    browser::{feel, shadow, tab_title, Browser, MenuKind},
     icons::icon,
     motion::Feel,
     theme::{ascii, fade, mix, r, Theme},
 };
 
 impl<H: WebHost> Browser<H> {
-    /// How much of a row is in: below 1 while it grows in, or folds away
-    /// (`shown`, a closing folder).
-    pub(super) fn row_shown(&self, id: TabId, shown: f32) -> f32 {
-        let growing = self.motion.get(("tab-in", id.0), Feel::Glide).clamp(0.0, 1.0);
-        shown.min(1. - growing)
-    }
-
     /// The split `tab` is a pane of.
-    fn split_of(&self, tab: &Tab) -> Option<&Split> {
+    pub(super) fn split_of(&self, tab: &Tab) -> Option<&Split> {
         self.session.space(tab.space)?.split.as_ref().filter(|split| split.panes.contains(&Pane::Tab(tab.id)))
     }
 
@@ -35,27 +28,13 @@ impl<H: WebHost> Browser<H> {
         self.split_of(tab).is_none_or(|split| split.tabs().next() == Some(tab.id))
     }
 
-    /// A tab's row, or its split's panes side by side in one row, as in Arc.
+    /// A tab's row, or its split's panes side by side in one row, as in Arc. `index`: its place
+    /// in its list with the dragged tab lifted out.
     // ponytail: the group row takes the lead pane's drop index; dropping above it puts a
     // tab next to that pane only.
     pub(super) fn render_tab_entry(&self, tab: &Tab, index: usize, shown: f32, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        // The line sits in the gap above the row the tab would land before, or under the
-        // last row of its list. ponytail: no line where the next place is a split's hidden
-        // pane; the drop still lands there.
-        let list: List = (tab.space, tab.zone, tab.folder);
-        let line = self.drop_slot(cx).filter(|(l, _)| *l == list).and_then(|(_, slot)| {
-            let at = px(-(ROW_GAP / 2.) - 1.);
-            if slot == index {
-                Some(drop_line(theme).top(at))
-            } else if slot == index + 1 && slot == self.list_len(list) {
-                Some(drop_line(theme).bottom(at))
-            } else {
-                None
-            }
-        });
         let Some(split) = self.split_of(tab) else {
-            let row = self.render_tab_row(tab, index, shown, theme, cx);
-            return div().relative().child(row).children(line).into_any_element();
+            return self.render_tab_row(tab, index, shown, theme, cx).into_any_element();
         };
         let mut rows = Vec::new();
         for pane in &split.panes {
@@ -68,7 +47,7 @@ impl<H: WebHost> Browser<H> {
             };
             rows.push(div().flex_1().min_w_0().child(cell));
         }
-        div().relative().flex().gap(px(2.)).rounded(r(10.)).bg(theme.glass).children(rows).children(line).into_any_element()
+        div().relative().flex().gap(px(2.)).rounded(r(10.)).bg(theme.glass).children(rows).into_any_element()
     }
 
     /// A split's mail pane in its sidebar row. The Archive is open on Mail while mail is in
@@ -113,16 +92,11 @@ impl<H: WebHost> Browser<H> {
             .get(&id)
             .is_some_and(|(p, _)| p.read(cx).is_loading());
         let accent = theme.accent;
-        let drag = DraggedTab {
-            id,
-            title: title.clone(),
-            theme: *theme,
-        };
+        let drag: DraggedTab = self.dragged_tab(id, title.clone(), theme);
         let key = ("tab", id.0);
         let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
         let sel = self.motion.get(("sel", id.0), Feel::Glide).clamp(0.0, 1.0);
-        // 1 while a row that just arrived is still growing in.
-        let hidden = 1. - self.row_shown(id, shown);
+        let hidden = 1. - shown;
         let close_key = ("tab-x", id.0);
         let (ch, cp) = (self.motion.get(close_key, Feel::Hover), self.motion.get(close_key, Feel::Press));
 
@@ -159,7 +133,7 @@ impl<H: WebHost> Browser<H> {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| this.close_tab_id(id, window, cx)),
             )
-            .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .on_drag(drag, lift)
             // Its upper half is the place before it, its lower half the place after: the end
             // of a list (Pinned, a folder, Today) is the lower half of its last row.
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {

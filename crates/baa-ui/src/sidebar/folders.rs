@@ -3,14 +3,14 @@
 
 use std::time::Duration;
 
-use baa_model::{Entry, Folder, FolderId, SpaceId, TabId};
+use baa_model::{Folder, FolderId, TabId};
 use baa_web::WebHost;
 use gpui::{
     div, linear_color_stop, linear_gradient, prelude::*, px, relative, Animation, AnimationExt, AnyElement, Context,
     DragMoveEvent, Hsla, MouseButton, SharedString, Transformation,
 };
 
-use super::{rename_in, row_h, stack, DraggedTab};
+use super::{rename_in, row_h, DraggedTab, Row};
 use crate::{
     browser::{feel, Browser, MenuKind},
     icons::icon,
@@ -58,27 +58,6 @@ impl<H: WebHost> Browser<H> {
         chain
     }
 
-    /// Today's loose tabs and groups, in order. A loose tab's index counts the groups, as the
-    /// model's Today indices do.
-    pub(super) fn today_rows(&self, space: SpaceId, theme: &Theme, cx: &mut Context<Self>) -> Vec<(f32, AnyElement)> {
-        let mut rows = Vec::new();
-        for (i, entry) in self.session.today_entries(space).into_iter().enumerate() {
-            match entry {
-                Entry::Tab(id) => {
-                    let Some(tab) = self.session.tab(id).filter(|t| self.split_lead(t)) else { continue };
-                    rows.push((self.row_shown(id, 1.0), self.render_tab_entry(tab, i, 1.0, theme, cx)));
-                }
-                Entry::Folder(id) => {
-                    let Some(folder) = self.session.folder(id) else { continue };
-                    // A group baa just made grows in (browser/autogroup.rs sets the spring).
-                    let forming = 1. - self.motion.get(("group-in", id.0), Feel::Springy).clamp(0., 1.);
-                    rows.push((forming, self.render_folder(folder, forming, theme, cx)));
-                }
-            }
-        }
-        rows
-    }
-
     /// A folder or group: its header, then its subfolders and tabs indented unless it is
     /// closed (its active tab still shows, as in Arc). Opening and closing spring the height,
     /// and the rows fade a step behind it. `shown`: how far the folder's parent shows it (1 at
@@ -89,33 +68,19 @@ impl<H: WebHost> Browser<H> {
         let Look { t, card, framed, tint } = look;
         let inner = t.min(shown);
         let row_theme = Theme { glass_strong: tint.map_or(theme.glass_strong, |t| t.selected), ..*theme };
-        let active = self.active_tab();
         let holds_active = self.active_folders();
-        let rows: Vec<(f32, AnyElement)> = self
-            .session
-            .folder_tabs(id)
-            .enumerate()
-            .filter(|(_, t)| (inner > 0.0 || active == Some(t.id)) && self.split_lead(t))
-            // The active tab stays put while the rest fold around it.
-            .map(|(i, tab)| {
-                let stays = active == Some(tab.id);
-                let shown = if stays { 1.0 } else { inner };
-                let entry = self.render_tab_entry(tab, i, shown, &row_theme, cx);
-                let entry = if stays { entry } else { div().opacity(inner).child(entry).into_any_element() };
-                (self.row_shown(tab.id, shown), entry)
-            })
-            .collect();
-        let mut entries: Vec<(f32, AnyElement)> = self
+        let mut entries: Vec<Row> = self
             .session
             .subfolders(folder.space, Some(id))
             .filter(|f| inner > 0.0 || holds_active.contains(&f.id))
             .map(|f| {
                 let gap = if holds_active.contains(&f.id) { 1.0 } else { inner };
-                (gap, self.render_folder(f, inner, &row_theme, cx))
+                Row { key: ("folder", f.id.0), shown: gap, el: self.render_folder(f, inner, &row_theme, cx) }
             })
             .collect();
-        entries.extend(self.with_ghosts(rows, (folder.space, folder.zone(), Some(id)), theme));
-        let rows = stack(entries, true);
+        // The active tab stays put while the rest fold around it.
+        entries.extend(self.tab_rows((folder.space, folder.zone(), Some(id)), inner, &row_theme, cx));
+        let rows = self.stack(entries, true);
         let error = self.live_errors.get(&id).filter(|_| open).map(|e| {
             div()
                 .px(px(10.))

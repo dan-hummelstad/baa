@@ -225,12 +225,8 @@ pub struct Browser<H: WebHost> {
     pending_install: Option<shared_extensions::PendingInstall>,
     /// Hover, press and selection springs of everything the pointer touches.
     pub(crate) motion: Motion,
-    /// Where each tab's row was at the last sync, to animate rows in and out.
-    placements: Option<HashMap<TabId, Placement>>,
-    /// Rows that just left a list, collapsing where they were.
-    pub(crate) ghosts: Vec<Ghost>,
-    /// Where the dragged tab would land: a list and the place in it, counted with the
-    /// list as it is drawn (`sidebar.rs`).
+    /// Where the dragged tab would land, its gap: a list and the place in it, counted with
+    /// the dragged tab lifted out (`sidebar/drag.rs`).
     pub(crate) drop_at: Option<(List, usize)>,
     shown_tab: Option<TabId>,
     /// The panes on screen at the last sync; a playing one that leaves goes to PiP.
@@ -514,8 +510,6 @@ impl<H: WebHost> Browser<H> {
             shared_to: Vec::new(),
             pending_install: None,
             motion: Motion::default(),
-            placements: None,
-            ghosts: Vec::new(),
             drop_at: None,
             shown_tab: None,
             on_screen: Vec::new(),
@@ -734,7 +728,6 @@ impl<H: WebHost> Browser<H> {
         if self.fullscreen.is_some_and(|t| Some(t) != active) {
             self.end_fullscreen(true, window, cx);
         }
-        self.track_rows();
         for id in self.shown_panes() {
             if self.pages.contains_key(&id) {
                 continue;
@@ -1318,7 +1311,6 @@ impl<H: WebHost> Browser<H> {
 
 /// A sidebar list: (Space, zone, folder). Favourites are one list for all.
 pub(crate) type List = (SpaceId, Zone, Option<FolderId>);
-pub(crate) const FAVORITES: List = (SpaceId(0), Zone::Favorite, None);
 /// Width of a Space's emoji button in the bottom bar; the pill slides by it.
 pub(crate) const SPACE_DOT: f32 = 30.0;
 
@@ -1329,22 +1321,6 @@ enum InputTarget {
     Rename,
     Bar,
     Find,
-}
-
-struct Placement {
-    list: List,
-    index: usize,
-    title: String,
-    favicon: Option<String>,
-}
-
-/// A row that left its list, drawn collapsing at its old place.
-pub(crate) struct Ghost {
-    pub id: TabId,
-    pub list: List,
-    pub index: usize,
-    pub title: SharedString,
-    pub favicon: Option<String>,
 }
 
 /// Hover and press springs for `key` (see `Motion`). Press listens in the

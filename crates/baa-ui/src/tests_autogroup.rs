@@ -96,8 +96,6 @@ fn a_cmd_click_on_a_loose_tab_makes_a_group_of_the_two_where_it_stands(cx: &mut 
     let g = group_of(&b, cx, opener).expect("a group");
     b.read_with(cx, |b, _| {
         assert_eq!(b.motion.target(("group-in", g.0), Feel::Springy), Some(0.), "the card grows in on a spring");
-        assert!(b.ghosts.iter().all(|ghost| ghost.id != opener), "the opener keeps its row: the card forms round it");
-        assert_eq!(b.motion.target(("tab-in", new.0), Feel::Glide), Some(0.), "the new row drops in under it");
     });
     cx.run_until_parked();
     assert_eq!(today(&b, cx), [Entry::Tab(y), Entry::Folder(g), Entry::Tab(x)], "at the opener's place");

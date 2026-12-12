@@ -5,6 +5,7 @@
 mod bottom_bar;
 mod drag;
 mod favorites;
+mod flip;
 mod folders;
 pub(crate) mod hover_card;
 mod tab_row;
@@ -12,16 +13,13 @@ mod window_controls;
 
 pub(crate) use drag::{DragState, DraggedTab};
 pub(crate) use hover_card::HoverCard;
-#[cfg(test)]
-pub(crate) use drag::landing;
 pub(crate) use window_controls::drag_or_zoom;
-use drag::drop_line;
-use tab_row::favicon;
+use flip::{flip_origin, Flip, FlipKey};
 
 use crate::theme::r;
 use std::time::Duration;
 
-use baa_model::{SpaceId, Zone};
+use baa_model::{Entry, SpaceId, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{
     div, prelude::*, px, Animation, AnimationExt, AnyElement, Context, DragMoveEvent, Hsla, MouseButton,
@@ -29,7 +27,7 @@ use gpui::{
 };
 
 use crate::{
-    browser::{feel, Browser, Ghost, List, MenuKind, SIDEBAR_WIDTH},
+    browser::{feel, Browser, List, MenuKind, SIDEBAR_WIDTH},
     command_bar::Mode,
     icons::icon,
     motion::Feel,
@@ -42,7 +40,8 @@ fn row_h() -> f32 {
 }
 
 impl<H: WebHost> Browser<H> {
-    pub(crate) fn render_sidebar(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_sidebar(&mut self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.track_drag(window, cx);
         if self.library.is_some() {
             return self.render_library(theme, window, cx);
         }
@@ -61,14 +60,6 @@ impl<H: WebHost> Browser<H> {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            // One place takes the drop, wherever in the lists the pointer is: the tab lands
-            // where the line shows, also from the gap between two rows.
-            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
-                if !e.bounds.contains(&e.event.position) {
-                    this.aim_drop(None, cx);
-                }
-            }))
-            .on_drop(cx.listener(|this, d: &DraggedTab, window, cx| this.drop_tab(d.id, window, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &gpui::MouseDownEvent, window, cx| {
@@ -82,6 +73,7 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .flex_col()
             .gap(px(ROW_GAP))
+            .child(flip_origin(&self.drag.flips))
             .child(
                 div()
                     .flex_none()
@@ -158,14 +150,14 @@ impl<H: WebHost> Browser<H> {
                         self.session
                             .subfolders(space, None)
                             .filter(|f| f.pinned)
-                            .map(|f| self.render_folder(f, 1.0, theme, cx))
+                            .map(|f| self.flip(("folder", f.id.0), div().child(self.render_folder(f, 1.0, theme, cx))))
                             .collect::<Vec<_>>(),
                     )
                     .child(self.render_zone(space, Zone::Pinned, theme, cx)),
             )
             // As in Arc, no divider over an empty Today: the last pinned row's lower half
             // is still the end of Pinned.
-            .when(ascii() || self.list_len(today) > 0, |d| d.child(if ascii() {
+            .when(ascii() || !self.session.today_entries(space).is_empty(), |d| d.child(self.flip(("today-rule", 0), if ascii() {
                 crate::theme::ascii::rule_label("TODAY", theme.ink_faint).debug_selector(|| "today-rule".into()).flex_none().h(px(20.)).mt(px(4.))
             } else {
                 div()
@@ -187,14 +179,14 @@ impl<H: WebHost> Browser<H> {
             // The whole divider is the end of Pinned.
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
                 if e.bounds.contains(&e.event.position) {
-                    this.aim_drop(Some((pinned, this.list_len(pinned))), cx);
+                    this.aim_drop(Some((pinned, this.list_end(pinned, cx))), cx);
                 }
-            }))))
+            })))))
             .child(
                 {
                     let key = ("new-tab", 0);
                     let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
-                    feel(
+                    self.flip(key, feel(
                         div()
                             .id("new-tab")
                             .debug_selector(|| "new-tab".into())
@@ -229,7 +221,7 @@ impl<H: WebHost> Browser<H> {
                             }),
                         key,
                         cx,
-                    )
+                    ))
                 },
             )
             .child(self.render_zone(space, Zone::Today, theme, cx))
@@ -237,7 +229,7 @@ impl<H: WebHost> Browser<H> {
             .child(div().flex_1().min_h(px(row_h())).on_drag_move(cx.listener(
                 move |this, e: &DragMoveEvent<DraggedTab>, _, cx| {
                     if e.bounds.contains(&e.event.position) {
-                        this.aim_drop(Some((today, this.list_len(today))), cx);
+                        this.aim_drop(Some((today, this.list_end(today, cx))), cx);
                     }
                 },
             )));
@@ -253,9 +245,19 @@ impl<H: WebHost> Browser<H> {
             .pr(px(8.))
             .pb(px(4.))
             .pl(px(8.))
+            // One place takes the drop, wherever in the sidebar the pointer is: the tab lands in
+            // the gap. Off the sidebar the gap closes.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                this.lean_drag(e.event.position, cx);
+                if !e.bounds.contains(&e.event.position) {
+                    this.aim_drop(None, cx);
+                }
+            }))
+            .on_drop(cx.listener(|this, d: &DraggedTab, window, cx| this.drop_tab(d.id, window, cx)))
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_chrome_scroll(e, window, cx)))
             .child(self.render_favorites(space, theme, cx))
-            .child(lists)
+            // The lists travel when the favourites open for a drag or close after it.
+            .child(self.flip(("zones", 0), lists))
             .children(self.render_mini_player(theme, cx))
             .children(self.render_agent_strip(theme, cx))
             .children(self.render_data_notice(theme, cx))
@@ -271,21 +273,9 @@ impl<H: WebHost> Browser<H> {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let rows: Vec<(f32, AnyElement)> = match zone {
-            Zone::Today => self.today_rows(space, theme, cx),
-            _ => self
-                .session
-                .tabs(space, zone)
-                .enumerate()
-                .filter(|(_, t)| self.split_lead(t))
-                .map(|(i, tab)| (self.row_shown(tab.id, 1.0), self.render_tab_entry(tab, i, 1.0, theme, cx)))
-                .collect(),
-        };
         let list: List = (space, zone, None);
-        // An empty zone has no row to carry the line.
+        let rows = self.tab_rows(list, 1.0, theme, cx);
         let empty = rows.is_empty();
-        let line = (empty && self.drop_slot(cx).is_some_and(|(l, _)| l == list)).then(|| drop_line(theme).top(px(3.)));
-        let rows = stack(self.with_ghosts(rows, list, theme), false);
         div()
             .id(match zone {
                 Zone::Pinned => "pinned",
@@ -304,51 +294,89 @@ impl<H: WebHost> Browser<H> {
                     this.aim_drop(Some((list, 0)), cx);
                 }
             }))
-            .children(rows)
-            .children(line)
+            .children(self.stack(rows, false))
     }
 
-    /// `rows` with the rows that just left `list` collapsing at their old places.
-    fn with_ghosts(&self, mut rows: Vec<(f32, AnyElement)>, list: List, theme: &Theme) -> Vec<(f32, AnyElement)> {
-        let mut ghosts: Vec<&Ghost> = self.ghosts.iter().filter(|g| g.list == list).collect();
-        ghosts.sort_by_key(|g| g.index);
-        for g in ghosts {
-            let t = self.motion.get(("ghost", g.id.0), Feel::Glide).clamp(0.0, 1.0);
-            let image = g.favicon.as_ref().and_then(|url| self.favicons.get(url)).cloned();
-            let row = div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(10.))
-                .h(px(row_h() * t))
-                .px(px(10.))
-                .overflow_hidden()
-                .opacity(t)
-                .rounded(r(10.))
-                .text_size(px(14.))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .child(favicon(image, &g.title, false, 16., theme))
-                .child(div().flex_1().min_w_0().truncate().child(g.title.clone()));
-            rows.insert(g.index.min(rows.len()), (t, row.into_any_element()));
+    /// `list`'s rows, and in Today its groups, folded to `shown` (its active tab stays), as the
+    /// drag in progress has them: the dragged tab lifted out, and a gap where it would land.
+    pub(super) fn tab_rows(&self, list: List, shown: f32, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
+        let entries = self.list_entries(list);
+        let dragged = self.dragged(cx);
+        // A split's row stays whole when one of its panes is picked up.
+        let lifted = |id: TabId| Some(id) == dragged && self.session.tab(id).is_some_and(|t| self.split_of(t).is_none());
+        let from = entries.iter().position(|e| dragged.is_some_and(|d| *e == Entry::Tab(d)));
+        let mut gap = self.drop_slot(cx).filter(|(l, _)| *l == list).map(|(_, slot)| slot);
+        let active = self.active_tab();
+        let mut rows = Vec::new();
+        for (i, entry) in entries.into_iter().enumerate() {
+            if let Entry::Tab(id) = entry {
+                if lifted(id) {
+                    continue;
+                }
+            }
+            // Places count the list with the dragged tab out of it.
+            let slot = i - from.is_some_and(|from| from < i) as usize;
+            if gap.is_some_and(|g| g <= slot) {
+                gap = None;
+                rows.push(self.drop_gap(("gap", 0), row_h(), theme));
+            }
+            match entry {
+                Entry::Tab(id) => {
+                    let Some(tab) = self.session.tab(id).filter(|t| self.split_lead(t)) else { continue };
+                    let stays = active == Some(id);
+                    let shown = if stays { 1.0 } else { shown };
+                    if shown <= 0.0 {
+                        continue;
+                    }
+                    let el = self.render_tab_entry(tab, slot, shown, theme, cx);
+                    // The rows fade a step behind their folder's spring.
+                    let el = if shown < 1. { div().opacity(shown).child(el).into_any_element() } else { el };
+                    rows.push(Row { key: ("row", id.0), shown, el });
+                }
+                Entry::Folder(id) => {
+                    let Some(folder) = self.session.folder(id) else { continue };
+                    // A group baa just made grows in (browser/autogroup.rs sets the spring).
+                    let forming = 1. - self.motion.get(("group-in", id.0), Feel::Springy).clamp(0., 1.);
+                    rows.push(Row { key: ("folder", id.0), shown: forming, el: self.render_folder(folder, forming, theme, cx) });
+                }
+            }
+        }
+        if gap.is_some() {
+            rows.push(self.drop_gap(("gap", 0), row_h(), theme));
         }
         rows
     }
+
+    /// Rows 5px apart, each bringing the gap above it scaled by how far it and the rows
+    /// before it are in, so a folding row moves everything below at its own pace. `lead`: a
+    /// gap above the first row too. (Margins only ever grow: gpui's layout keeps a list's
+    /// height stale when its rows pull a gap back with a negative margin, and what is below
+    /// then lags.)
+    pub(super) fn stack(&self, rows: Vec<Row>, lead: bool) -> Vec<AnyElement> {
+        let mut before: f32 = if lead { 1. } else { 0. };
+        rows.into_iter()
+            .map(|Row { key, shown, el }| {
+                let gap = ROW_GAP * shown * before;
+                before = before.max(shown);
+                self.flip(key, div().flex_none().mt(px(gap)).child(el))
+            })
+            .collect()
+    }
+
+    /// `el` drawn where it was last frame and sprung to where layout puts it now; new to the
+    /// sidebar, it fades in.
+    pub(super) fn flip(&self, key: FlipKey, el: impl IntoElement + Styled) -> AnyElement {
+        let shown = self.drag.flips.borrow_mut().appear(key);
+        let el = if shown < 1. { el.opacity(shown).into_any_element() } else { el.into_any_element() };
+        Flip { key, flips: self.drag.flips.clone(), child: el }.into_any_element()
+    }
 }
 
-/// Rows 6px apart, each `(shown, row)` bringing the gap above it scaled by
-/// how far it and the rows before it are in, so a growing or folding row moves
-/// everything below at its own pace. `lead`: a gap above the first row too.
-/// (Margins only ever grow: gpui's layout keeps a list's height stale when its
-/// rows pull a gap back with a negative margin, and what is below then lags.)
-fn stack(rows: Vec<(f32, AnyElement)>, lead: bool) -> Vec<AnyElement> {
-    let mut before: f32 = if lead { 1. } else { 0. };
-    rows.into_iter()
-        .map(|(shown, row)| {
-            let gap = ROW_GAP * shown * before;
-            before = before.max(shown);
-            div().flex_none().mt(px(gap)).child(row).into_any_element()
-        })
-        .collect()
+/// A row of a list: its FLIP key, how far it is folded in, and what it draws.
+pub(super) struct Row {
+    pub(super) key: FlipKey,
+    pub(super) shown: f32,
+    pub(super) el: AnyElement,
 }
 
 const ROW_GAP: f32 = 5.;

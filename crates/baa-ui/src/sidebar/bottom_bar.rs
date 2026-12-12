@@ -2,7 +2,7 @@
 
 use baa_model::Zone;
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, Context, Div, SharedString};
+use gpui::{div, prelude::*, px, Context, Div, DragMoveEvent, SharedString};
 
 use super::DraggedTab;
 use crate::{
@@ -96,6 +96,12 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .flex_col()
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_bottom_bar_scroll(e, window, cx)))
+            // A tab dropped on a Space goes there: no gap in this Space's lists.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DraggedTab>, _, cx| {
+                if e.bounds.contains(&e.event.position) {
+                    this.aim_drop(None, cx);
+                }
+            }))
             .child(row)
     }
 }

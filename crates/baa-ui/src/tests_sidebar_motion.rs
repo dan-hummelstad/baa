@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use baa_model::{Store, TabId, Zone};
+use baa_model::{Entry, Store, TabId, Zone};
 use baa_web::{Dialog, DialogKind, PageEvent};
 use gpui::{point, px, Bounds, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext};
 
@@ -244,4 +244,110 @@ fn over_the_page_two_dashed_cards_offer_a_split_and_the_one_under_the_pointer_li
         let s = b.session();
         assert_eq!(s.shown_split(s.active_space().unwrap()).unwrap().tabs().last(), Some(tabs[1]), "on the right");
     });
+}
+
+fn today(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Vec<TabId> {
+    b.read_with(cx, |b, _| b.session().tabs(b.session().active_space().unwrap(), Zone::Today).map(|t| t.id).collect())
+}
+
+/// A point in the lower half of `r`: the place after that row.
+fn lower(r: Bounds<Pixels>) -> Point<Pixels> {
+    r.center() + point(px(0.), r.size.height / 4.)
+}
+
+#[gpui::test]
+fn rows_travel_to_make_room_for_the_gap_and_jump_under_reduce_motion(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example"], cx);
+    let (top, mid, last) = (row_of(cx, tabs[0]), row_of(cx, tabs[1]), row_of(cx, tabs[2]));
+    drag_to(cx, tabs[0], top.center());
+    cx.simulate_mouse_move(lower(last), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    wait(cx, 16);
+    let between = row_of(cx, tabs[1]);
+    assert!(between.top() < mid.top() && between.top() > top.top(), "on its way up: {between:?} from {mid:?}");
+    settle(cx);
+    assert!((row_of(cx, tabs[1]).top() - top.top()).abs() < px(1.), "in the place the dragged row left");
+    cx.simulate_mouse_up(lower(last), MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(today(&b, cx), [tabs[1], tabs[2], tabs[0]]);
+
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    let order = today(&b, cx);
+    let first = row_of(cx, order[0]);
+    drag_to(cx, order[0], first.center());
+    let end = lower(row_of(cx, order[2]));
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    wait(cx, 16);
+    assert!((row_of(cx, order[1]).top() - first.top()).abs() < px(1.), "under Reduce Motion it jumps");
+}
+
+#[gpui::test]
+fn over_the_favourites_the_gap_is_a_tile_and_the_tiles_make_room(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example"], cx);
+    b.update_in(cx, |b, window, cx| {
+        let space = b.session.active_space().unwrap();
+        for tab in &tabs[1..] {
+            b.session.move_tab(*tab, space, Zone::Favorite, usize::MAX);
+        }
+        b.sync(window, cx);
+    });
+    settle(cx);
+    let first = cx.debug_bounds("favorite-0").unwrap();
+    drag_to(cx, tabs[0], first.center() - point(first.size.width / 4., px(0.)));
+    settle(cx);
+    let gap = cx.debug_bounds("drop-gap").expect("a gap among the tiles");
+    assert!((gap.size.height - first.size.height).abs() < px(1.), "tile-shaped: {gap:?}");
+    let now = cx.debug_bounds("favorite-0").unwrap();
+    assert!(gap.left() < now.left(), "before the first tile: {gap:?} {now:?}");
+    assert!(now.size.width < first.size.width, "the tiles narrowed to make room");
+    cx.simulate_mouse_up(gap.center(), MouseButton::Left, Modifiers::none());
+    settle(cx);
+    let favorites = b.read_with(cx, |b, _| {
+        b.session().tabs(b.session().active_space().unwrap(), Zone::Favorite).map(|t| t.id).collect::<Vec<_>>()
+    });
+    assert_eq!(favorites, [tabs[0], tabs[1], tabs[2]]);
+}
+
+#[gpui::test]
+fn the_preview_leans_with_the_pointer_and_rights_itself(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    let start = row_of(cx, tabs[0]).center();
+    drag_to(cx, tabs[0], start);
+    let lean = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| {
+        b.read_with(cx, |b, _| b.motion.target(("drag-lean", 0), crate::motion::Feel::Springy).unwrap_or(0.))
+    };
+    cx.executor().advance_clock(Duration::from_millis(16));
+    cx.simulate_mouse_move(start + point(px(30.), px(0.)), MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    assert!(lean(&b, cx) > 0.5, "leaning right with the pointer: {}", lean(&b, cx));
+    settle(cx);
+    assert_eq!(lean(&b, cx), 0., "upright once the pointer stops");
+}
+
+#[gpui::test]
+fn in_today_the_gap_counts_groups_as_places(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example", "d.example"], cx);
+    let group = b.update_in(cx, |b, window, cx| {
+        let g = b.session.add_group(&[tabs[1], tabs[2]], "Group", false).unwrap();
+        b.sync(window, cx);
+        g
+    });
+    settle(cx);
+    let entries = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| {
+        b.read_with(cx, |b, _| b.session().today_entries(b.session().active_space().unwrap()))
+    };
+    assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Folder(group), Entry::Tab(tabs[3])]);
+    let at = lower(row_of(cx, tabs[0]));
+    drag_to(cx, tabs[3], at);
+    settle(cx);
+    let gap = cx.debug_bounds("drop-gap").expect("a gap");
+    assert!(gap.top() >= row_of(cx, tabs[0]).bottom(), "under the first tab, above the group");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Tab(tabs[3]), Entry::Folder(group)]);
 }

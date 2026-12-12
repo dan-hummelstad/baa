@@ -686,8 +686,6 @@ impl<H: WebHost> Browser<H> {
         moving |= self.tick_split(dt, reduce);
         moving |= self.tick_tosses(now, dt, reduce);
         moving |= self.motion.tick(dt, reduce);
-        let motion = &self.motion;
-        self.ghosts.retain(|g| motion.get(("ghost", g.id.0), Feel::Glide) > 0.0);
         self.folder_motion.retain(|_, spring| {
             let more = spring.tick(dt, reduce);
             moving |= more;
@@ -695,59 +693,6 @@ impl<H: WebHost> Browser<H> {
         });
         if moving {
             window.request_animation_frame();
-        }
-    }
-
-    /// Rows that appear in a list grow in; rows that leave one (closed, pinned,
-    /// filed, archived) collapse where they were.
-    pub(super) fn track_rows(&mut self) {
-        let s = &self.session;
-        let mut now = HashMap::new();
-        let mut add = |list: List, tabs: Vec<&Tab>| {
-            for (index, t) in tabs.into_iter().enumerate() {
-                now.insert(
-                    t.id,
-                    Placement {
-                        list,
-                        index,
-                        title: tab_title(t).to_string(),
-                        favicon: t.favicon.clone(),
-                    },
-                );
-            }
-        };
-        for space in s.spaces() {
-            for f in s.folders(space.id) {
-                add((space.id, f.zone(), Some(f.id)), s.folder_tabs(f.id).collect());
-            }
-            add((space.id, Zone::Pinned, None), s.tabs(space.id, Zone::Pinned).collect());
-            add((space.id, Zone::Today, None), s.tabs(space.id, Zone::Today).collect());
-        }
-        if let Some(first) = s.spaces().first() {
-            add(FAVORITES, s.tabs(first.id, Zone::Favorite).collect());
-        }
-        let Some(before) = self.placements.replace(now) else {
-            return;
-        };
-        let now = self.placements.as_ref().expect("just set");
-        for (id, was) in &before {
-            if now.get(id).is_some_and(|p| p.list == was.list) || was.list == FAVORITES {
-                continue;
-            }
-            self.ghosts.retain(|g| g.id != *id);
-            self.ghosts.push(Ghost {
-                id: *id,
-                list: was.list,
-                index: was.index,
-                title: was.title.clone().into(),
-                favicon: was.favicon.clone(),
-            });
-            self.motion.from(("ghost", id.0), Feel::Glide, 1.0, 0.0);
-        }
-        for (id, p) in now {
-            if before.get(id).is_none_or(|was| was.list != p.list) {
-                self.motion.from(("tab-in", id.0), Feel::Glide, 1.0, 0.0);
-            }
         }
     }
 }

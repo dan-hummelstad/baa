@@ -771,27 +771,6 @@ fn folders_are_named_in_place_and_favorites_follow_every_space(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn rows_grow_in_and_collapse_out(cx: &mut TestAppContext) {
-    let (b, cx) = browser(cx);
-    cx.simulate_keystrokes("secondary-t");
-    cx.simulate_input("a.example");
-    cx.simulate_keystrokes("enter");
-    cx.simulate_keystrokes("secondary-t");
-    cx.simulate_input("b.example");
-    cx.simulate_keystrokes("enter");
-    let tab = b.read_with(cx, |b, _| {
-        let tab = b.active_tab().unwrap();
-        assert!(b.motion.get(("tab-in", tab.0), crate::motion::Feel::Glide) > 0.9, "a new row starts hidden");
-        tab
-    });
-    cx.simulate_keystrokes("secondary-w");
-    b.read_with(cx, |b, _| {
-        let ghost = b.ghosts.iter().find(|g| g.id == tab).expect("the closed row lingers");
-        assert_eq!((ghost.list.1, ghost.index), (Zone::Today, 0));
-    });
-}
-
-#[gpui::test]
 fn copying_the_url_flashes_a_check(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     cx.simulate_keystrokes("secondary-t");
@@ -1081,9 +1060,6 @@ fn an_opening_folder_pushes_today_down_with_it(cx: &mut TestAppContext) {
         let folder = b.session.folders(space).next().unwrap().id;
         b.session.move_to_folder(tabs[2], folder, 1);
         b.activate_tab(tabs[0], window, cx);
-        for tab in &tabs {
-            b.motion.from(("tab-in", tab.0), crate::motion::Feel::Glide, 0.0, 0.0);
-        }
         b.set_folder_open(folder, false);
         b.folder_motion.clear();
         folder
@@ -1157,9 +1133,6 @@ fn a_subfolder_folds_with_its_parent(cx: &mut TestAppContext) {
         b.session.move_to_folder(tabs[2], sub, 1);
         // The active tab is not in either folder, so nothing stays shown for it.
         b.activate_tab(tabs[0], window, cx);
-        for tab in &tabs {
-            b.motion.from(("tab-in", tab.0), crate::motion::Feel::Glide, 0.0, 0.0);
-        }
         parent
     });
     cx.run_until_parked();
@@ -1660,7 +1633,7 @@ fn a_pinned_tabs_favicon_takes_it_back_to_where_it_was_pinned(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_dragged_tab_lands_where_the_line_between_rows_shows(cx: &mut TestAppContext) {
+fn a_dragged_tab_lands_in_the_gap_that_follows_the_pointer(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     for url in ["a.example", "b.example", "c.example"] {
         cx.simulate_keystrokes("secondary-t");
@@ -1670,25 +1643,36 @@ fn a_dragged_tab_lands_where_the_line_between_rows_shows(cx: &mut TestAppContext
     let ids = |b: &Entity<Browser<MockHost>>, zone: Zone, cx: &mut VisualTestContext| -> Vec<baa_model::TabId> {
         b.read_with(cx, |b, _| b.session().tabs(b.session().active_space().unwrap(), zone).map(|t| t.id).collect())
     };
+    let gap = |cx: &mut VisualTestContext| cx.debug_bounds("drop-gap");
     let today = ids(&b, Zone::Today, cx);
     let (c, bb, a) = (today[0], today[1], today[2]);
     settle(cx);
 
-    // The lower half of the last row is the end of the list, and the line is under that row,
-    // in the open, not on a row's edge.
-    let last = row_of(cx, a);
-    drag_tab_to(cx, c, half(last, true));
-    let line = cx.debug_bounds("drop-line").expect("a line shows where it would land");
-    assert!(line.top() >= last.bottom() && line.bottom() <= last.bottom() + gpui::px(6.), "under the last row: {line:?} {last:?}");
+    // Picked up, the row leaves a gap where it was; nothing else moves.
+    let rows = (row_of(cx, bb), row_of(cx, a));
+    let last = rows.1;
+    let home = row_of(cx, c).center();
+    drag_tab_to(cx, c, home);
+    assert!(gap(cx).is_some(), "a gap where the row was");
+    assert_eq!((row_of(cx, bb), row_of(cx, a)), rows, "the others stay put");
+
+    // The lower half of the last row is the end of the list: the rows close up above the gap.
+    cx.simulate_mouse_move(half(last, true), gpui::MouseButton::Left, gpui::Modifiers::none());
+    settle(cx);
+    let (g, a_now) = (gap(cx).expect("the gap follows"), row_of(cx, a));
+    assert!(g.top() >= a_now.bottom() && a_now.top() < last.top(), "the gap under the last row, which moved up: {g:?} {a_now:?}");
     let_go(cx, half(last, true));
     assert_eq!(ids(&b, Zone::Today, cx), [bb, a, c]);
-    assert!(cx.debug_bounds("drop-line").is_none(), "the line goes with the drag");
+    assert!(gap(cx).is_none(), "the gap goes with the drag");
+    let landed = row_of(cx, c);
+    assert!((landed.top() - g.top()).abs() < gpui::px(1.), "it lands in the gap: {landed:?} {g:?}");
 
-    // The upper half of a row is the place before it: the line is in the gap above.
+    // The upper half of a row is the place before it: the gap opens above it and it moves down.
     let (first, second) = (row_of(cx, bb), row_of(cx, a));
     drag_tab_to(cx, c, half(second, false));
-    let line = cx.debug_bounds("drop-line").unwrap();
-    assert!(line.top() >= first.bottom() && line.bottom() <= second.top(), "between the two rows: {line:?}");
+    settle(cx);
+    let g = gap(cx).unwrap();
+    assert!(g.top() >= first.bottom() && g.bottom() <= row_of(cx, a).top(), "between the two rows: {g:?}");
     let_go(cx, half(second, false));
     assert_eq!(ids(&b, Zone::Today, cx), [bb, c, a]);
 
@@ -1725,36 +1709,28 @@ fn a_dragged_tab_lands_where_the_line_between_rows_shows(cx: &mut TestAppContext
     });
     assert_eq!(ids(&b, Zone::Today, cx), [a]);
 
-    // On the folder itself the tab goes into it, and no line shows elsewhere.
+    // On the folder itself the tab goes into it, and no gap shows elsewhere.
     let header = cx.debug_bounds("folder-row").unwrap().center();
     drag_tab_to(cx, a, header);
-    assert!(cx.debug_bounds("drop-line").is_none());
+    assert!(gap(cx).is_none());
     let_go(cx, header);
     let in_folder = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| -> Vec<baa_model::TabId> {
         b.read_with(cx, |b, _| b.session().folder_tabs(folder).map(|t| t.id).collect())
     };
     assert_eq!((in_folder(&b, cx), ids(&b, Zone::Today, cx)), (vec![c, bb, a], vec![]));
 
-    // An empty list still shows where the tab would land. The open folder's card moved the row.
+    // An empty list still opens a gap. The open folder's card moved the New Tab row.
     let new_tab = cx.debug_bounds("new-tab").unwrap().center();
     drag_tab_to(cx, a, new_tab);
-    assert!(cx.debug_bounds("drop-line").is_some());
-    // Let go off the lists (the toolbar; the page would take it into a split): nothing moves.
+    assert!(gap(cx).is_some());
+    // Dragged off the lists (the toolbar; the page would take it into a split), the gap
+    // closes, and letting go there moves nothing.
     let off = gpui::point(gpui::px(200.), gpui::px(14.));
     cx.simulate_mouse_move(off, gpui::MouseButton::Left, gpui::Modifiers::none());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("drop-line").is_none());
+    assert!(gap(cx).is_none());
     let_go(cx, off);
     assert_eq!((in_folder(&b, cx), ids(&b, Zone::Today, cx)), (vec![c, bb, a], vec![]));
-}
-
-#[test]
-fn a_slot_counts_the_dragged_tab_until_it_is_lifted_out() {
-    use crate::sidebar::landing;
-    assert_eq!(landing(3, None), 3, "from another list: the slot is the place");
-    assert_eq!(landing(3, Some(0)), 2, "from above the slot: one place fewer once it is out");
-    assert_eq!(landing(1, Some(2)), 1, "from below: unchanged");
-    assert_eq!((landing(2, Some(2)), landing(3, Some(2))), (2, 2), "either side of itself: it stays");
 }
 
 #[gpui::test]
