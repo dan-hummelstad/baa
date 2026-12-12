@@ -648,7 +648,7 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
 |---|---|---|---|
 | URL at rest | `host / Page title` as bare text, left, after the nav buttons | centred pill, 26 tall, host only, with env badge, copy button, lock (`browser/header.rs:157`) | restyle; the title part is new |
 | URL under the pointer | a field, the real path, four actions (§2.2) | the pill tints; copy and site buttons always show | restyle |
-| Bar colour | the page's (§2.14) | the Space's glass, above the page's card | new; the one piece that needs the engine |
+| Bar colour | the page's (§2.14) | the Space's glass, above the page's card | new; read by a script in the page (Phase 11) |
 | Loading | a glow along the field's edge (§2.15); ✕ for reload | a 2 px accent bar, 30% wide, sliding across every 1.1 s (`browser/header.rs:243`); ✕ for reload already | restyle |
 | URL → bar | grows in place from the text | separate floating card at 17% down (`command_bar.rs:777`) | new |
 | Bar selection | neutral fill, 40 rows | accent-filled pill, white text, 42 rows | restyle |
@@ -755,7 +755,8 @@ by dragging a tab onto the page. The differences are in structure and behaviour.
 
 Each phase lands on `main` by itself, builds, and passes `cargo test` for the crates it
 touches. Owners are CLAUDE.md's: `baa-ui` unless a phase says otherwise. Phases 1 to 10
-touch neither the engine nor the ABI. Phase 11 does: one new event.
+touch neither the engine nor the ABI, and neither does Phase 11 as built (it reads the colour
+through `eval_value`).
 
 ### Phase 1 — Tokens and springs
 
@@ -940,46 +941,34 @@ touch neither the engine nor the ABI. Phase 11 does: one new event.
 - Tests: the glow is there while a page loads and gone 350 ms after; a load that ends at 50 ms
   still shows the whole sweep (on the test clock); Reduce Motion draws no shine.
 
-### Phase 11 — The page's colour in the bar (engine orchestrator, `baa-web`, `baa-ui`)
+### Phase 11 — The page's colour in the bar (built 2026-12, `baa-ui` only)
 
-- **Engine** (`chromium/baa/tab.mm`, `baa.h`, ABI 18): one new tab event, the top colour: an
-  RGB, or none. It reports the colour painted along the top edge of the page when that edge
-  is one flat colour, and none otherwise; after the first paint of a navigation, when it
-  changes, and no more than ten times a second while the page scrolls; for the visible tab
-  only. The plan's choice is a one-row read-back of the page's surface, because it reports
-  what is painted however it was painted (a header, an image, a gradient whose first row is
-  flat) and runs no script in the page. Chromium's own root background colour is cheaper and
-  misses headers. Which calls do this in the pinned tree is the engine owner's to settle;
-  nothing here names one. `ci.sh` gains two `.expect` cases: a red page reports red, a
-  left-to-right gradient reports none.
-- **`baa-web`**: `PageEvent::TopColor(Option<[u8; 3]>)` and the last value on the page. The
-  mock host gets a setter for tests. No other change to `WebHost`: the page's top corners are
-  squared with the `set_square_corners` it already has.
-- **`baa-ui`**:
-  - The header joins the page's card: same colour, square where they meet, the card's radius
-    on the header's top corners, a hairline between.
-  - `theme.rs`: `bar_inks(colour) -> (ink, dim, rule)` under the floor of §5.8. Test: for
-    every colour on a 16-step grid of the RGB cube, the host's ink is at 4.5 to 1 or better
-    and the dim ink at 3 to 1.
-  - No colour (none reported, a page baa draws itself, an error page, no page): the Space's
-    glass, as now.
-  - A change fades over 120 ms and at most one is taken every 100 ms, so a page cannot
-    strobe the bar. Reduce Motion: it cuts.
-  - In a split, the header takes the focused pane's colour.
-  - ASCII Chrome does not take page colours.
-- **Setting** (`baa-model/src/settings.rs`, Settings › Appearance): "Pages colour the
-  toolbar", on.
-- The colour is page-supplied and treated as that: it is a colour and nothing else, it is
-  never stored, and nothing but the header's fill, ink and hairline is derived from it.
-  Prompts, the not-secure mark and the env badge do not read it. Tests in `tests.rs`: a
-  security prompt over a coloured header keeps its own surface; a page reporting a new colour
-  every frame moves the bar at most ten times a second.
+- Built with no engine change and no ABI bump (orchestrator's call): `browser/top_color.rs` asks
+  the front page through `PageHandle::eval_value`, which awaits a promise. One question is out at
+  a time, for the active tab only and only for an http(s) page with a committed document: a
+  script that reads `elementsFromPoint` at three points along y = 1, composites their
+  `background-color`s front to back down to the canvas (white, or #121212 for a dark
+  `color-scheme` on a dark system), and resolves with `[r, g, b]` once that differs from the
+  last answer, or `null` for an image, a colour that is not `rgb()`, or points that disagree.
+  It wakes on scroll, resize, DOM and style changes and the system's dark mode, and gives up
+  after 3 s. Each answer asks again; a URL, document or tab change, or a load ending, asks
+  afresh, and a generation counter drops stale answers. No timer runs in Rust.
+- The answer is the page's: exactly three integers 0–255 or it is none; never stored or logged.
+  `theme::bar_inks` makes the ink, dim ink, hairline and hover fill under §5.8's floor (tested
+  over a 16-step RGB grid). The bar is the top of the page's card: the page card is inset 6 at
+  the top too (`HEADER_H` = 6 + the 41 bar), the bar takes the colour with the card's corners and
+  a hairline, the page's top corners square. Fades over 120 ms, one change per 100 ms at most,
+  Reduce Motion cuts; the focused pane's colour in a split; none in ASCII Chrome, on baa's own
+  pages, error pages, or with Settings › Appearance › "Pages colour the toolbar" off.
+- Unlike a read-back of the painted surface, a script reads styles: it misses a colour drawn
+  by an image or a canvas (those give none, so the Space's glass) and runs in the page's world,
+  where the page can lie; it can only lie about a colour.
 
 ### Order and size
 
 1 → 2 → 3 are the URL bar and can ship before any model change. 4 → 5 → 6 are groups and
-must go in that order. 7 and 8 need 5. 9 needs 6. 10 needs 2. 11 needs 2 and an engine build,
-and nothing else waits on it. Phases 2, 3, 5 and 7 are the large ones.
+must go in that order. 7 and 8 need 5. 9 needs 6. 10 needs 2. 11 needs 2, and nothing else waits
+on it. Phases 2, 3, 5 and 7 are the large ones.
 
 ## 7. Decisions for the user
 
