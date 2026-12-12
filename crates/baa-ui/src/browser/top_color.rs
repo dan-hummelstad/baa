@@ -16,6 +16,7 @@ const TAKE_EVERY: Duration = Duration::from_millis(100);
 /// along the top edge differs from it, or after a few seconds whatever it is. The colour is
 /// what sits under a few points along y = 1, composited front to back by background colour
 /// until opaque, through to the canvas; an image on the way, or points that disagree, is none.
+/// It looks again at most ten times a second, since looking makes the page lay itself out.
 pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
   const parse = (s) => {
     const m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(s);
@@ -95,7 +96,7 @@ pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
   const wake = () => {
     if (queued || done) return;
     queued = true;
-    requestAnimationFrame(() => { queued = false; if (!done) check(); });
+    setTimeout(() => { queued = false; if (!done) check(); }, 100);
   };
   const timer = setTimeout(() => finish(read()), 3000);
   addEventListener('scroll', wake, { capture: true, passive: true });
@@ -242,7 +243,17 @@ impl<H: WebHost> Browser<H> {
         let colour = parse_colour(&value);
         self.top_color.reported = colour;
         self.take_colour(colour, cx);
-        self.ask_top_color(cx);
+        // A page can answer at once every time; it is asked as often as its colour is taken.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TAKE_EVERY).await;
+            this.update(cx, |b, cx| {
+                if b.top_color.generation == generation {
+                    b.ask_top_color(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn take_colour(&mut self, colour: Option<[u8; 3]>, cx: &mut Context<Self>) {

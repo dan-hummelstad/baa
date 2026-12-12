@@ -422,20 +422,39 @@ fn whatever_else_a_page_answers_is_no_colour(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_page_cannot_strobe_the_bar(cx: &mut TestAppContext) {
     let (b, p, cx) = open("https://a.example/", cx);
-    let mut changes = 0;
+    let (mut answers, mut changes) = (0, 0);
     let mut last = shown(&b, cx);
     for i in 0..60u8 {
-        answer(&p, serde_json::json!([i * 4, 0, 0]), cx);
+        if asked(&p, cx) {
+            answer(&p, serde_json::json!([i * 4, 0, 0]), cx);
+            answers += 1;
+        }
         cx.executor().advance_clock(Duration::from_millis(16));
         cx.run_until_parked();
         let now = shown(&b, cx);
         changes += (now != last) as u32;
         last = now;
     }
-    assert!((9..=10).contains(&changes), "at most ten a second: {changes} in 0.96 s");
+    assert!((9..=10).contains(&answers), "asked at most ten times a second: {answers} in 0.96 s");
+    assert_eq!(changes, answers, "and each answer is taken");
+
+    // A new address is a new question at once, so answers can still come faster than that.
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    let before = shown(&b, cx);
+    for (i, colour) in [[0, 10, 0], [0, 20, 0]].into_iter().enumerate() {
+        p.update(cx, |p, cx| {
+            *p.url.borrow_mut() = format!("https://a.example/{i}");
+            cx.emit(PageEvent::UrlChanged(p.url.borrow().clone()));
+        });
+        frame(cx);
+        answer(&p, serde_json::json!(colour), cx);
+    }
+    assert_eq!(shown(&b, cx), Some([0, 10, 0]), "one is taken");
+    assert_ne!(before, shown(&b, cx));
     cx.executor().advance_clock(Duration::from_millis(100));
     cx.run_until_parked();
-    assert_eq!(shown(&b, cx), Some([236, 0, 0]), "the last one is taken in the end");
+    assert_eq!(shown(&b, cx), Some([0, 20, 0]), "the last one is taken in the end");
 }
 
 #[gpui::test]
