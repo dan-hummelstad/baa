@@ -438,7 +438,9 @@ impl<H: WebHost> Browser<H> {
         let favorite = well(("address-favorite", 0), "bookmark", favorite, if favorite { "Remove from Favorites" } else { "Add to Favorites" }, None, cx)
             .on_click(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();
-                this.toggle_favorite(window, cx)
+                if let Some(id) = this.active_tab() {
+                    this.toggle_favorite(id, window, cx);
+                }
             }));
         let split_on = self.session.active_space().is_some_and(|s| self.session.shown_split(s).is_some());
         let split = well(("address-split", 0), "columns-2", split_on, "Split View", Some(Box::new(SplitView)), cx).on_click(|_, window, cx| {
@@ -499,14 +501,15 @@ impl<H: WebHost> Browser<H> {
             .children(site)
     }
 
-    fn toggle_favorite(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab().and_then(|id| self.session.tab(id)) else { return };
-        let (id, own) = (tab.id, tab.space);
+    /// A favourite goes to the top of the shown Space's Today; any other tab becomes one.
+    pub(crate) fn toggle_favorite(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.session.tab(id) else { return };
         if tab.zone == Zone::Favorite {
             let Some(space) = self.session.active_space() else { return };
             self.session.move_tab(id, space, Zone::Today, 0);
         } else {
-            self.session.move_tab(id, own, Zone::Favorite, usize::MAX);
+            // The Space is ignored: a favourite keeps its own.
+            self.session.move_tab(id, tab.space, Zone::Favorite, usize::MAX);
         }
         self.sync(window, cx);
     }

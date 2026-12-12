@@ -82,7 +82,6 @@ impl<H: WebHost> Browser<H> {
 
     pub(super) fn sidebar_menu(&self, kind: &MenuKind) -> Vec<MenuEntry<H>> {
         let mut items: Vec<MenuEntry<H>> = Vec::new();
-        let space = self.session.active_space();
         match *kind {
             MenuKind::Tab(id) => {
                 let Some(tab) = self.session.tab(id) else {
@@ -90,27 +89,9 @@ impl<H: WebHost> Browser<H> {
                 };
                 let zone = tab.zone;
                 if zone == Zone::Favorite {
-                    items.push(MenuEntry::item(
-                        "Remove from Favorites",
-                        move |this, window, cx| {
-                            if let Some(space) = space {
-                                this.session.move_tab(id, space, Zone::Today, 0);
-                                this.sync(window, cx);
-                            }
-                        },
-                    ));
+                    items.push(MenuEntry::item("Remove from Favorites", move |this, window, cx| this.toggle_favorite(id, window, cx)));
                 } else {
-                    items.push(MenuEntry::item(
-                        "Add to Favorites",
-                        // The Space argument is ignored: a favourite keeps its own.
-                        move |this, window, cx| {
-                            let space = this.session.tab(id).map(|t| t.space);
-                            if let Some(space) = space {
-                                this.session.move_tab(id, space, Zone::Favorite, usize::MAX);
-                                this.sync(window, cx);
-                            }
-                        },
-                    ));
+                    items.push(MenuEntry::item("Add to Favorites", move |this, window, cx| this.toggle_favorite(id, window, cx)));
                     items.push(MenuEntry::item(
                         if zone == Zone::Pinned { "Unpin" } else { "Pin" },
                         move |this, window, cx| {
@@ -316,7 +297,7 @@ impl<H: WebHost> Browser<H> {
         };
         let mut colours = vec![colour(None, "⚪ None".into())];
         colours.extend(crate::theme::SWATCHES.iter().zip(1..).map(|(&(name, _, dot), i)| colour(Some(i), format!("{dot} {name}"))));
-        let has_tabs = self.session.folder_tabs(id).next().is_some();
+        let has_tabs = self.session.subtree_tabs(id).next().is_some();
         let mut items = vec![
             MenuEntry::Submenu("Colour".into(), colours),
             MenuEntry::Separator,

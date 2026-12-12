@@ -34,6 +34,9 @@ const SLACK: f32 = 12.;
 /// A flyout lists this many tabs, then says how many more there are.
 const FLYOUT_ROWS: usize = 8;
 const FLYOUT_ROW_H: f32 = 30.;
+const FLYOUT_PAD: f32 = 6.;
+const FLYOUT_NAME_H: f32 = 32.;
+const FLYOUT_MORE_H: f32 = 18.;
 
 const OPEN: Key = ("hover-card", 0);
 const TOP: Key = ("hover-card-top", 0);
@@ -49,7 +52,7 @@ pub(crate) enum Hovered {
 
 #[derive(Default)]
 pub(crate) struct HoverCard {
-    /// Each row's bounds at its last paint.
+    /// The bounds of each row painted last frame.
     rows: Rc<RefCell<HashMap<Hovered, Bounds<Pixels>>>>,
     /// The sidebar's bounds at its last paint: the card sits past its edge.
     pub(super) sidebar: Rc<Cell<Bounds<Pixels>>>,
@@ -221,7 +224,11 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn render_hover_card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let hidden = self.card_hidden(cx);
         let c = &mut self.hover_card;
-        if hidden {
+        // A row that leaves the sidebar (its tab closed, its folder opened) reports no leave:
+        // what was not painted last frame is not under the pointer and has no card.
+        let painted = std::mem::take(&mut *c.rows.borrow_mut());
+        c.under = c.under.filter(|u| painted.contains_key(u));
+        if hidden || c.shown.is_some_and(|s| !painted.contains_key(&s)) {
             if c.up || c.shown.is_some() {
                 (c.up, c.shown, c.was, c.transit, c.on_card) = (false, None, None, None, false);
                 c.generation += 1;
@@ -235,7 +242,7 @@ impl<H: WebHost> Browser<H> {
             return None;
         }
         let id = c.shown?;
-        let row = c.rows.borrow().get(&id).copied()?;
+        let row = *painted.get(&id)?;
         // It travels with its row as it does from row to row, but holds still under the
         // pointer: an action that moves the row (Pin) would carry the card out from under it.
         let row_top = f32::from(row.top());
@@ -290,10 +297,10 @@ impl<H: WebHost> Browser<H> {
             Hovered::Tab(_) => H,
             Hovered::Folder(f) => {
                 let new_tab = self.session.folder(f).is_some_and(|f| f.live.is_none());
-                let n = self.session.folder_tabs(f).count() + new_tab as usize;
-                let more = if n > FLYOUT_ROWS { 18. } else { 0. };
-                // Padding, the name, the rows.
-                6. + 32. + FLYOUT_ROW_H * n.min(FLYOUT_ROWS + new_tab as usize) as f32 + more + 6.
+                let tabs = self.session.folder_tabs(f).count();
+                let rows = tabs.min(FLYOUT_ROWS) + new_tab as usize;
+                let more = if tabs > FLYOUT_ROWS { FLYOUT_MORE_H } else { 0. };
+                2. * FLYOUT_PAD + FLYOUT_NAME_H + FLYOUT_ROW_H * rows as f32 + more
             }
         }
     }
@@ -312,7 +319,7 @@ impl<H: WebHost> Browser<H> {
         let tabs: Vec<_> = self.session.folder_tabs(id).collect();
         let more = tabs.len().saturating_sub(FLYOUT_ROWS);
         let active = self.active_tab();
-        // First, a new tab in it: the bar opens for one, as New Tab in Group does.
+        // First, a new tab in it, as the menu's New Tab in Group.
         let new_tab = folder.live.is_none().then(|| {
             let key = ("flyout-new-tab", id.0);
             let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
@@ -330,19 +337,14 @@ impl<H: WebHost> Browser<H> {
                 .text_color(surface::ink())
                 .child(crate::icons::icon("plus", 16. * (1. - 0.1 * p), surface::icon().into()))
                 .child("New Tab")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_bar(crate::command_bar::Mode::NewTab, window, cx);
-                    if let Some(bar) = &mut this.bar {
-                        bar.group = Some(id);
-                    }
-                }));
+                .on_click(cx.listener(move |this, _, window, cx| this.new_tab_in_group(id, window, cx)));
             self.tip(crate::browser::feel(row, key, cx), "New Tab in Group", None)
         });
         let rows = tabs.into_iter().take(FLYOUT_ROWS).map(|tab| {
             let tab_id = tab.id;
             let key = ("flyout-row", tab_id.0);
             let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
-            let (title, host) = card_text(tab_title(tab), &tab.url);
+            let title: String = card_text(tab_title(tab), &tab.url).0;
             let image = tab.favicon.as_ref().and_then(|url| self.favicons.get(url)).cloned();
             let selected = active == Some(tab_id);
             let row = div()
@@ -359,18 +361,18 @@ impl<H: WebHost> Browser<H> {
                 .child(super::tab_row::favicon(image, &title, false, 16. * (1. - 0.1 * p), theme))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(surface::ink()).child(title))
                 .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(tab_id, window, cx)));
-            self.tip(crate::browser::feel(row, key, cx), host, None)
+            crate::browser::feel(row, key, cx)
         });
         Some(
             div()
                 .absolute()
                 .inset_0()
-                .p(px(6.))
+                .p(px(FLYOUT_PAD))
                 .flex()
                 .flex_col()
                 .child(
                     div()
-                        .h(px(32.))
+                        .h(px(FLYOUT_NAME_H))
                         .px(px(8.))
                         .flex()
                         .items_center()
@@ -386,7 +388,7 @@ impl<H: WebHost> Browser<H> {
                 .when(more > 0, |d| {
                     d.child(
                         div()
-                            .h(px(18.))
+                            .h(px(FLYOUT_MORE_H))
                             .px(px(8.))
                             .text_size(px(11.))
                             .text_color(surface::muted())
@@ -401,7 +403,7 @@ impl<H: WebHost> Browser<H> {
         let tab = self.session.tab(id)?;
         let (title, host) = card_text(tab_title(tab), &tab.url);
         let (zone, away, url) = (tab.zone, tab.away_from_pin().is_some(), tab.url.clone());
-        let in_split = self.session.spaces().iter().any(|s| s.split.as_ref().is_some_and(|p| p.panes.contains(&Pane::Tab(id))));
+        let in_split = self.split_of(tab).is_some();
         let action = |key: Key, glyph: &'static str, tip: &'static str, enabled: bool, cx: &mut Context<Self>| {
             self.tip(self.pressable(key, Look::Icon(glyph), enabled, theme, cx), tip, None)
         };
@@ -416,14 +418,7 @@ impl<H: WebHost> Browser<H> {
         };
         let favorite = zone == Zone::Favorite;
         let star = action(("card-favorite", id.0), "star", if favorite { "Remove from Favorites" } else { "Add to Favorites" }, true, cx)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let Some(space) = this.session.tab(id).map(|t| t.space) else { return };
-                match favorite {
-                    true => this.session.move_tab(id, space, Zone::Today, 0),
-                    false => this.session.move_tab(id, space, Zone::Favorite, usize::MAX),
-                }
-                this.sync(window, cx);
-            }));
+            .on_click(cx.listener(move |this, _, window, cx| this.toggle_favorite(id, window, cx)));
         let can_split = in_split || self.active_tab().is_some_and(|a| a != id);
         let split = action(("card-split", id.0), "columns-2", if in_split { "Remove from Split" } else { "Add to Split" }, can_split, cx)
             .on_click(cx.listener(move |this, _, window, cx| {

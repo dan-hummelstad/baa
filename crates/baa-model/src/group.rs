@@ -46,19 +46,42 @@ impl Session {
         id
     }
 
-    fn holds_tabs(&self, id: FolderId) -> bool {
+    /// The tabs in `id` and in the folders under it.
+    pub fn subtree_tabs(&self, id: FolderId) -> impl Iterator<Item = &Tab> {
         let mut order = Vec::new();
         self.folder_order(id, &mut order);
-        self.tabs.iter().any(|t| t.folder.is_some_and(|f| order.contains(&f)))
+        self.tabs.iter().filter(move |t| t.folder.is_some_and(|f| order.contains(&f)))
+    }
+
+    /// `id` and the folders under it, `id` last, with their tabs taken out of `tabs`.
+    fn take_subtree(&mut self, id: FolderId) -> (Vec<FolderId>, Vec<Tab>) {
+        let mut order = Vec::new();
+        self.folder_order(id, &mut order);
+        let (taken, rest) = std::mem::take(&mut self.tabs).into_iter().partition(|t| t.folder.is_some_and(|f| order.contains(&f)));
+        self.tabs = rest;
+        (order, taken)
+    }
+
+    /// Where Today's entry `index` of `space` starts in `tabs`; past the last one, the end of Today.
+    fn today_slot(&self, space: SpaceId, index: usize) -> usize {
+        let end = || self.tabs.iter().rposition(|t| t.space == space && t.zone == Zone::Today).map(|i| i + 1);
+        self.today_heads(space).get(index).copied().or_else(end).unwrap_or(self.tabs.len())
     }
 
     /// A group of `tabs`, in that order, where the first one is. `auto`: baa made it, so it
     /// dissolves at one tab. `None` if the first tab is gone or a favourite.
     pub fn add_group(&mut self, tabs: &[TabId], name: &str, auto: bool) -> Option<FolderId> {
-        let space = self.tab(*tabs.first()?).filter(|t| t.zone != Zone::Favorite)?.space;
+        let (first, rest) = tabs.split_first()?;
+        let t = self.tab(*first).filter(|t| t.zone != Zone::Favorite)?;
+        let space = t.space;
+        // The group stands where its first tab is; one that is not loose in Today comes to its top.
+        if t.zone != Zone::Today || t.folder.is_some() {
+            self.move_tab(*first, space, Zone::Today, 0);
+        }
         let id = self.push_folder(space, None, name, None);
         self.folder_mut(id).expect("just made").pinned = false;
-        for tab in tabs {
+        self.tab_mut(*first)?.folder = Some(id);
+        for tab in rest {
             self.move_to_folder(*tab, id, usize::MAX);
         }
         // Only now: an auto group of one tab would dissolve before the second joined.
@@ -76,7 +99,7 @@ impl Session {
     /// Out of the pinned section, as a group at the top of Today. A folder with no tabs stays
     /// pinned: a group stands where its tabs are.
     pub fn unpin_folder(&mut self, id: FolderId) {
-        if self.holds_tabs(id) {
+        if self.subtree_tabs(id).next().is_some() {
             self.set_folder_pinned(id, false);
         }
     }
@@ -108,15 +131,8 @@ impl Session {
             self.folders.insert(at, folder);
             return;
         }
-        let mut order = Vec::new();
-        self.folder_order(id, &mut order);
-        let (moving, rest): (Vec<Tab>, Vec<Tab>) =
-            std::mem::take(&mut self.tabs).into_iter().partition(|t| t.folder.is_some_and(|f| order.contains(&f)));
-        self.tabs = rest;
-        let at = self.today_heads(space).get(index).copied();
-        let at = at
-            .or_else(|| self.tabs.iter().rposition(|t| t.space == space && t.zone == Zone::Today).map(|i| i + 1))
-            .unwrap_or(self.tabs.len());
+        let (_, moving) = self.take_subtree(id);
+        let at = self.today_slot(space, index);
         self.tabs.splice(at..at, moving);
     }
 
@@ -132,17 +148,15 @@ impl Session {
         let i = self.folders.iter().position(|f| f.id == id).expect("found above");
         let mut folder = self.folders.remove(i);
         folder.parent = None;
+        let zone = folder.zone();
         self.folders.push(folder);
-        let zone = if pinned { Zone::Pinned } else { Zone::Today };
-        let (mut moving, rest): (Vec<Tab>, Vec<Tab>) =
-            std::mem::take(&mut self.tabs).into_iter().partition(|t| t.folder.is_some_and(|f| order.contains(&f)));
-        self.tabs = rest;
+        let (_, mut moving) = self.take_subtree(id);
         for t in &mut moving {
             t.set_zone(zone);
         }
         let at = match pinned {
             true => self.tabs.len(),
-            false => self.today_heads(space).first().copied().unwrap_or(self.tabs.len()),
+            false => self.today_slot(space, 0),
         };
         self.tabs.splice(at..at, moving);
     }
@@ -183,7 +197,7 @@ impl Session {
     pub(crate) fn tidy_groups(&mut self) {
         let goes = |s: &Session, f: &Folder| {
             !f.pinned
-                && (!s.holds_tabs(f.id)
+                && (s.subtree_tabs(f.id).next().is_none()
                     || f.auto && s.subfolders(f.space, Some(f.id)).next().is_none() && s.folder_tabs(f.id).count() == 1)
         };
         while let Some((id, parent)) = self.folders.iter().find(|f| goes(self, f)).map(|f| (f.id, f.parent)) {
@@ -207,13 +221,8 @@ impl Session {
             true => self.today_entries(space).iter().position(|e| *e == Entry::Folder(id)),
             false => self.subfolders(space, parent).position(|s| s.id == id),
         };
-        let mut order = Vec::new();
-        self.folder_order(id, &mut order);
-        order.reverse();
-        let folders: Vec<Folder> = order.iter().filter_map(|f| self.folder(*f).cloned()).collect();
-        let (tabs, rest): (Vec<Tab>, Vec<Tab>) =
-            std::mem::take(&mut self.tabs).into_iter().partition(|t| t.folder.is_some_and(|f| order.contains(&f)));
-        self.tabs = rest;
+        let (order, tabs) = self.take_subtree(id);
+        let folders: Vec<Folder> = order.iter().rev().filter_map(|f| self.folder(*f).cloned()).collect();
         self.folders.retain(|f| !order.contains(&f.id));
         for t in &tabs {
             self.pick_neighbour(space, t.id);
@@ -255,16 +264,14 @@ impl Session {
         }
         let show = tabs.iter().max_by_key(|t| t.last_active).map(|t| t.id);
         let at = match parent.is_none() && !pinned {
-            true => self.today_heads(space).get(index).copied(),
-            false => None,
+            true => self.today_slot(space, index),
+            false => self.tabs.iter().rposition(|t| t.space == space && t.zone == zone).map_or(self.tabs.len(), |i| i + 1),
         };
-        let at = at
-            .or_else(|| self.tabs.iter().rposition(|t| t.space == space && t.zone == zone).map(|i| i + 1))
-            .unwrap_or(self.tabs.len());
         self.tabs.splice(at..at, tabs);
         let sibling = self.folders.iter().enumerate().filter(|(_, f)| f.space == space && f.parent == parent).nth(index);
         let at = sibling.map_or(self.folders.len(), |(i, _)| i);
         self.folders.splice(at..at, folders);
+        self.tidy_groups();
         if let Some(id) = show {
             self.activate_tab(id, now);
         }
@@ -486,6 +493,28 @@ mod tests {
         assert_eq!(s.reopen_closed(3), Some(b));
         assert_eq!(s.folder_tabs(g).count(), 1, "the group comes back with what is left of it");
         assert!(s.tabs(sp, Zone::Today).any(|t| t.id == a));
+    }
+
+    #[test]
+    fn a_group_baa_made_does_not_reopen_around_one_tab() {
+        let (mut s, sp, [a, b, _]) = three();
+        let g = s.add_group(&[b, a], "", true).unwrap();
+        s.close_folder(g, 1);
+        s.restore_archived(a, 2);
+        assert_eq!(s.reopen_closed(3), Some(b));
+        assert!(s.folder(g).is_none() && s.tab(b).unwrap().folder.is_none(), "one tab is no group");
+        assert_eq!(today(&s, sp), ["a", "b", "c"], "it stands where the group stood");
+    }
+
+    #[test]
+    fn restoring_a_tab_leaves_an_emptied_folder_on_the_reopen_stack() {
+        let (mut s, sp, [a, ..]) = three();
+        let f = s.add_folder(sp, "Empty");
+        s.close_folder(f, 1);
+        s.close_tab(a, 2);
+        s.restore_archived(a, 3);
+        s.reopen_closed(4);
+        assert!(s.folder(f).is_some(), "the folder deleted with nothing in it still comes back");
     }
 
     #[test]

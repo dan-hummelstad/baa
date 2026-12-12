@@ -131,7 +131,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     pub(crate) fn copy_group_links(&mut self, id: FolderId, cx: &mut Context<Self>) {
-        let links: Vec<&str> = self.session.folder_tabs(id).map(|t| t.url.as_str()).collect();
+        let links: Vec<&str> = self.session.subtree_tabs(id).map(|t| t.url.as_str()).collect();
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(links.join("\n")));
     }
 

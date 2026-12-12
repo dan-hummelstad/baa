@@ -554,6 +554,32 @@ fn the_cards_frame_glides_to_its_new_height_with_the_rows(cx: &mut TestAppContex
     let _ = b;
 }
 
+/// A row that leaves the sidebar reports no leave, and the card must not stay for it.
+#[gpui::test]
+fn the_card_goes_with_what_it_is_about(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example"], cx);
+    card_for(cx, tabs[1]);
+    b.update_in(cx, |b, window, cx| b.close_tab_id(tabs[1], window, cx));
+    settle(cx);
+    assert!(card(cx).is_none(), "its tab closed");
+
+    let (_, group) = with_group(&b, cx);
+    b.update_in(cx, |b, window, cx| {
+        b.session.folder_mut(group).unwrap().collapsed = true;
+        b.sync(window, cx);
+    });
+    settle(cx);
+    let at = header_of(cx, group);
+    rest_on(cx, at);
+    wait(cx, DELAY.as_millis() as u64 + 10);
+    settle(cx);
+    assert!(card(cx).is_some(), "the flyout");
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx);
+    assert!(card(cx).is_none(), "its folder opened");
+}
+
 #[gpui::test]
 fn the_flyouts_first_row_opens_a_new_tab_in_the_group(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);

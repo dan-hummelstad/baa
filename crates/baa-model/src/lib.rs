@@ -574,17 +574,6 @@ impl Session {
     pub fn move_to_folder(&mut self, id: TabId, folder: FolderId, index: usize) {
         let Some(f) = self.folder(folder).filter(|f| f.live.is_none()) else { return };
         let (space, zone) = (f.space, f.zone());
-        let Some(tab) = self.tab(id) else { return };
-        // The first tab of a new group stays where it is: the group stands there.
-        let in_place = zone == Zone::Today
-            && tab.space == space
-            && tab.zone == Zone::Today
-            && tab.folder.is_none()
-            && self.folder_tabs(folder).next().is_none();
-        if in_place {
-            self.tab_mut(id).expect("found above").folder = Some(folder);
-            return;
-        }
         let Some((mut tab, _)) = self.take(id) else { return };
         let from = tab.space;
         tab.space = space;
@@ -672,11 +661,9 @@ impl Session {
     fn insert(&mut self, tab: Tab, index: usize) {
         let slots = self.slots(&tab);
         let after_last = slots.last().map(|i| i + 1);
-        let end = match (tab.zone == Zone::Today, tab.folder) {
-            (false, _) => after_last,
-            // An empty group has no place yet: the top of Today.
-            (true, Some(_)) => after_last.or_else(|| self.today_heads(tab.space).first().copied()),
-            (true, None) => self.tabs.iter().rposition(|t| t.space == tab.space && t.zone == Zone::Today).map(|i| i + 1),
+        let end = match tab.zone == Zone::Today && tab.folder.is_none() {
+            true => self.tabs.iter().rposition(|t| t.space == tab.space && t.zone == Zone::Today).map(|i| i + 1),
+            false => after_last,
         };
         let at = slots.get(index).copied().or(end).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
@@ -1061,14 +1048,14 @@ impl Session {
     pub fn restore_archived(&mut self, id: TabId, now: u64) -> Option<TabId> {
         let i = self.archive.iter().position(|t| t.id == id)?;
         let mut tab = self.archive.remove(i);
-        for c in &mut self.closed {
-            if let Closed::Folder { tabs, .. } = c {
-                tabs.retain(|t| t.id != id);
-            }
-        }
-        self.closed.retain(|c| match c {
+        // A closed group this was the last tab of goes with it; one closed empty stays.
+        self.closed.retain_mut(|c| match c {
             Closed::Tab(t, _) => t.id != id,
-            Closed::Folder { tabs, .. } => !tabs.is_empty(),
+            Closed::Folder { tabs, .. } => {
+                let had = tabs.len();
+                tabs.retain(|t| t.id != id);
+                tabs.len() == had || !tabs.is_empty()
+            }
         });
         tab.zone = Zone::Today;
         tab.folder = None;
