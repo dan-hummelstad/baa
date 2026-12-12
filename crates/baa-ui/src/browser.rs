@@ -249,8 +249,6 @@ pub struct Browser<H: WebHost> {
     // ponytail: not saved; a restart before such a background tab is shown
     // loads its URL as the user's. Persist it if that matters.
     supplied: HashSet<TabId>,
-    /// Groups baa is asking the on-device model to name: their headers shimmer meanwhile.
-    pub(crate) naming: HashSet<FolderId>,
     pub(crate) autogroup: autogroup::AutoGroups,
     /// Tabs playing sound, and tabs Chrome says are muted (by us or by Chrome).
     pub(crate) audible: HashSet<TabId>,
@@ -525,7 +523,6 @@ impl<H: WebHost> Browser<H> {
             extensions: Vec::new(),
             asks: HashMap::new(),
             supplied: HashSet::new(),
-            naming: HashSet::new(),
             autogroup: Default::default(),
             audible: HashSet::new(),
             muted: HashSet::new(),
