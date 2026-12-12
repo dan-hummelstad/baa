@@ -17,6 +17,17 @@ const PRESS: SpringConfig = SpringConfig::new(1800.0, 50.0, 1.0);
 /// Things that travel (selection pills, rows growing in): quick, slight settle.
 const GLIDE: SpringConfig = SpringConfig::new(700.0, 46.0, 1.0);
 
+/// A spring as Dia writes them (PLAN-dia.md §2.11): seconds per period, and how damped.
+const fn spring(response: f32, damping_ratio: f32) -> SpringConfig {
+    let omega = std::f32::consts::TAU / response;
+    SpringConfig::new(omega * omega, 2.0 * damping_ratio * omega, 1.0)
+}
+const FIRM: SpringConfig = spring(0.25, 0.90);
+const FIRM_SLOW: SpringConfig = spring(0.35, 0.90);
+const FIRM_FAST: SpringConfig = spring(0.15, 0.95);
+const SPRINGY: SpringConfig = spring(0.28, 0.63);
+const SPRINGY_FAST: SpringConfig = spring(0.18, 0.80);
+
 const EPSILON: f32 = 0.001;
 /// A dropped frame must not turn into a teleport.
 const MAX_DT: f32 = 1.0 / 30.0;
@@ -52,6 +63,11 @@ impl Spring {
             config,
             ..Self::new(value)
         }
+    }
+
+    /// A spring of its own with a [`Feel`]'s tuning.
+    pub fn feel(feel: Feel, value: f32) -> Self {
+        Self::with(config(feel), value)
     }
 
     pub fn target(&self) -> f32 {
@@ -105,6 +121,16 @@ pub enum Feel {
     Press,
     /// Selected-ness, a sliding indicator's position, a row growing in or out.
     Glide,
+    /// Dia's: things that move into place and stay (a card opening, rows making room).
+    Firm,
+    /// A whole surface arriving (a panel, the bar growing).
+    FirmSlow,
+    /// Rows following the pointer (a live reorder).
+    FirmFast,
+    /// Things that land with a bounce (a dropped tab, a group forming).
+    Springy,
+    /// A small bounce (a button, a chip).
+    SpringyFast,
 }
 
 /// Name and number, like gpui's element ids ("tab", 7).
@@ -164,12 +190,25 @@ fn config(feel: Feel) -> SpringConfig {
         Feel::Hover => HOVER,
         Feel::Press => PRESS,
         Feel::Glide => GLIDE,
+        Feel::Firm => FIRM,
+        Feel::FirmSlow => FIRM_SLOW,
+        Feel::FirmFast => FIRM_FAST,
+        Feel::Springy => SPRINGY,
+        Feel::SpringyFast => SPRINGY_FAST,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dia_presets_convert_to_stiffness_and_damping() {
+        let near = |a: f32, b: f32| (a - b).abs() / b < 0.01;
+        assert!(near(FIRM.stiffness, 631.7) && near(FIRM.damping, 45.24));
+        assert!(near(SPRINGY.stiffness, 503.6) && near(SPRINGY.damping, 28.27));
+        assert!(near(FIRM_FAST.stiffness, 1754.6) && near(FIRM_FAST.damping, 79.59));
+    }
 
     #[test]
     fn settles_on_target() {
