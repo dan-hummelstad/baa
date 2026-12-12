@@ -4,7 +4,7 @@ use baa_model::{SpaceId, Tab, Zone};
 use baa_web::{PageHandle, WebHost};
 use gpui::{div, prelude::*, px, AnyElement, Context, DragMoveEvent, Hsla, MouseButton, SharedString};
 
-use super::{drag::lift, flip::flip_origin, tab_row::favicon, DraggedTab};
+use super::{drag::lift, flip::flip_origin, hover_card::Hovered, tab_row::favicon, DraggedTab};
 use crate::{
     browser::{feel, shadow, tab_title, Browser, List, MenuKind},
     motion::Feel,
@@ -100,7 +100,7 @@ impl<H: WebHost> Browser<H> {
                         this.aim_drop(Some((list, slot + after as usize)), cx);
                     }
                 }));
-            tiles.push(self.flip(("fav", id.0), self.card_target(id, feel(cell, key, cx), cx).flex_1().min_w_0()));
+            tiles.push(self.flip(("fav", id.0), self.card_target(Hovered::Tab(id), feel(cell, key, cx), cx).flex_1().min_w_0()));
         }
         if gap.is_some() {
             tiles.push(gap_tile());

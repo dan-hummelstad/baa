@@ -10,7 +10,7 @@ use gpui::{
     DragMoveEvent, Hsla, MouseButton, SharedString, Transformation,
 };
 
-use super::{rename_in, row_h, DraggedTab, Row};
+use super::{hover_card::Hovered, rename_in, row_h, DraggedTab, Row};
 use crate::{
     browser::{feel, Browser, MenuKind},
     icons::icon,
@@ -101,7 +101,11 @@ impl<H: WebHost> Browser<H> {
                     .border_color(fade(theme.divider, card))
                     .bg(fade(fill, card))
             })
-            .child(self.render_folder_header(folder, shown, look, theme, cx))
+            // Closed, it opens a flyout of its tabs beside the sidebar.
+            .child(match folder.collapsed {
+                true => self.card_target(Hovered::Folder(id), self.render_folder_header(folder, shown, look, theme, cx), cx).into_any_element(),
+                false => self.render_folder_header(folder, shown, look, theme, cx),
+            })
             .when(!rows.is_empty() || error.is_some(), |d| {
                 d.child(
                     div()

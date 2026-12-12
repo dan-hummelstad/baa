@@ -1,5 +1,6 @@
 //! The card beside the tab row the pointer rests on (PLAN-dia.md §2.5, Phase 8): the tab's
-//! title and host, and four of its menu's actions, over the page.
+//! title and host, and four of its menu's actions, over the page. On a closed folder or group
+//! it is the flyout: its tabs, each a click away.
 
 use std::{
     cell::{Cell, RefCell},
@@ -8,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use baa_model::{now, Pane, TabId, Zone};
+use baa_model::{now, FolderId, Pane, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Div, Hsla, Pixels, Point, Stateful, Window};
 
@@ -30,21 +31,33 @@ const OFF: f32 = 6.;
 /// The pointer's path to the card may stray this far above or below it.
 const SLACK: f32 = 12.;
 
+/// A flyout lists this many tabs, then says how many more there are.
+const FLYOUT_ROWS: usize = 8;
+const FLYOUT_ROW_H: f32 = 30.;
+
 const OPEN: Key = ("hover-card", 0);
 const TOP: Key = ("hover-card-top", 0);
 const SWAP: Key = ("hover-card-swap", 0);
+const HEIGHT: Key = ("hover-card-h", 0);
+
+/// What a card is about: a tab's row or tile, or a closed folder or group.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Hovered {
+    Tab(TabId),
+    Folder(FolderId),
+}
 
 #[derive(Default)]
 pub(crate) struct HoverCard {
-    /// Each tab row's bounds at its last paint.
-    rows: Rc<RefCell<HashMap<TabId, Bounds<Pixels>>>>,
+    /// Each row's bounds at its last paint.
+    rows: Rc<RefCell<HashMap<Hovered, Bounds<Pixels>>>>,
     /// The sidebar's bounds at its last paint: the card sits past its edge.
     pub(super) sidebar: Rc<Cell<Bounds<Pixels>>>,
     card: Rc<Cell<Bounds<Pixels>>>,
-    under: Option<TabId>,
-    shown: Option<TabId>,
+    under: Option<Hovered>,
+    shown: Option<Hovered>,
     /// What the card showed before `shown`, fading out.
-    was: Option<TabId>,
+    was: Option<Hovered>,
     up: bool,
     on_card: bool,
     /// Where the pointer left the shown row, while it may be on its way to the card.
@@ -74,11 +87,15 @@ pub(crate) fn card_text(title: &str, url: &str) -> (String, String) {
 }
 
 impl<H: WebHost> Browser<H> {
-    /// `el`, a tab's row or tile, measured for the card and telling it where the pointer is.
-    pub(super) fn card_target(&self, id: TabId, el: impl IntoElement, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// `el`, a tab's row or tile or a closed folder's header, measured for the card and telling
+    /// it where the pointer is.
+    pub(super) fn card_target(&self, id: Hovered, el: impl IntoElement, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = self.hover_card.rows.clone();
         div()
-            .id(("card-target", id.0))
+            .id(match id {
+                Hovered::Tab(t) => ("card-target", t.0),
+                Hovered::Folder(f) => ("flyout-target", f.0),
+            })
             .relative()
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 this.card_row(id, *hovered, window.mouse_position(), cx)
@@ -91,7 +108,7 @@ impl<H: WebHost> Browser<H> {
             )
     }
 
-    fn card_row(&mut self, id: TabId, hovered: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn card_row(&mut self, id: Hovered, hovered: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
         let c = &mut self.hover_card;
         if hovered {
             c.under = Some(id);
@@ -174,7 +191,7 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    fn open_card(&mut self, id: TabId, cx: &mut Context<Self>) {
+    fn open_card(&mut self, id: Hovered, cx: &mut Context<Self>) {
         let Some(row) = self.hover_card.rows.borrow().get(&id).copied() else { return };
         let c = &mut self.hover_card;
         (c.up, c.shown, c.was) = (true, Some(id), None);
@@ -182,6 +199,8 @@ impl<H: WebHost> Browser<H> {
         self.motion.from(TOP, Feel::Firm, top, top);
         self.motion.from(OPEN, Feel::SpringyFast, 0., 1.);
         self.motion.from(SWAP, Feel::Firm, 1., 1.);
+        let h = self.card_height(id);
+        self.motion.from(HEIGHT, Feel::Firm, h, h);
         cx.notify();
     }
 
@@ -224,8 +243,16 @@ impl<H: WebHost> Browser<H> {
             self.motion.to(TOP, Feel::Firm, row_top);
             window.request_animation_frame();
         }
-        let room = f32::from(window.viewport_size().height) - H - 8.;
+        // A flyout and a tab's card differ in height: it springs between them as they crossfade.
+        let target = self.card_height(id);
+        if self.motion.target(HEIGHT, Feel::Firm) != Some(target) {
+            self.motion.to(HEIGHT, Feel::Firm, target);
+            window.request_animation_frame();
+        }
+        let h = self.motion.get(HEIGHT, Feel::Firm);
+        let room = f32::from(window.viewport_size().height) - h - 8.;
         let top = self.motion.get(TOP, Feel::Firm).min(room).max(8.);
+        let c = &self.hover_card;
         let left = f32::from(c.sidebar.get().right()) + OFF;
         let swap = self.motion.get(SWAP, Feel::Firm).clamp(0., 1.);
         let was = c.was.filter(|_| swap < 0.999);
@@ -238,7 +265,8 @@ impl<H: WebHost> Browser<H> {
             .left(px(left))
             .top(px(top + 6. * (1. - open)))
             .w(px(W))
-            .h(px(H))
+            .h(px(h))
+            .overflow_hidden()
             // Pages are native views: only occluding keeps the pointer from them.
             .occlude()
             .opacity(open.clamp(0., 1.))
@@ -257,8 +285,91 @@ impl<H: WebHost> Browser<H> {
         Some(card.into_any_element())
     }
 
-    /// One tab's title, host and actions, laid over the card so two can crossfade.
-    fn card_face(&self, id: TabId, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    fn card_height(&self, id: Hovered) -> f32 {
+        match id {
+            Hovered::Tab(_) => H,
+            Hovered::Folder(f) => {
+                let n = self.session.folder_tabs(f).count();
+                let more = if n > FLYOUT_ROWS { 18. } else { 0. };
+                // Padding, the name, the rows.
+                6. + 32. + FLYOUT_ROW_H * n.min(FLYOUT_ROWS) as f32 + more + 6.
+            }
+        }
+    }
+
+    /// What the card shows for `id`, laid over the card so two can crossfade.
+    fn card_face(&self, id: Hovered, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        match id {
+            Hovered::Tab(id) => self.tab_face(id, theme, cx),
+            Hovered::Folder(id) => self.flyout_face(id, theme, cx),
+        }
+    }
+
+    /// A closed folder's or group's name and its tabs; a click on one shows it.
+    fn flyout_face(&self, id: FolderId, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let folder = self.session.folder(id)?;
+        let tabs: Vec<_> = self.session.folder_tabs(id).collect();
+        let more = tabs.len().saturating_sub(FLYOUT_ROWS);
+        let active = self.active_tab();
+        let rows = tabs.into_iter().take(FLYOUT_ROWS).map(|tab| {
+            let tab_id = tab.id;
+            let key = ("flyout-row", tab_id.0);
+            let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
+            let (title, host) = card_text(tab_title(tab), &tab.url);
+            let image = tab.favicon.as_ref().and_then(|url| self.favicons.get(url)).cloned();
+            let selected = active == Some(tab_id);
+            let row = div()
+                .id(key)
+                .debug_selector(move || format!("flyout-row-{}", tab_id.0))
+                .h(px(FLYOUT_ROW_H))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(r(8.))
+                .bg(crate::theme::fade(surface::line().into(), (h + if selected { 1. } else { 0. }).min(1.)))
+                .when(ascii() && selected, |d| d.border_1().border_color(crate::theme::ascii::frame()))
+                .child(super::tab_row::favicon(image, &title, false, 16. * (1. - 0.1 * p), theme))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(surface::ink()).child(title))
+                .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(tab_id, window, cx)));
+            self.tip(crate::browser::feel(row, key, cx), host, None)
+        });
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .p(px(6.))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(32.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(surface::muted())
+                        .debug_selector(|| "flyout-name".into())
+                        .truncate()
+                        .child(plain_text(&folder.name)),
+                )
+                .children(rows)
+                .when(more > 0, |d| {
+                    d.child(
+                        div()
+                            .h(px(18.))
+                            .px(px(8.))
+                            .text_size(px(11.))
+                            .text_color(surface::muted())
+                            .child(format!("and {more} more")),
+                    )
+                }),
+        )
+    }
+
+    /// One tab's title, host and actions.
+    fn tab_face(&self, id: TabId, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let tab = self.session.tab(id)?;
         let (title, host) = card_text(tab_title(tab), &tab.url);
         let (zone, away, url) = (tab.zone, tab.away_from_pin().is_some(), tab.url.clone());

@@ -9,7 +9,7 @@ use gpui::{
     Hsla, MouseButton, SharedString, StyledImage, Transformation,
 };
 
-use super::{drag::lift, row_h, DraggedTab};
+use super::{drag::lift, hover_card::Hovered, row_h, DraggedTab};
 use crate::{
     browser::{feel, shadow, tab_title, Browser, MenuKind},
     icons::icon,
@@ -189,7 +189,7 @@ impl<H: WebHost> Browser<H> {
                 close_key,
                 cx,
             ));
-        self.card_target(id, feel(row, key, cx), cx)
+        self.card_target(Hovered::Tab(id), feel(row, key, cx), cx)
     }
 
     /// A playing or muted tab's speaker; clicking it mutes or unmutes.

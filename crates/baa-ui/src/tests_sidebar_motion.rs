@@ -351,3 +351,63 @@ fn in_today_the_gap_counts_groups_as_places(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(entries(&b, cx), [Entry::Tab(tabs[0]), Entry::Tab(tabs[3]), Entry::Folder(group)]);
 }
+
+#[gpui::test]
+fn a_closed_group_flies_out_its_tabs_and_a_click_shows_one(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example"], cx);
+    let group = b.update_in(cx, |b, window, cx| {
+        let g = b.session.add_group(&[tabs[1], tabs[2]], "Reading", false).unwrap();
+        b.activate_tab(tabs[0], window, cx);
+        b.session.folder_mut(g).unwrap().collapsed = true;
+        b.sync(window, cx);
+        g
+    });
+    settle(cx);
+    let header = cx.debug_bounds(selector("folder-card:", baa_model::TabId(group.0))).expect("the group's card").top();
+    let at = point(px(60.), header + px(18.));
+    rest_on(cx, at);
+    assert!(card(cx).is_none(), "it waits");
+    wait(cx, DELAY.as_millis() as u64 + 10);
+    settle(cx);
+    let flyout = card(cx).expect("the flyout");
+    assert!(flyout.left() > row_of(cx, tabs[0]).right(), "beside the sidebar");
+    for tab in &tabs[1..] {
+        assert!(cx.debug_bounds(selector("flyout-row-", *tab)).is_some(), "lists {tab:?}");
+    }
+    assert!(cx.debug_bounds(selector("flyout-row-", tabs[0])).is_none(), "only its own tabs");
+    let row = cx.debug_bounds(selector("flyout-row-", tabs[2])).unwrap().center();
+    // Along the wedge to the card, then onto it: it stays.
+    rest_on(cx, point(px(f32::from(flyout.left()) - 4.), row.y));
+    rest_on(cx, row);
+    settle(cx);
+    assert!(card(cx).is_some());
+    cx.simulate_click(row, Modifiers::none());
+    settle(cx);
+    assert_eq!(b.read_with(cx, |b, _| b.active_tab()), Some(tabs[2]));
+}
+
+#[gpui::test]
+fn dragged_into_a_group_the_gap_takes_its_indent_and_the_tab_joins(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example"], cx);
+    let group = b.update_in(cx, |b, window, cx| {
+        let g = b.session.add_group(&[tabs[1], tabs[2]], "Reading", false).unwrap();
+        b.sync(window, cx);
+        g
+    });
+    settle(cx);
+    let loose = row_of(cx, tabs[0]);
+    let card_h = cx.debug_bounds(selector("folder-card:", TabId(group.0))).unwrap().size.height;
+    let at = lower(row_of(cx, tabs[1]));
+    drag_to(cx, tabs[0], at);
+    settle(cx);
+    let gap = cx.debug_bounds("drop-gap").expect("a gap");
+    assert!(gap.left() > loose.left(), "indented as the group's rows are: {gap:?} {loose:?}");
+    let grown = cx.debug_bounds(selector("folder-card:", TabId(group.0))).unwrap().size.height;
+    assert!(grown > card_h, "the card grows to hold it: {grown} {card_h}");
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    let members = b.read_with(cx, |b, _| b.session().folder_tabs(group).map(|t| t.id).collect::<Vec<_>>());
+    assert_eq!(members, [tabs[1], tabs[0], tabs[2]]);
+}
