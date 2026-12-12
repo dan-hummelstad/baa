@@ -81,6 +81,45 @@ impl Session {
         }
     }
 
+    /// A top-level folder or group, whole, to `index` among the pinned top-level folders
+    /// (`pinned`) or among Today's entries, counted without it. Crossing sections pins or unpins
+    /// it first, with their rules: an empty folder stays pinned, a pinned one is the user's. No
+    /// tab leaves it on the way, so no group dissolves.
+    pub fn move_folder(&mut self, id: FolderId, pinned: bool, index: usize) {
+        let Some(f) = self.folder(id).filter(|f| f.parent.is_none()) else { return };
+        let space = f.space;
+        if f.pinned != pinned {
+            match pinned {
+                true => self.pin_folder(id),
+                false => self.unpin_folder(id),
+            }
+            if self.folder(id).is_none_or(|f| f.pinned != pinned) {
+                return;
+            }
+        }
+        if pinned {
+            let i = self.folders.iter().position(|f| f.id == id).expect("found above");
+            let folder = self.folders.remove(i);
+            let mut peers = self.folders.iter().enumerate().filter(|(_, f)| f.space == space && f.parent.is_none() && f.pinned);
+            let at = match peers.nth(index) {
+                Some((at, _)) => at,
+                None => self.folders.iter().rposition(|f| f.space == space && f.parent.is_none() && f.pinned).map_or(self.folders.len(), |i| i + 1),
+            };
+            self.folders.insert(at, folder);
+            return;
+        }
+        let mut order = Vec::new();
+        self.folder_order(id, &mut order);
+        let (moving, rest): (Vec<Tab>, Vec<Tab>) =
+            std::mem::take(&mut self.tabs).into_iter().partition(|t| t.folder.is_some_and(|f| order.contains(&f)));
+        self.tabs = rest;
+        let at = self.today_heads(space).get(index).copied();
+        let at = at
+            .or_else(|| self.tabs.iter().rposition(|t| t.space == space && t.zone == Zone::Today).map(|i| i + 1))
+            .unwrap_or(self.tabs.len());
+        self.tabs.splice(at..at, moving);
+    }
+
     fn set_folder_pinned(&mut self, id: FolderId, pinned: bool) {
         let Some(f) = self.folder(id).filter(|f| f.live.is_none() && f.pinned != pinned) else { return };
         let space = f.space;
@@ -293,6 +332,39 @@ mod tests {
         let empty = s.add_folder(sp, "Empty");
         s.unpin_folder(empty);
         assert!(s.folder(empty).unwrap().pinned, "an empty folder has nowhere to stand in Today");
+    }
+
+    #[test]
+    fn a_folder_or_group_moves_whole_within_and_between_sections() {
+        let (mut s, sp, [a, b, _]) = three();
+        s.open_tab(sp, "d", 0);
+        let g = s.add_group(&[b, a], "G", true).unwrap();
+        assert_eq!(today(&s, sp), ["d", "c", "[b a]"]);
+        s.move_folder(g, false, 0);
+        assert_eq!(today(&s, sp), ["[b a]", "d", "c"]);
+        s.move_folder(g, false, 1);
+        assert_eq!(today(&s, sp), ["d", "[b a]", "c"]);
+        s.move_folder(g, false, usize::MAX);
+        assert_eq!(today(&s, sp), ["d", "c", "[b a]"]);
+        assert!(s.folder(g).unwrap().auto, "an auto group of two survives every move");
+
+        let p = s.add_folder(sp, "P");
+        let q = s.add_folder(sp, "Q");
+        let pinned = |s: &Session| s.subfolders(sp, None).filter(|f| f.pinned).map(|f| f.name.clone()).collect::<Vec<_>>();
+        s.move_folder(q, true, 0);
+        assert_eq!(pinned(&s), ["Q", "P"]);
+        s.move_folder(g, true, 1);
+        assert_eq!(pinned(&s), ["Q", "G", "P"], "dropped among the pinned folders, it is pinned");
+        let f = s.folder(g).unwrap();
+        assert!(f.pinned && !f.auto && s.tab(a).unwrap().zone == Zone::Pinned);
+        assert_eq!(today(&s, sp), ["d", "c"]);
+        s.move_folder(g, false, 1);
+        assert_eq!(today(&s, sp), ["d", "[b a]", "c"], "and back in Today, a group where it was dropped");
+        s.move_folder(p, false, 0);
+        assert!(s.folder(p).unwrap().pinned, "an empty folder has nowhere to stand in Today");
+        let sub = s.add_subfolder(q, "Sub").unwrap();
+        s.move_folder(sub, true, 0);
+        assert_eq!(s.folder(sub).unwrap().parent, Some(q), "a subfolder travels only with its parent");
     }
 
     #[test]

@@ -596,6 +596,11 @@ mod tests {
         s.pin_folder(g);
         saved(&s);
         s.unpin_folder(g);
+        s.move_folder(g, false, usize::MAX);
+        saved(&s);
+        s.move_folder(g, true, 0);
+        saved(&s);
+        s.move_folder(g, false, 0);
         let auto = s.add_group(&[c, a], "Hidden auto", true).unwrap();
         s.close_tab(c, 4);
         assert!(s.folder(auto).is_none(), "dissolved");
