@@ -182,6 +182,60 @@ fn the_button_runs_the_selected_row_and_follows_it(cx: &mut TestAppContext) {
     assert_eq!(urls(&b, cx), ["https://github.com/"]);
 }
 
+/// Frames only draw when asked under test: half a second of them, so springs settle.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..15 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> gpui::Bounds<gpui::Pixels> {
+    cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+#[gpui::test]
+fn address_mode_grows_out_of_the_field_with_its_text_in_place(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    open("a.example", cx);
+    settle(cx);
+    let rect = bounds(cx, "address");
+    let host = bounds(cx, "address-host");
+    cx.simulate_keystrokes("secondary-l");
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert_eq!(bounds(cx, "command-bar"), rect, "it starts as the field");
+    settle(cx);
+    let card = bounds(cx, "command-bar");
+    assert!(card.left() < rect.left() && card.right() >= rect.right() && card.top() <= rect.top() && card.bottom() > rect.bottom());
+    let input = bounds(cx, "bar-input");
+    assert_eq!(input.left(), host.left(), "the text starts where the host did");
+    assert_eq!(input.center().y, rect.center().y, "on the same line");
+    assert_eq!(field(&b, cx), ("https://a.example/".into(), 0..18), "the full URL, selected");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(cx.debug_bounds("command-bar").is_none(), "back into the field");
+    assert_eq!(bounds(cx, "address-host"), host);
+}
+
+#[gpui::test]
+fn with_no_address_drawn_the_address_bar_floats(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    open("a.example", cx);
+    b.update_in(cx, |b, window, cx| {
+        b.address_geometry.set(None);
+        b.open_bar(crate::command_bar::Mode::Address, window, cx);
+    });
+    settle(cx);
+    assert!(cx.debug_bounds("bar-input").is_none());
+    assert!(bounds(cx, "command-bar").top() > bounds(cx, "address").bottom() + gpui::px(40.), "the floating place");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("b.example");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(urls(&b, cx), ["https://b.example/"], "in place");
+}
+
 // Security: the completion is URL handling (CLAUDE.md, security invariants).
 
 #[gpui::test]

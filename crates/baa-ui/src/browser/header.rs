@@ -9,7 +9,7 @@ use std::time::Duration;
 
 /// Between the address field and the card's edges, and between the header's parts.
 const FIELD_INSET: f32 = 6.;
-pub(super) const FIELD_RADIUS: f32 = 8.;
+pub(crate) const FIELD_RADIUS: f32 = 8.;
 const TEXT_SIZE: f32 = 13.;
 
 /// The address field and where its first glyph starts, in window coordinates, as last

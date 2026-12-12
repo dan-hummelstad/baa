@@ -9,7 +9,7 @@ use crate::{
     pages::{self, Page},
     settings::Row as SettingRow,
 };
-use baa_model::{HistoryItem, Session, Settings, SpaceId, TabId};
+use baa_model::{FolderId, HistoryItem, Session, Settings, SpaceId, TabId};
 use baa_web::{Suggestion, WebHost};
 use gpui::{Context, Modifiers, SharedString, Window};
 
@@ -282,6 +282,10 @@ pub struct Bar {
     /// The last edit typed a character, so the field may complete it.
     may_complete: bool,
     face: Face,
+    /// "New Tab in Group": the tab this bar opens goes at the end of this group or folder.
+    pub(crate) group: Option<FolderId>,
+    /// Grows out of the header's address field instead of floating (`anchor`).
+    anchored: bool,
 }
 
 impl Bar {
@@ -307,7 +311,16 @@ impl Bar {
                 fade: Spring::feel(Feel::Firm, 1.),
                 width: Spring::feel(Feel::Firm, 0.),
             },
+            group: None,
+            anchored: false,
         }
+    }
+
+    /// Opens out of the header's address field, on a spring for a surface this size.
+    pub(crate) fn anchor(&mut self) {
+        self.anchored = true;
+        self.scale = Spring::feel(Feel::FirmSlow, 0.);
+        self.scale.set_target(1.);
     }
 
     pub(crate) fn rows(&self, session: &Session, settings: &Settings, mail: bool) -> Vec<Row> {
@@ -797,10 +810,15 @@ fn submit<H: WebHost>(
     let Some(bar) = this.bar.as_ref() else { return };
     let in_place = bar.mode == Mode::Address;
     let typed = bar.typed.trim().to_string();
+    let group = bar.group;
+    let go = move |this: &mut Browser<H>, url: &str, window: &mut Window, cx: &mut Context<Browser<H>>| match (group, this.session.active_space()) {
+        (Some(group), Some(space)) if !in_place => this.open_tab_in(space, url, Some(group), window, cx),
+        _ => this.navigate(url, in_place, window, cx),
+    };
     if mods.secondary() && mods.shift && !typed.is_empty() {
         let url = search_url(&this.settings, &typed);
         this.close_overlays(window, cx);
-        return this.navigate(&url, in_place, window, cx);
+        return go(this, &url, window, cx);
     }
     let rows = bar.rows(&this.session, &this.settings, this.mail_here());
     let Some(row) = rows.into_iter().nth(row.unwrap_or(bar.selected)) else {
@@ -815,12 +833,12 @@ fn submit<H: WebHost>(
         return this.activate_tab(id, window, cx);
     }
     match row.item {
-        Item::Open(url) => this.navigate(&url, in_place, window, cx),
+        Item::Open(url) => go(this, &url, window, cx),
         Item::Command(c) => this.run_command(c, window, cx),
         // Return goes to an open tab's page; ⌘↩ switches to the tab (above).
         Item::Tab(id) => {
             if let Some(url) = this.session.tab(id).map(|t| t.url.clone()) {
-                this.navigate(&url, in_place, window, cx);
+                go(this, &url, window, cx);
             }
         }
         Item::Archived(id) => {
@@ -828,7 +846,7 @@ fn submit<H: WebHost>(
             this.sync(window, cx);
         }
         Item::Space(id, _) => this.activate_space(id, window, cx),
-        Item::Page(page) => this.navigate(page.url, in_place, window, cx),
+        Item::Page(page) => go(this, page.url, window, cx),
         Item::Setting(r) => this.open_settings_at(Some(r.tab), Some(r.id), cx),
         Item::Env(label) => this.switch_env(Some(&label), window, cx),
         // Dispatched from where close_overlays put the focus, as its shortcut would be.

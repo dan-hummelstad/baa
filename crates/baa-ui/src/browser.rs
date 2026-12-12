@@ -62,7 +62,7 @@ mod tests_live;
 mod tests_toss;
 #[cfg(test)]
 mod tests_m3_page;
-pub(crate) use header::Tip;
+pub(crate) use header::{AddressGeometry, Tip, FIELD_RADIUS};
 #[cfg(test)]
 pub(crate) use header::{address_parts, clean_title, AddressState};
 #[cfg(test)]
@@ -212,8 +212,6 @@ pub struct Browser<H: WebHost> {
     pub(crate) folder_motion: HashMap<FolderId, Spring>,
     /// Groups the on-device model is naming: their headers shimmer where the name goes.
     pub(crate) naming: HashSet<FolderId>,
-    /// "New Tab in Group": the tab the bar opens next goes into this group or folder.
-    pub(crate) new_tab_in: Option<FolderId>,
     /// Why a live folder's last refresh failed.
     pub(crate) live_errors: HashMap<FolderId, String>,
     /// When each live folder last fetched, and everything it got (hidden repos included,
@@ -509,7 +507,6 @@ impl<H: WebHost> Browser<H> {
             renaming_folder: None,
             folder_motion: HashMap::new(),
             naming: HashSet::new(),
-            new_tab_in: None,
             live_errors: HashMap::new(),
             live_fetched: HashMap::new(),
             live_items: HashMap::new(),
@@ -1084,14 +1081,18 @@ impl<H: WebHost> Browser<H> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_tab_in(space, url, None, window, cx);
+    }
+
+    /// A new tab for `url`, at the end of `folder` when one is given.
+    pub(crate) fn open_tab_in(&mut self, space: SpaceId, url: &str, folder: Option<FolderId>, window: &mut Window, cx: &mut Context<Self>) {
         self.session.set_active_space(space);
         if self.open_own_page(url, window, cx) {
             return;
         }
         let id = self.session.open_tab(space, url, now());
-        // Only the bar that was opened for the group, and has just closed, puts a tab in it.
-        if let Some(group) = self.new_tab_in.take().filter(|_| self.closing_bar.is_some()) {
-            self.session.move_to_folder(id, group, usize::MAX);
+        if let Some(folder) = folder {
+            self.session.move_to_folder(id, folder, usize::MAX);
         }
         self.sync(window, cx);
     }
@@ -1140,17 +1141,17 @@ impl<H: WebHost> Browser<H> {
     }
 
     pub(crate) fn open_bar(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_tab_in = None;
-        let field = match mode {
-            Mode::Address => TextField::selected(
-                self.active_tab()
-                    .and_then(|id| self.session.tab(id))
-                    .map(|t| t.url.clone())
-                    .unwrap_or_default(),
-            ),
-            Mode::NewTab | Mode::History => TextField::default(),
-        };
+        let mut field = TextField::default();
+        if mode == Mode::Address {
+            let url = self.active_tab().and_then(|id| self.session.tab(id)).map(|t| t.url.clone()).unwrap_or_default();
+            // All of it selected with the caret at its start, so a long URL does not scroll
+            // its start, which sits where the host did, out of place.
+            field.show(url, 0);
+        }
         let mut bar = Bar::new(mode, field);
+        if mode == Mode::Address && self.address_geometry.get().is_some() {
+            bar.anchor();
+        }
         bar.keyed = command_bar::keyed(window, &self.page_focus(cx), cx);
         self.bar = Some(bar);
         command_bar::refresh_history(self);

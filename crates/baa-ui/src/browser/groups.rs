@@ -99,7 +99,9 @@ impl<H: WebHost> Browser<H> {
         }
         self.set_folder_open(folder, true);
         self.open_bar(Mode::NewTab, window, cx);
-        self.new_tab_in = Some(folder);
+        if let Some(bar) = &mut self.bar {
+            bar.group = Some(folder);
+        }
     }
 
     /// ⌥⌘T: a new tab in the group or folder the shown tab is in; ⌘T's bar otherwise.
