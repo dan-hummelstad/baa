@@ -9,6 +9,7 @@ publish = false
 gpui.workspace = true
 baa-model.workspace = true
 baa-mail.workspace = true
+baa-ondevice.workspace = true
 baa-web.workspace = true
 anyhow.workspace = true
 log.workspace = true

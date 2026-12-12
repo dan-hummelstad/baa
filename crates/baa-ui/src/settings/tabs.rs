@@ -35,6 +35,17 @@ fn all_engines(s: &Settings) -> Vec<SearchEngine> {
         .collect()
 }
 
+fn group_names_detail(status: baa_ondevice::ModelStatus) -> &'static str {
+    use baa_ondevice::ModelStatus::*;
+    match status {
+        Available => "Apple's on-device model reads the tabs' sites and titles; nothing leaves this Mac. Off, or in a private window, groups are named from their sites.",
+        NotEligible => "This Mac cannot run Apple Intelligence, so groups are named from their sites and titles.",
+        AppleIntelligenceOff => "Turn on Apple Intelligence in System Settings; until then groups are named from their sites and titles.",
+        NotReady => "Apple Intelligence is still downloading; until it is ready, groups are named from their sites and titles.",
+        Unavailable => "Apple's on-device model needs macOS 26 or later; without it, groups are named from their sites and titles.",
+    }
+}
+
 /// Keys as chips: ⌘ ⇧ M.
 pub(super) fn key_chips(keys: Vec<SharedString>) -> AnyElement {
     let chip = |k| div().h(px(20.)).min_w(px(20.)).px(px(6.)).flex().items_center().justify_center().rounded(r(5.)).bg(surface::key()).text_size(px(11.5)).text_color(surface::icon()).child(k);
@@ -117,6 +128,18 @@ impl<H: WebHost> SettingsView<H> {
                 "",
                 self.segments("pref-peek", labels(&[(true, "Peek"), (false, "New tab")]), s.peek_links, |v, s| s.peek_links = v, cx),
             ),
+            self.section("Tab groups"),
+            self.row(
+                "link_groups",
+                "Or makes a group of the two, named for what they have in common.",
+                self.toggle("pref-link-groups", s.groups.link_groups, |s, v| s.groups.link_groups = v, cx),
+            ),
+            self.row(
+                "group_names",
+                group_names_detail(baa_ondevice::status()),
+                self.toggle("pref-group-names", s.groups.name_on_mac, |s, v| s.groups.name_on_mac = v, cx),
+            ),
+            self.row("group_emoji", "", self.toggle("pref-group-emoji", s.groups.emoji, |s, v| s.groups.emoji = v, cx)),
             self.section("Media"),
             self.row(
                 "auto_pip",

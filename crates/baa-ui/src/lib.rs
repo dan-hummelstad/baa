@@ -50,6 +50,8 @@ mod tests_hover;
 mod tests_extensions;
 #[cfg(test)]
 mod tests_mail;
+#[cfg(test)]
+mod tests_autogroup;
 
 pub use agent::{AgentPeer, AgentSwitch};
 pub use browser::Browser;

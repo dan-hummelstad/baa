@@ -638,6 +638,7 @@ dependencies = [
  "anyhow",
  "baa-mail",
  "baa-model",
+ "baa-ondevice",
  "baa-web",
  "base64 0.22.1",
  "futures",

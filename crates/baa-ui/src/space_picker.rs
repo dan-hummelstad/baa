@@ -614,6 +614,28 @@ static EMOJI: LazyLock<Vec<(&'static str, Vec<Emoji>)>> = LazyLock::new(|| {
     groups
 });
 
+/// The emoji a tab group shows: the model's when it is one of the picker's, and for a name made
+/// by rule, the emoji outside faces and people whose name shares the most words with it.
+#[cfg_attr(not(test), expect(dead_code, reason = "Phase 6 names groups with it"))]
+pub(crate) fn group_emoji(name: &str, from_model: Option<&str>, by_model: bool) -> Option<&'static str> {
+    let all = || EMOJI.iter().flat_map(|(_, list)| list.iter());
+    if by_model {
+        let bare = |s: &str| s.trim().replace('\u{FE0F}', "");
+        let want = bare(from_model?);
+        return all().find(|e| bare(e.glyph) == want).map(|e| e.glyph);
+    }
+    let words = |s: &'static str| s.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3 && !matches!(*w, "the" | "and" | "for" | "with" | "from"));
+    let wanted: Vec<String> = name.split(|c: char| !c.is_alphanumeric()).map(str::to_lowercase).collect();
+    EMOJI
+        .iter()
+        .filter(|(group, _)| !matches!(*group, "Smileys & Emotion" | "People & Body"))
+        .flat_map(|(_, list)| list.iter())
+        .map(|e| (words(e.name).filter(|w| wanted.contains(&w.to_lowercase())).count(), e.glyph))
+        .filter(|(hits, _)| *hits > 0)
+        .min_by_key(|(hits, _)| std::cmp::Reverse(*hits))
+        .map(|(_, glyph)| glyph)
+}
+
 const COLS: usize = 9;
 const CELL: f32 = 32.;
 
