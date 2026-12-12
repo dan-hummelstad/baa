@@ -6,6 +6,7 @@ members = [
   "crates/baa-web",
   "crates/baa-model",
   "crates/baa-mail",
+  "crates/baa-ondevice",
   "crates/baa-privacy",
   "crates/baa-chromium",
   "xtask",
@@ -26,6 +27,7 @@ baa-ui = { path = "crates/baa-ui" }
 baa-web = { path = "crates/baa-web" }
 baa-model = { path = "crates/baa-model" }
 baa-mail = { path = "crates/baa-mail" }
+baa-ondevice = { path = "crates/baa-ondevice" }
 baa-privacy = { path = "crates/baa-privacy" }
 log = "0.4"
 env_logger = "0.11"

@@ -28,6 +28,7 @@ Read PLAN.md first; it is the spec. Sections are referenced as §N.
 - `vendor/gpui_apple`  baa-web orchestrator
 - `crates/baa-ui`      GPUI views, theme, motion
 - `crates/baa-mail`    mail: accounts, sync, `mail.db`, MIME, send, codes (no gpui); with `crates/baa-ui/src/mail` (the mail views): mail orchestrator. Spec: `PLAN-mail.md`
+- `crates/baa-ondevice` the bridge to Apple's on-device model (mail categories, group names): mail orchestrator
 - `crates/baa`         app shell wiring (integration orchestrator only)
 - `.github/`, `xtask/` CI/release orchestrator only
 - Root `Cargo.toml` `[workspace.dependencies]`: add a dep there only if two crates need it; otherwise in your crate.

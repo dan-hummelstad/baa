@@ -7,6 +7,9 @@ use std::{
     time::Duration,
 };
 
+pub use baa_ondevice::{status as model_status, ModelStatus};
+use baa_ondevice::Categorized;
+
 use crate::{store::Store, sync::Shared, AccountId, Event, Mail, MessageId, ThreadId};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -37,18 +40,6 @@ pub(crate) enum By {
     Rule = 0,
     Model = 1,
     User = 2,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModelStatus {
-    Available,
-    /// No Apple silicon, or Apple Intelligence is not offered in the Mac's region.
-    NotEligible,
-    /// macOS 26 only: on 27 it cannot be turned off.
-    AppleIntelligenceOff,
-    NotReady,
-    /// Before macOS 26, a build without the bridge, or a reason this baa does not know.
-    Unavailable,
 }
 
 pub(crate) enum Answer {
@@ -201,56 +192,21 @@ fn run(store: Store, shared: &Shared, wake: Receiver<()>) {
 
 pub(crate) type Waiting = (MessageId, AccountId, String);
 
-#[cfg(baa_model)]
-mod apple {
-    use super::{Answer, Category, ModelStatus};
-
-    extern "C" {
-        fn baa_model_status() -> i32;
-        fn baa_should_wait() -> i32;
-        fn baa_categorize(prompt: *const std::ffi::c_char, timeout_ms: i32) -> i32;
+fn apple_categorize(prompt: &str) -> Answer {
+    if baa_ondevice::status() != ModelStatus::Available || baa_ondevice::should_wait() {
+        return Answer::Wait;
     }
-
-    pub(crate) fn status() -> ModelStatus {
-        // SAFETY: no arguments; the bridge checks the OS version itself.
-        match unsafe { baa_model_status() } {
-            0 => ModelStatus::Available,
-            1 => ModelStatus::NotEligible,
-            2 => ModelStatus::AppleIntelligenceOff,
-            3 => ModelStatus::NotReady,
-            _ => ModelStatus::Unavailable,
-        }
+    match baa_ondevice::categorize(prompt, Duration::from_secs(5)) {
+        Categorized::Primary => Answer::Is(Category::Primary),
+        Categorized::Social => Answer::Is(Category::Social),
+        Categorized::Promotions => Answer::Is(Category::Promotions),
+        Categorized::RateLimited => Answer::Wait,
+        Categorized::Failed => Answer::Failed,
     }
-
-    pub(crate) fn categorize(prompt: &str) -> Answer {
-        // SAFETY: no arguments.
-        if status() != ModelStatus::Available || unsafe { baa_should_wait() } != 0 {
-            return Answer::Wait;
-        }
-        let Ok(prompt) = std::ffi::CString::new(prompt.replace('\0', "")) else { return Answer::Failed };
-        // SAFETY: `prompt` is a valid C string that outlives the call, which copies it.
-        match unsafe { baa_categorize(prompt.as_ptr(), 5000) } {
-            0 => Answer::Is(Category::Primary),
-            1 => Answer::Is(Category::Social),
-            2 => Answer::Is(Category::Promotions),
-            -2 => Answer::Wait,
-            _ => Answer::Failed,
-        }
-    }
-}
-
-pub fn model_status() -> ModelStatus {
-    #[cfg(baa_model)]
-    return apple::status();
-    #[cfg(not(baa_model))]
-    ModelStatus::Unavailable
 }
 
 pub(crate) fn apple_model() -> Option<Model> {
-    #[cfg(baa_model)]
-    return Some(Box::new(apple::categorize));
-    #[cfg(not(baa_model))]
-    None
+    baa_ondevice::BRIDGED.then(|| Box::new(apple_categorize) as Model)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ test-support = []
 
 [dependencies]
 baa-model.workspace = true
+baa-ondevice.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true

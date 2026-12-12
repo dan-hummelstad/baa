@@ -596,6 +596,7 @@ name = "baa-mail"
 version = "0.4.0"
 dependencies = [
  "baa-model",
+ "baa-ondevice",
  "base64 0.22.1",
  "chrono",
  "imap-next",
@@ -621,6 +622,10 @@ dependencies = [
  "serde_json",
  "url",
 ]
+
+[[package]]
+name = "baa-ondevice"
+version = "0.4.0"
 
 [[package]]
 name = "baa-privacy"
