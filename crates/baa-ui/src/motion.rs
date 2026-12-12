@@ -115,8 +115,6 @@ impl Spring {
 }
 
 /// What a keyed spring animates; picks its feel.
-// ponytail: Dia's presets are allowed unused while the PLAN-dia lanes land; drop the allow after.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Feel {
     Hover,
