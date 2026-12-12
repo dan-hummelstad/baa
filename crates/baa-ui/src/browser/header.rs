@@ -321,11 +321,12 @@ impl<H: WebHost> Browser<H> {
         }
         .relative()
         .child(first_glyph)
-        // A new host fades in; the id changes with it, so the animation restarts.
+        // A new host fades in; the id changes with it, so the animation restarts. It does not
+        // slide: the command bar puts its text where the host's first glyph is.
         .with_animation(
             ElementId::Name(format!("host:{host}").into()),
             Animation::new(Duration::from_millis(220)).with_easing(gpui::ease_out_quint()),
-            |d, t| d.opacity(t).ml(px(4. * (1. - t))),
+            |d, t| d.opacity(t),
         );
         let dim = |text: String, selector: &'static str| {
             div().absolute().inset_0().flex().items_center().child(
