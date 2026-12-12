@@ -87,7 +87,6 @@ fn pinned_by_default() -> bool {
 }
 
 impl Folder {
-    /// The zone of the tabs it holds.
     pub fn zone(&self) -> Zone {
         if self.pinned {
             Zone::Pinned

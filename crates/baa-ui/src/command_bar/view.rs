@@ -409,7 +409,6 @@ fn grown(g: &AddressGeometry, t: f32, rows: usize, window_w: f32) -> Grown {
     }
 }
 
-/// The button's text: the verb and the Return key.
 fn label(verb: &str) -> String {
     if crate::theme::ascii() {
         format!("[ {} ↵ ]", verb.to_uppercase())
@@ -418,7 +417,6 @@ fn label(verb: &str) -> String {
     }
 }
 
-/// How wide `text` is drawn in the button's font.
 fn text_width(window: &Window, text: &str, size: f32) -> f32 {
     let mut font = window.text_style().font();
     font.weight = FontWeight::MEDIUM;

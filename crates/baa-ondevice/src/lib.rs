@@ -17,7 +17,6 @@ pub enum ModelStatus {
     Unavailable,
 }
 
-/// Whether this build has the bridge at all.
 pub const BRIDGED: bool = cfg!(baa_model);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

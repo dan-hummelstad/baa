@@ -46,7 +46,6 @@ impl Session {
         id
     }
 
-    /// The tabs in `id` and in the folders under it.
     pub fn subtree_tabs(&self, id: FolderId) -> impl Iterator<Item = &Tab> {
         let mut order = Vec::new();
         self.folder_order(id, &mut order);

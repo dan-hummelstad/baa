@@ -54,7 +54,6 @@ impl Shown {
         Self { view, at, _dismiss: sub }
     }
 
-    /// The emoji picker for a folder or group's icon.
     pub(crate) fn folder_icon<H: WebHost, T: 'static>(
         browser: &Entity<Browser<H>>,
         folder: &Folder,

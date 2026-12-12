@@ -106,7 +106,6 @@ pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
   check();
 })"#;
 
-/// The bar's page colour: the page asked about, what it last said, and what is shown.
 #[derive(Default)]
 pub(crate) struct TopColor {
     /// Bumped by every question; an answer to an older one is dropped.

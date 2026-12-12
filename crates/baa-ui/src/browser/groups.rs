@@ -83,7 +83,6 @@ impl<H: WebHost> Browser<H> {
     }
 }
 
-/// What the user does to a folder or group (PLAN-dia.md Phase 5).
 impl<H: WebHost> Browser<H> {
     /// A group of `tab` where it is, named in place.
     pub(crate) fn new_group(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {

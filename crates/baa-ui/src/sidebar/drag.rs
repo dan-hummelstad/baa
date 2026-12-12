@@ -35,7 +35,6 @@ const LEAN: Key = ("drag-lean", 0);
 /// starts.
 type Held = Rc<Cell<Option<(Entry, Point<Pixels>)>>>;
 
-/// What the drag in progress has done so far.
 #[derive(Default)]
 pub(crate) struct DragState {
     split_shown: bool,
@@ -103,7 +102,6 @@ impl<H: WebHost> Browser<H> {
         self.drag.last_move = Some((at.x, now));
     }
 
-    /// What is being dragged, while it is.
     pub(super) fn dragging(&self, cx: &App) -> Option<Entry> {
         self.drag.held.get().map(|(e, _)| e).filter(|_| cx.has_active_drag())
     }
@@ -250,7 +248,6 @@ impl<H: WebHost> Browser<H> {
         self.sync(window, cx);
     }
 
-    /// The empty place the dragged row would take, `h` tall.
     pub(super) fn drop_gap(&self, key: FlipKey, h: f32, theme: &Theme) -> Row {
         let el = div()
             .debug_selector(|| "drop-gap".into())

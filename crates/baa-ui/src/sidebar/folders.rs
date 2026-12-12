@@ -21,7 +21,6 @@ use crate::{
 /// A card's header is taller than a row (Dia: 42 to a row's 37).
 const CARD_HEADER_EXTRA: f32 = 6.;
 
-/// How a folder draws at this frame.
 #[derive(Clone, Copy)]
 struct Look {
     /// How open it is, on its spring.

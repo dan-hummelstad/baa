@@ -1080,7 +1080,6 @@ impl<H: WebHost> Browser<H> {
         self.open_tab_in(space, url, None, window, cx);
     }
 
-    /// A new tab for `url`, at the end of `folder` when one is given.
     pub(crate) fn open_tab_in(&mut self, space: SpaceId, url: &str, folder: Option<FolderId>, window: &mut Window, cx: &mut Context<Self>) {
         self.session.set_active_space(space);
         if self.open_own_page(url, window, cx) {

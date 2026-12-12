@@ -416,7 +416,6 @@ fn card_of(cx: &mut VisualTestContext, folder: FolderId) -> Bounds<Pixels> {
     cx.debug_bounds(selector("folder-card:", TabId(folder.0))).unwrap_or_else(|| panic!("no card for {folder:?}"))
 }
 
-/// A point on a folder's header.
 fn header_of(cx: &mut VisualTestContext, folder: FolderId) -> Point<Pixels> {
     let card = card_of(cx, folder);
     point(card.left() + px(40.), card.top() + px(18.))

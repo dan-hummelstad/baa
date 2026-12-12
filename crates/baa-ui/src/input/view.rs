@@ -13,7 +13,6 @@ impl TextField {
         self.render_with(false, focused, placeholder, text, dim, selection, text)
     }
 
-    /// [`render`](Self::render) with a caret of its own colour.
     pub fn render_with_caret(
         &self,
         focused: bool,

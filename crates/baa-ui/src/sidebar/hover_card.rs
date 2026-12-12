@@ -398,7 +398,6 @@ impl<H: WebHost> Browser<H> {
         )
     }
 
-    /// One tab's title, host and actions.
     fn tab_face(&self, id: TabId, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         let tab = self.session.tab(id)?;
         let (title, host) = card_text(tab_title(tab), &tab.url);
