@@ -52,6 +52,8 @@ mod tests_extensions;
 mod tests_mail;
 #[cfg(test)]
 mod tests_autogroup;
+#[cfg(test)]
+mod tests_bar;
 
 pub use agent::{AgentPeer, AgentSwitch};
 pub use browser::Browser;

@@ -667,7 +667,7 @@ impl<H: WebHost> Browser<H> {
         self.reveal_w.set_target(self.sidebar_width());
         // Retargeted before the tick, so a key press that moves the selection asks for a frame.
         if let Some(bar) = &self.bar {
-            self.motion.to(("bar-sel", 0), Feel::Glide, bar.selected as f32);
+            self.motion.to(("bar-sel", 0), Feel::Firm, bar.selected as f32);
         }
         for spring in [
             &mut self.sidebar_w,
@@ -682,10 +682,10 @@ impl<H: WebHost> Browser<H> {
             moving |= peek.open.tick(dt, reduce);
         }
         if let Some(bar) = &mut self.bar {
-            moving |= bar.scale.tick(dt, reduce);
+            moving |= bar.tick(dt, reduce);
         }
         if let Some(bar) = &mut self.closing_bar {
-            let more = bar.scale.tick(dt, reduce);
+            let more = bar.tick(dt, reduce);
             moving |= more;
             if !more {
                 self.closing_bar = None;

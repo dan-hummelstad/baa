@@ -3,26 +3,26 @@
 //! tabs, Spaces and quick commands, each with its keyboard shortcut. Every action the keymap
 //! binds can be typed too, where it would run.
 
-use crate::theme::r;
+use std::cell::RefCell;
+
 use crate::{
     pages::{self, Page},
     settings::Row as SettingRow,
 };
 use baa_model::{HistoryItem, Session, Settings, SpaceId, TabId};
 use baa_web::{Suggestion, WebHost};
-use gpui::{div, prelude::*, px, relative, Context, Hsla, SharedString, Window};
+use gpui::{Context, Modifiers, SharedString, Window};
 
 use crate::{
     actions,
-    browser::{feel, host_of, shadow, tab_title, Browser},
+    browser::{host_of, tab_title, Browser},
     fuzzy,
-    icons::icon,
     input::{Key, TextField},
     motion::{Feel, Spring},
-    theme::{fade, mix, surface, Theme},
 };
 
 mod keys;
+mod view;
 pub(crate) use keys::{chips, keyed, stroke_chips, Keyed};
 
 const MAX_ROWS: usize = 9;
@@ -35,7 +35,6 @@ const MAX_EXTRA: usize = 3;
 const MAX_HISTORY: usize = 3;
 /// Typing pauses this long before asking the search engine.
 const SUGGEST_DELAY: std::time::Duration = std::time::Duration::from_millis(120);
-const WIDTH: f32 = 660.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mode {
@@ -218,6 +217,47 @@ pub(crate) struct Row {
     pub suggestion: bool,
     /// A page from history (drawn with the clock).
     pub history: bool,
+    /// The open tab that already shows this page.
+    pub open: Option<TabId>,
+}
+
+impl Row {
+    fn searches(&self) -> bool {
+        matches!(self.item, Item::Open(_)) && (self.suggestion || self.detail.starts_with("— Search"))
+    }
+
+    /// The open tab ⌘↩ switches to.
+    fn tab(&self) -> Option<TabId> {
+        match self.item {
+            Item::Tab(id) => Some(id),
+            _ => self.open,
+        }
+    }
+}
+
+/// A row's icon: the input's follows the selected row.
+#[derive(Clone, Debug, PartialEq)]
+enum Lead {
+    Icon(&'static str),
+    Favicon(String),
+    Emoji(String),
+}
+
+/// The input's icon and the button's label for the selected row, and the button's width.
+#[derive(Clone, Debug, PartialEq)]
+struct Look {
+    lead: Lead,
+    verb: SharedString,
+    width: f32,
+}
+
+/// `want` is what the last frame drew for; `tick` fades from `was` to `now` and slides the width.
+struct Face {
+    want: RefCell<Option<Look>>,
+    now: Option<Look>,
+    was: Option<Look>,
+    fade: Spring,
+    width: Spring,
 }
 
 pub struct Bar {
@@ -225,13 +265,20 @@ pub struct Bar {
     pub field: TextField,
     pub selected: usize,
     pub scale: Spring,
-    /// Chrome's omnibox matches for `field`, once they arrive (history, searches, calculator).
+    /// Chrome's omnibox matches for what was typed, once they arrive (history, searches, calculator).
     pub matches: Vec<Suggestion>,
-    /// History mode: visited pages matching `field`, from baa-model.
+    /// History mode: visited pages matching what was typed, from baa-model.
     pub history: Vec<HistoryItem>,
     pub keyed: Vec<Keyed>,
     /// Bumped per edit, so a late answer for older text is dropped.
     seq: u64,
+    /// The rows are for this. The field shows more than it while a row's address fills it in.
+    typed: String,
+    /// The field's text as the bar last saw or wrote it: a key that leaves it so moved the caret.
+    seen: String,
+    /// The last edit typed a character, so the field may complete it.
+    may_complete: bool,
+    face: Face,
 }
 
 impl Bar {
@@ -240,6 +287,8 @@ impl Bar {
         scale.set_target(1.0);
         Self {
             mode,
+            typed: field.text.clone(),
+            seen: field.text.clone(),
             field,
             selected: 0,
             scale,
@@ -247,6 +296,14 @@ impl Bar {
             history: Vec::new(),
             keyed: Vec::new(),
             seq: 0,
+            may_complete: false,
+            face: Face {
+                want: RefCell::new(None),
+                now: None,
+                was: None,
+                fade: Spring::feel(Feel::Firm, 1.),
+                width: Spring::feel(Feel::Firm, 0.),
+            },
         }
     }
 
@@ -255,10 +312,150 @@ impl Bar {
             return self.history.iter().take(MAX_ROWS).map(history_row).collect();
         }
         let keyed: Vec<&str> = self.keyed.iter().map(|k| k.label.as_str()).collect();
-        let mut out = rows(&self.field.text, session, settings, &self.matches, &keyed);
+        let mut out = rows(&self.typed, session, settings, &self.matches, &keyed);
         out.retain(|r| mail || !matches!(r.item, Item::Command(Command::OpenMail)));
         out
     }
+
+    /// Selects row `i` and fills the field in with its address, so Return goes where the field
+    /// says. Under the input method's composition the field stays as typed, and so the row is the first.
+    fn select(&mut self, rows: &[Row], i: usize, session: &Session) {
+        self.selected = i;
+        if self.mode == Mode::History {
+            return;
+        }
+        let (text, from) = shown(&self.typed, rows.get(i).filter(|_| i > 0), session);
+        if text != self.field.text && !self.field.show(text, from) {
+            self.selected = 0;
+        }
+        self.seen = self.field.text.clone();
+    }
+
+    /// Completes what was typed to the page from history that follows it, when that begins with it.
+    fn complete(&mut self, rows: &[Row], session: &Session) {
+        let page = rows.get(1).filter(|r| r.history && !r.suggestion);
+        if self.may_complete && page.is_some_and(|r| matches!(&r.item, Item::Open(url) if inline(&self.typed, url).is_some())) {
+            self.select(rows, 1, session);
+        }
+    }
+
+    /// The field's text becomes what was typed; the same row stays selected if it is still listed.
+    fn accept(&mut self, session: &Session, settings: &Settings, mail: bool) {
+        let item = self.rows(session, settings, mail).get(self.selected).map(|r| r.item.clone());
+        self.typed = self.field.text.clone();
+        self.may_complete = false;
+        let rows = self.rows(session, settings, mail);
+        let i = item.and_then(|item| rows.iter().position(|r| r.item == item)).unwrap_or(0);
+        self.select(&rows, i, session);
+    }
+
+    /// Moves the input's icon and the button toward what the last frame drew for.
+    pub(crate) fn tick(&mut self, dt: f32, reduce: bool) -> bool {
+        let face = &mut self.face;
+        let want = face.want.borrow().clone();
+        if let Some(want) = want.filter(|w| face.now.as_ref() != Some(w)) {
+            if face.now.is_none() {
+                face.width.snap(want.width);
+            } else {
+                face.fade.snap(0.);
+                face.fade.set_target(1.);
+                face.width.set_target(want.width);
+            }
+            face.was = face.now.replace(want);
+        }
+        let mut moving = self.scale.tick(dt, reduce);
+        moving |= face.fade.tick(dt, reduce);
+        moving |= face.width.tick(dt, reduce);
+        moving
+    }
+}
+
+/// A URL as the field writes it: no user name or password, and no lone `/` after the host.
+fn clean(url: &str) -> String {
+    let Ok(mut u) = url::Url::parse(url) else { return url.to_string() };
+    let _ = u.set_username("");
+    let _ = u.set_password(None);
+    let mut s: String = u.into();
+    let host = s.find("://").map_or(0, |i| i + 3);
+    if s[host..].find('/') == Some(s.len() - host - 1) {
+        s.pop();
+    }
+    s
+}
+
+/// What may be typed of a cleaned URL: all of it, without its scheme, without `www.` too.
+fn forms(clean: &str) -> [&str; 3] {
+    let bare = clean.split_once("://").map_or(clean, |(_, rest)| rest);
+    [clean, bare, bare.strip_prefix("www.").unwrap_or(bare)]
+}
+
+/// The rest of the first form that begins with `typed`, letter case aside.
+fn after<'a>(typed: &str, forms: &[&'a str]) -> Option<&'a str> {
+    forms.iter().find_map(|f| f.get(..typed.len()).filter(|p| p.eq_ignore_ascii_case(typed)).map(|_| &f[typed.len()..]))
+}
+
+/// `url`, as written to load, when the field may complete `typed` to it: a web address with no
+/// user name or password, which begins with what was typed and goes on past it.
+pub(crate) fn inline(typed: &str, url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    let web = matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.username().is_empty() && u.password().is_none();
+    if !web || typed.is_empty() || typed.contains(char::is_whitespace) {
+        return None;
+    }
+    let clean = clean(u.as_str());
+    after(typed, &forms(&clean)).filter(|rest| !rest.is_empty())?;
+    Some(u.into())
+}
+
+/// The field's text for `row` and where its selection starts: what was typed, then the rest
+/// of the row's address. An address that does not begin with it takes the field whole.
+fn shown(typed: &str, row: Option<&Row>, session: &Session) -> (String, usize) {
+    let address = row.and_then(|row| match &row.item {
+        Item::Open(_) if row.searches() => Some((row.label.clone(), false)),
+        Item::Open(url) => Some((clean(url), true)),
+        Item::Tab(id) | Item::Archived(id) => session.tab(*id).map(|t| (clean(&t.url), true)),
+        Item::Page(p) => Some((p.url.to_string(), false)),
+        _ => None,
+    });
+    let Some((address, url)) = address else { return (typed.to_string(), typed.len()) };
+    let found = if url { after(typed, &forms(&address)) } else { after(typed, &[&address]) };
+    match found {
+        Some(rest) => (format!("{typed}{rest}"), typed.len()),
+        None => {
+            let address = address.strip_prefix("https://").unwrap_or(&address).to_string();
+            let end = address.len();
+            (address, end)
+        }
+    }
+}
+
+/// What Return does on `row`, as the button names it. `typed` empty: the bar lists recent tabs,
+/// and Return switches to them.
+fn verb(row: Option<&Row>, typed: &str, mods: Modifiers, engine: &str) -> SharedString {
+    let typed = !typed.trim().is_empty();
+    if mods.secondary() && mods.shift && typed {
+        return engine.to_string().into();
+    }
+    let Some(row) = row else { return "Go".into() };
+    if mods.secondary() && row.tab().is_some() {
+        return "Switch".into();
+    }
+    match row.item {
+        Item::Open(_) if row.searches() => return engine.to_string().into(),
+        Item::Open(_) | Item::Page(_) => "Go",
+        Item::Tab(_) if typed => "Go",
+        Item::Tab(_) | Item::Space(..) | Item::Env(_) => "Switch",
+        Item::Archived(_) => "Restore",
+        Item::Command(_) | Item::Keyed(_) => "Run",
+        Item::Setting(_) => "Show",
+    }
+    .into()
+}
+
+/// A query for the search engine, whatever it looks like.
+fn search_url(settings: &Settings, text: &str) -> String {
+    let q: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
+    settings.search_engine.url.replace("%s", &q)
 }
 
 fn history_row(item: &HistoryItem) -> Row {
@@ -276,6 +473,7 @@ fn row(item: Item, label: impl Into<String>, detail: impl Into<String>) -> Row {
         detail: detail.into(),
         suggestion: false,
         history: false,
+        open: None,
     }
 }
 
@@ -332,7 +530,22 @@ pub(crate) fn rows(
         out.push(row(Item::Open(url.clone()), url, "— Open"));
     }
     let typed = out[0].item.clone();
+    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    let open: Vec<&baa_model::Tab> = session.spaces().iter().flat_map(|s| session.space_tabs(s.id)).collect();
     let (searches, pages): (Vec<&Suggestion>, Vec<&Suggestion>) = matches.iter().partition(|m| m.search);
+    let mut pages: Vec<&Suggestion> = pages
+        .into_iter()
+        .filter(|m| !matches!(&typed, Item::Open(t) if same(t, &m.url)))
+        .collect();
+    // The page from history that what was typed begins comes next: the field completes to it.
+    let completed = pages.iter().position(|m| inline(query, &m.url).is_some()).map(|i| pages.remove(i));
+    let completed = completed.and_then(|m| {
+        let url = inline(query, &m.url)?;
+        let label = if m.description.is_empty() { &url } else { &m.description };
+        let tab = open.iter().find(|t| same(&t.url, &url)).map(|t| t.id);
+        out.push(Row { history: true, open: tab, ..row(Item::Open(url.clone()), label.clone(), host_of(&url)) });
+        tab
+    });
     out.extend(
         searches
             .into_iter()
@@ -350,7 +563,7 @@ pub(crate) fn rows(
     );
     let mut scored: Vec<(u32, Row)> = Vec::new();
     for space in session.spaces() {
-        for tab in session.space_tabs(space.id) {
+        for tab in session.space_tabs(space.id).filter(|t| Some(t.id) != completed) {
             let score = fuzzy::score(query, tab_title(tab)).max(fuzzy::score(query, &tab.url));
             if let Some(score) = score {
                 scored.push((score, tab_row(tab)));
@@ -398,23 +611,16 @@ pub(crate) fn rows(
     // Stable sort keeps sidebar order among equal scores.
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     // Visited pages come after open tabs and commands: those are one step away.
-    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
-    let open: Vec<&str> = session
-        .spaces()
-        .iter()
-        .flat_map(|s| session.space_tabs(s.id))
-        .map(|t| t.url.as_str())
-        .collect();
     let pages: Vec<&Suggestion> = pages
         .into_iter()
-        .filter(|m| !open.iter().any(|u| same(u, &m.url)) && !matches!(&typed, Item::Open(t) if same(t, &m.url)))
+        .filter(|m| !open.iter().any(|t| same(&t.url, &m.url)))
         .take(MAX_HISTORY)
         .collect();
     // Archived tabs rank below open ones: a match that is still open is not listed again.
     let mut archived: Vec<(u32, Row)> = session
         .archived()
         .iter()
-        .filter(|t| !open.iter().any(|u| same(u, &t.url)))
+        .filter(|t| !open.iter().any(|o| same(&o.url, &t.url)))
         .filter_map(|t| {
             let score = fuzzy::score(query, tab_title(t)).max(fuzzy::score(query, &t.url))?;
             Some((score, row(Item::Archived(t.id), tab_title(t), format!("Archived · {}", host_of(&t.url)))))
@@ -454,32 +660,60 @@ fn env_rows(query: &str, session: &Session, settings: &Settings) -> Vec<Row> {
 pub(crate) fn on_key<H: WebHost>(
     this: &mut Browser<H>,
     key: Key,
+    mods: Modifiers,
     window: &mut Window,
     cx: &mut Context<Browser<H>>,
 ) {
     let mail = this.mail_here();
+    let (session, settings) = (&this.session, &this.settings);
     let Some(bar) = &mut this.bar else { return };
-    let count = bar.rows(&this.session, &this.settings, mail).len();
     match key {
+        // The caret moved in a row's address: that is the text now.
+        Key::Edited if bar.field.text == bar.seen && bar.field.text != bar.typed => {
+            bar.accept(session, settings, mail);
+            request_matches(this, cx);
+        }
+        Key::Edited if bar.field.text == bar.seen => {}
         Key::Edited => {
+            bar.typed = bar.field.text.clone();
+            bar.seen = bar.typed.clone();
+            bar.may_complete = bar.field.last_typed();
             bar.selected = 0;
-            refresh_history(this);
-            if this.bar.as_ref().is_some_and(|b| b.mode != Mode::History) {
+            if bar.mode == Mode::History {
+                refresh_history(this);
+            } else {
+                let rows = bar.rows(session, settings, mail);
+                bar.complete(&rows, session);
                 request_matches(this, cx);
             }
         }
+        Key::Complete if bar.field.text != bar.typed => {
+            let end = bar.field.text.len();
+            bar.field.show(bar.field.text.clone(), end);
+            bar.accept(session, settings, mail);
+            request_matches(this, cx);
+        }
         Key::Complete => {
             // The autofill: the selected page's address replaces what was typed.
-            let rows = bar.rows(&this.session, &this.settings, mail);
+            let rows = bar.rows(session, settings, mail);
             if let Some(Item::Page(page)) = rows.get(bar.selected).map(|r| &r.item) {
                 bar.field = TextField { text: page.url.into(), ..Default::default() };
+                bar.typed = page.url.into();
+                bar.seen = page.url.into();
                 bar.selected = 0;
             }
         }
-        Key::Up => bar.selected = bar.selected.saturating_sub(1),
-        Key::Down => bar.selected = (bar.selected + 1).min(count.saturating_sub(1)),
+        Key::Up | Key::Down => {
+            let rows = bar.rows(session, settings, mail);
+            let i = match key {
+                Key::Up => bar.selected.saturating_sub(1),
+                _ => (bar.selected + 1).min(rows.len().saturating_sub(1)),
+            };
+            bar.may_complete = false;
+            bar.select(&rows, i, session);
+        }
         Key::Cancel => this.close_overlays(window, cx),
-        Key::Submit => submit(this, None, window, cx),
+        Key::Submit => submit(this, None, mods, window, cx),
         Key::Ignored | Key::Text => {}
     }
 }
@@ -487,7 +721,7 @@ pub(crate) fn on_key<H: WebHost>(
 /// History mode's list: what is typed, or the latest visits.
 pub(crate) fn refresh_history<H: WebHost>(this: &mut Browser<H>) {
     let Some(bar) = &this.bar else { return };
-    let query = bar.field.text.trim().to_string();
+    let query = bar.typed.trim().to_string();
     let found = match (this.store(), bar.mode) {
         (Some(store), Mode::History) if query.is_empty() => store.recent_history(MAX_ROWS),
         (Some(store), Mode::History) => store.search_history(&query, MAX_ROWS),
@@ -510,7 +744,7 @@ fn request_matches<H: WebHost>(this: &mut Browser<H>, cx: &mut Context<Browser<H
     let Some(bar) = &mut this.bar else { return };
     bar.seq += 1;
     let seq = bar.seq;
-    let query = bar.field.text.trim().to_string();
+    let query = bar.typed.trim().to_string();
     let Some(profile) = profile else { return };
     cx.spawn(async move |this, cx| {
         cx.background_executor().timer(SUGGEST_DELAY).await;
@@ -524,10 +758,22 @@ fn request_matches<H: WebHost>(this: &mut Browser<H>, cx: &mut Context<Browser<H
                 &query,
                 Box::new(move |matches, cx| {
                     let _ = weak.update(cx, |browser, cx| {
-                        if let Some(bar) = browser.bar.as_mut().filter(|bar| bar.seq == seq) {
-                            bar.matches = matches;
-                            cx.notify();
+                        let mail = browser.mail_here();
+                        let (session, settings) = (&browser.session, &browser.settings);
+                        let Some(bar) = browser.bar.as_mut().filter(|bar| bar.seq == seq) else { return };
+                        // The selected row stays selected where the new list has it, so the
+                        // field never shows one row while Return would run another.
+                        let item = bar.rows(session, settings, mail).get(bar.selected).map(|r| r.item.clone());
+                        bar.matches = matches;
+                        let rows = bar.rows(session, settings, mail);
+                        match item.and_then(|item| rows.iter().position(|r| r.item == item)) {
+                            Some(i) if i > 0 => bar.select(&rows, i, session),
+                            _ => {
+                                bar.select(&rows, 0, session);
+                                bar.complete(&rows, session);
+                            }
                         }
+                        cx.notify();
                     });
                 }),
             );
@@ -536,15 +782,23 @@ fn request_matches<H: WebHost>(this: &mut Browser<H>, cx: &mut Context<Browser<H
     .detach();
 }
 
-/// Run the selected row (or `row`, when clicked).
+/// Run the selected row (or `row`, when clicked). ⇧⌘ searches what was typed; ⌘ switches to
+/// the tab that already shows the row's page.
 fn submit<H: WebHost>(
     this: &mut Browser<H>,
     row: Option<usize>,
+    mods: Modifiers,
     window: &mut Window,
     cx: &mut Context<Browser<H>>,
 ) {
     let Some(bar) = this.bar.as_ref() else { return };
-    let mode = bar.mode;
+    let in_place = bar.mode == Mode::Address;
+    let typed = bar.typed.trim().to_string();
+    if mods.secondary() && mods.shift && !typed.is_empty() {
+        let url = search_url(&this.settings, &typed);
+        this.close_overlays(window, cx);
+        return this.navigate(&url, in_place, window, cx);
+    }
     let rows = bar.rows(&this.session, &this.settings, this.mail_here());
     let Some(row) = rows.into_iter().nth(row.unwrap_or(bar.selected)) else {
         return;
@@ -554,16 +808,24 @@ fn submit<H: WebHost>(
         _ => None,
     };
     this.close_overlays(window, cx);
+    if let Some(id) = row.tab().filter(|_| mods.secondary() || typed.is_empty()) {
+        return this.activate_tab(id, window, cx);
+    }
     match row.item {
-        Item::Open(url) => this.navigate(&url, mode == Mode::Address, window, cx),
+        Item::Open(url) => this.navigate(&url, in_place, window, cx),
         Item::Command(c) => this.run_command(c, window, cx),
-        Item::Tab(id) => this.activate_tab(id, window, cx),
+        // Return goes to an open tab's page; ⌘↩ switches to the tab (above).
+        Item::Tab(id) => {
+            if let Some(url) = this.session.tab(id).map(|t| t.url.clone()) {
+                this.navigate(&url, in_place, window, cx);
+            }
+        }
         Item::Archived(id) => {
             this.session.restore_archived(id, baa_model::now());
             this.sync(window, cx);
         }
         Item::Space(id, _) => this.activate_space(id, window, cx),
-        Item::Page(page) => this.navigate(page.url, mode == Mode::Address, window, cx),
+        Item::Page(page) => this.navigate(page.url, in_place, window, cx),
         Item::Setting(r) => this.open_settings_at(Some(r.tab), Some(r.id), cx),
         Item::Env(label) => this.switch_env(Some(&label), window, cx),
         // Dispatched from where close_overlays put the focus, as its shortcut would be.
@@ -615,236 +877,6 @@ impl<H: WebHost> Browser<H> {
             // The rest have actions, dispatched above.
             _ => {}
         }
-    }
-}
-
-impl<H: WebHost> Browser<H> {
-    /// `live` is false while the bar animates out: drawn, but deaf.
-    pub(crate) fn render_command_bar(
-        &self,
-        bar: &Bar,
-        live: bool,
-        theme: &Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let t = bar.scale.value();
-        // Where the selection pill is, in rows; it slides rather than jumps.
-        let pill = if live {
-            self.motion.get(("bar-sel", 0), Feel::Glide)
-        } else {
-            bar.selected as f32
-        };
-        let rows = bar.rows(&self.session, &self.settings, self.mail_here());
-        let placeholder = match bar.mode {
-            Mode::NewTab => "Search or enter address…",
-            Mode::Address => "Enter address…",
-            Mode::History => "Search history…",
-        };
-        let accent = theme.accent;
-        let ascii = crate::theme::ascii();
-        // ASCII Chrome selects with a navy bar and a cursor block, not an accent pill.
-        let white = if ascii { theme.ink } else { gpui::white() };
-        let list = rows.into_iter().enumerate().map(|(i, row)| {
-            // How much the pill covers this row: its text turns white with it.
-            let c = (1. - (pill - i as f32).abs()).clamp(0., 1.);
-            let ink = mix(surface::ink().into(), white, c);
-            let muted = mix(surface::muted().into(), Hsla { a: 0.82, ..white }, c);
-            let icon_color = mix(surface::icon().into(), Hsla { a: 0.82, ..white }, c);
-            let h = self.motion.get(("bar-row", i as u64), Feel::Hover);
-            let leading = match &row.item {
-                Item::Tab(id) => self
-                    .session
-                    .tab(*id)
-                    .and_then(|tab| tab.favicon.as_ref())
-                    .and_then(|url| self.favicons.get(url))
-                    .map(|image| gpui::img(image.clone()).size(px(18.)).rounded(r(4.)).into_any_element())
-                    .unwrap_or_else(|| icon("globe", 18., icon_color).into_any_element()),
-                Item::Archived(_) => icon("archive", 18., icon_color).into_any_element(),
-                Item::Space(id, _) => div()
-                    .w(px(18.))
-                    .text_size(px(14.))
-                    .child(SharedString::from(
-                        self.session.space(*id).map(|s| s.icon.clone()).unwrap_or_default(),
-                    ))
-                    .into_any_element(),
-                Item::Command(c) => icon(c.icon(), 18., icon_color).into_any_element(),
-                Item::Page(p) if matches!(p.route, pages::Route::WebUi) => icon("globe", 18., icon_color).into_any_element(),
-                Item::Page(_) | Item::Setting(_) => icon("settings", 18., icon_color).into_any_element(),
-                Item::Open(_) if row.history => icon("history", 18., icon_color).into_any_element(),
-                Item::Open(_) if row.suggestion || i == 0 && row.detail.starts_with("— Search") => {
-                    icon("search", 18., icon_color).into_any_element()
-                }
-                Item::Open(_) => icon("globe", 18., icon_color).into_any_element(),
-                Item::Env(_) => icon("terminal", 18., icon_color).into_any_element(),
-                Item::Keyed(_) => icon("sliders-horizontal", 18., icon_color).into_any_element(),
-            };
-            let binding = match &row.item {
-                Item::Command(c) => c.action().and_then(|a| window.highest_precedence_binding_for_action(&*a)),
-                Item::Space(_, n) => window.highest_precedence_binding_for_action(&actions::GoToSpace(*n)),
-                _ => None,
-            };
-            let keys = match &row.item {
-                Item::Keyed(i) => bar.keyed.get(*i).map(|k| k.keys.clone()).unwrap_or_default(),
-                _ => binding.map(|b| chips(&b)).unwrap_or_default(),
-            };
-            let hint = match &row.item {
-                Item::Open(_) if row.detail.starts_with("— Search") || row.suggestion => "Search",
-                Item::Open(_) => "Open",
-                Item::Tab(_) => "Switch to Tab",
-                Item::Archived(_) => "Restore",
-                Item::Space(..) => "Switch",
-                Item::Command(_) | Item::Keyed(_) => "Run",
-                Item::Page(_) => "Open",
-                Item::Setting(_) => "Show",
-                Item::Env(_) => "Switch",
-            };
-            let row_el = div()
-                .id(("bar-row", i))
-                .h(px(42.))
-                .px(px(12.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(12.))
-                .rounded(r(9.))
-                .bg(fade(surface::key().into(), h * (1. - c)))
-                .on_click(cx.listener(move |this, _, window, cx| submit(this, Some(i), window, cx)))
-                .when(ascii, |d| d.relative().child(div().absolute().left(px(2.)).opacity(c).text_color(accent).child("▌")))
-                .child(leading)
-                .child(
-                    div()
-                        .flex_none()
-                        .max_w(px(360.))
-                        .truncate()
-                        .text_size(px(14.))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(ink)
-                        .child(SharedString::from(row.label)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(14.))
-                        .text_color(muted)
-                        .child(SharedString::from(row.detail)),
-                )
-                .when(!keys.is_empty(), |d| {
-                    d.child(div().flex().gap(px(4.)).children(keys.into_iter().map(|key| {
-                        div()
-                            .h(px(20.))
-                            .min_w(px(20.))
-                            .px(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(r(5.))
-                            .bg(mix(surface::key().into(), Hsla { a: 0.2, ..white }, c))
-                            .text_size(px(11.5))
-                            .text_color(mix(surface::icon().into(), white, c))
-                            .child(key)
-                    })))
-                })
-                .when(c > 0.01, |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .opacity(c)
-                            .text_size(px(12.5))
-                            .text_color(muted)
-                            .child(hint)
-                            // The arrow slides in with the pill.
-                            .child(icon("arrow-right", 13., muted).with_transformation(
-                                gpui::Transformation::translate(gpui::point(px(-6. * (1. - c)), px(0.))),
-                            )),
-                    )
-                });
-            feel(row_el, ("bar-row", i as u64), cx)
-        }).collect::<Vec<_>>();
-        let accent_pill = div()
-            .absolute()
-            .left(px(6.))
-            .right(px(6.))
-            .top(px(6. + 42. * pill))
-            .h(px(42.))
-            .rounded(r(9.))
-            .bg(if ascii { theme.glass_strong } else { accent });
-
-        let card = div()
-            .id("command-bar")
-            .when(live, |d| {
-                d.track_focus(&self.input_focus)
-                    .key_context("CommandBar")
-                    .on_key_down(cx.listener(Self::on_input_key))
-                    // Clicks inside must not reach the backdrop's close handler.
-                    .on_click(|_, _, cx| cx.stop_propagation())
-            });
-        div()
-            .id("command-bar-backdrop")
-            .absolute()
-            .inset_0()
-            .flex()
-            .justify_center()
-            .items_start()
-            // Drops in from a little above; leaves the same way.
-            .pt(relative(0.17))
-            .when(live, |d| {
-                d.occlude()
-                    .on_click(cx.listener(|this, _, window, cx| this.close_overlays(window, cx)))
-            })
-            .child(
-                card
-                        .mt(px(-14. * (1. - t)))
-                        // Spring "scale-in": gpui has no transforms, so width and opacity carry it.
-                        .w(px(WIDTH * (0.94 + 0.06 * t)))
-                        .h_auto()
-                        .max_h(px(480.))
-                        .opacity(t.clamp(0.0, 1.0))
-                        .flex()
-                        .flex_col()
-                        .rounded(r(14.))
-                        .bg(surface::bg())
-                        .border_1()
-                        .border_color(surface::border())
-                        .shadow(vec![
-                            shadow(gpui::rgba(0x18122C52).into(), 30., 80.),
-                            shadow(gpui::rgba(0x18122C1F).into(), 8., 24.),
-                        ])
-                        .text_color(surface::ink())
-                        .when(ascii, |d| d.relative().border_color(gpui::transparent_black()).child(crate::theme::ascii::outline(14.)))
-                        .child(
-                            div()
-                                .h(px(58.))
-                                .px(px(20.))
-                                .flex()
-                                .items_center()
-                                .text_size(px(19.))
-                                .border_b_1()
-                                .border_color(surface::line())
-                                .when(ascii, |d| d.text_size(px(14.)).child(div().mr(px(8.)).text_color(accent).child("▸")))
-                                .child(bar.field.render(
-                                    live && self.input_focus.is_focused(window),
-                                    placeholder,
-                                    surface::ink().into(),
-                                    surface::muted().into(),
-                                    Hsla { a: 0.25, ..accent },
-                                )),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .p(px(6.))
-                                .flex()
-                                .flex_col()
-                                .child(accent_pill)
-                                .children(list),
-                        )
-                        .when(ascii, |d| d.child(crate::theme::ascii::box_title("COMMAND", accent))),
-            )
     }
 }
 
@@ -973,5 +1005,93 @@ mod tests {
         assert_eq!(rows("ENV pr", &s, &settings, &[], &[]).iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Switch to Prod"]);
         assert!(!rows("env qa", &s, &settings, &[], &[]).iter().any(|r| matches!(r.item, Item::Env(_))), "falls back to a search");
         assert!(!rows("env prod", &s, &Settings::default(), &[], &[]).iter().any(|r| matches!(r.item, Item::Env(_))));
+    }
+
+    #[test]
+    fn a_page_from_history_that_begins_with_the_typed_text_comes_next() {
+        let (s, ..) = session();
+        let matches = [search("git commands"), page("https://gitlab.example/", "GitLab")];
+        let r = rows("git", &s, &Settings::default(), &matches, &[]);
+        assert!(r[0].searches());
+        assert_eq!((r[1].item.clone(), r[1].history), (Item::Open("https://gitlab.example/".into()), true));
+        assert!(r[2].suggestion);
+        assert_eq!(r.iter().filter(|r| r.label == "GitLab").count(), 1, "listed once");
+    }
+
+    #[test]
+    fn a_completed_page_that_is_open_carries_its_tab_and_is_listed_once() {
+        let (s, gh, _) = session();
+        let r = rows("git", &s, &Settings::default(), &[page("https://github.com/", "GitHub")], &[]);
+        assert_eq!((r[1].item.clone(), r[1].open), (Item::Open("https://github.com/".into()), Some(gh)));
+        assert_eq!(r[1].tab(), Some(gh));
+        assert!(!r.iter().any(|r| r.item == Item::Tab(gh)));
+    }
+
+    #[test]
+    fn only_web_addresses_without_user_names_complete_inline() {
+        let some = |typed: &str, url: &str| inline(typed, url).is_some();
+        assert!(some("git", "https://github.com/"));
+        assert!(some("GIT", "http://github.com/x"));
+        assert!(some("you", "https://www.youtube.com/"), "www. aside");
+        assert!(some("https://git", "https://github.com/"), "scheme typed");
+        assert!(!some("github.com", "https://github.com/"), "nothing past what was typed");
+        assert!(!some("git hub", "https://github.com/"));
+        assert!(!some("", "https://github.com/"));
+        assert!(!some("jav", "javascript:alert(1)"));
+        assert!(!some("file", "file:///etc/passwd"));
+        assert!(!some("data", "data:text/html,hi"));
+        assert!(!some("baa", "baa://settings"));
+        assert!(!some("user", "https://user:pw@evil.example/"));
+        assert!(!some("github.com", "https://github.com@evil.example/"));
+        assert!(!some("git", "https://github.com:x@evil.example/"));
+    }
+
+    #[test]
+    fn the_field_shows_what_was_typed_then_the_rest_of_the_rows_address() {
+        let (s, gh, _) = session();
+        let open = |url: &str| row(Item::Open(url.into()), url, "");
+        assert_eq!(shown("git", Some(&open("https://github.com/")), &s), ("github.com".into(), 3));
+        assert_eq!(shown("Git", Some(&open("https://github.com/a?b")), &s), ("Github.com/a?b".into(), 3));
+        assert_eq!(shown("you", Some(&open("https://www.youtube.com/")), &s), ("youtube.com".into(), 3));
+        assert_eq!(shown("www.y", Some(&open("https://www.youtube.com/")), &s), ("www.youtube.com".into(), 5));
+        assert_eq!(shown("x", Some(&open("https://example.com/a")), &s), ("example.com/a".into(), 13), "does not begin with it: whole");
+        assert_eq!(shown("x", Some(&open("http://example.com/")), &s), ("http://example.com".into(), 18), "http stays in sight");
+        assert_eq!(shown("z", Some(&open("https://github.com@evil.example/")), &s), ("evil.example".into(), 12), "no user name");
+        let suggestion = Row { suggestion: true, ..row(Item::Open("https://www.google.com/search?q=gh+cli".into()), "gh cli", "") };
+        assert_eq!(shown("gh", Some(&suggestion), &s), ("gh cli".into(), 2));
+        assert_eq!(shown("gh", Some(&row(Item::Tab(gh), "GitHub", "")), &s), ("github.com".into(), 10));
+        assert_eq!(shown("gh", Some(&row(Item::Command(Command::NewSpace), "New Space", "")), &s), ("gh".into(), 2));
+        assert_eq!(shown("gh", None, &s), ("gh".into(), 2));
+    }
+
+    #[test]
+    fn the_button_names_what_return_does_on_each_kind_of_row() {
+        let (s, gh, _) = session();
+        let none = Modifiers::default();
+        let cmd = Modifiers::secondary_key();
+        let shift_cmd = Modifiers { shift: true, ..cmd };
+        let name = |r: &Row, typed: &str, m: Modifiers| verb(Some(r), typed, m, "Google").to_string();
+        let r = rows("gh", &s, &Settings::default(), &[search("gh cli")], &[]);
+        assert_eq!(name(&r[0], "gh", none), "Google", "the typed search");
+        assert_eq!(name(&r[1], "gh", none), "Google", "a suggestion");
+        let url = rows("example.com", &s, &Settings::default(), &[], &[]);
+        assert_eq!(name(&url[0], "example.com", none), "Go");
+        assert_eq!(name(&url[0], "example.com", shift_cmd), "Google", "⇧⌘ searches what was typed");
+        let tab = row(Item::Tab(gh), "GitHub", "");
+        assert_eq!(name(&tab, "gh", none), "Go", "Return goes to the page");
+        assert_eq!(name(&tab, "gh", cmd), "Switch", "⌘ switches to the tab");
+        assert_eq!(name(&tab, "", none), "Switch", "a recent tab, nothing typed");
+        assert_eq!(name(&row(Item::Archived(gh), "", ""), "gh", none), "Restore");
+        let space = s.spaces()[0].id;
+        assert_eq!(name(&row(Item::Space(space, 0), "", ""), "p", none), "Switch");
+        assert_eq!(name(&row(Item::Env("Prod".into()), "", ""), "env", none), "Switch");
+        assert_eq!(name(&row(Item::Command(Command::NewSpace), "", ""), "new", none), "Run");
+        assert_eq!(name(&row(Item::Keyed(0), "", ""), "re", none), "Run");
+        assert_eq!(name(&row(Item::Command(Command::NewSpace), "", ""), "new", cmd), "Run", "no tab to switch to");
+        let setting = &crate::settings::rows::ROWS[0];
+        assert_eq!(name(&row(Item::Setting(setting), "", ""), "x", none), "Show");
+        let page = pages::all().next().unwrap();
+        assert_eq!(name(&row(Item::Page(page), "", ""), "baa", none), "Go");
+        assert_eq!(verb(None, "", none, "Google"), "Go");
     }
 }

@@ -180,6 +180,22 @@ impl TextField {
         f
     }
 
+    /// Shows `text` with the caret at `from` and what follows it selected, as an omnibox shows
+    /// an inline completion: no undo step. Refused while the input method composes.
+    pub(crate) fn show(&mut self, text: String, from: usize) -> bool {
+        if self.marked().is_some() || !text.is_char_boundary(from) {
+            return false;
+        }
+        self.text = text;
+        self.set(from, self.text.len());
+        true
+    }
+
+    /// The last edit typed a character, rather than deleting, pasting or undoing.
+    pub(crate) fn last_typed(&self) -> bool {
+        matches!(self.history.run, Some((Edit::Typing, ..)))
+    }
+
     fn ends(&self) -> (usize, usize) {
         ends(&self.text, self.sel.get())
     }

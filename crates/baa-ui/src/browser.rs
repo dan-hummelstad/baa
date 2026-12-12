@@ -1167,6 +1167,7 @@ impl<H: WebHost> Browser<H> {
         self.motion.forget("menu");
         self.motion.forget("bar-row");
         self.motion.forget("bar-sel");
+        self.motion.forget("bar-go");
         match &self.peek {
             Some(peek) if self.active_dialog().is_none() => window.focus(&peek.page.read(cx).focus_handle(cx), cx),
             _ => self.focus_page(window, cx),
@@ -1192,7 +1193,7 @@ impl<H: WebHost> Browser<H> {
                 match (target, key) {
                     (InputTarget::Rename, Key::Submit) => self.commit_rename(window, cx),
                     (InputTarget::Rename | InputTarget::Find, Key::Cancel) => self.close_overlays(window, cx),
-                    (InputTarget::Bar, key) => command_bar::on_key(self, key, window, cx),
+                    (InputTarget::Bar, key) => command_bar::on_key(self, key, event.keystroke.modifiers, window, cx),
                     (InputTarget::Find, Key::Submit) => {
                         let text = self.find.as_ref().map(|f| f.text.clone()).unwrap_or_default();
                         let forward = !event.keystroke.modifiers.shift;

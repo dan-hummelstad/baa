@@ -10,7 +10,20 @@ impl TextField {
         dim: Hsla,
         selection: Hsla,
     ) -> impl IntoElement {
-        self.render_with(false, focused, placeholder, text, dim, selection)
+        self.render_with(false, focused, placeholder, text, dim, selection, text)
+    }
+
+    /// [`render`](Self::render) with a caret of its own colour.
+    pub fn render_with_caret(
+        &self,
+        focused: bool,
+        placeholder: &'static str,
+        text: Hsla,
+        dim: Hsla,
+        selection: Hsla,
+        caret: Hsla,
+    ) -> impl IntoElement {
+        self.render_with(false, focused, placeholder, text, dim, selection, caret)
     }
 
     pub fn render_wrapped(
@@ -21,7 +34,7 @@ impl TextField {
         dim: Hsla,
         selection: Hsla,
     ) -> impl IntoElement {
-        self.render_with(true, focused, placeholder, text, dim, selection)
+        self.render_with(true, focused, placeholder, text, dim, selection, text)
     }
 
     pub fn clear_button(&self, color: Hsla) -> Option<impl IntoElement> {
@@ -43,6 +56,7 @@ impl TextField {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_with(
         &self,
         wrap: bool,
@@ -51,6 +65,7 @@ impl TextField {
         text: Hsla,
         dim: Hsla,
         selection: Hsla,
+        caret_color: Hsla,
     ) -> impl IntoElement {
         self.sel.set(Sel { wrap, ..self.sel.get() });
         let empty = self.text.is_empty();
@@ -87,7 +102,7 @@ impl TextField {
             // Keyed by the caret and the text, so the caret is at full strength each time it moves.
             let moved = ((c as u64) << 32) | self.text.len() as u64;
             layer
-                .with_animation(("caret", moved), pulse(), move |d, t| d.child(hit.overlay(c, wrap, Some((text, t)))))
+                .with_animation(("caret", moved), pulse(), move |d, t| d.child(hit.overlay(c, wrap, Some((caret_color, t)))))
                 .into_any_element()
         } else {
             layer.child(hit.overlay(c, wrap, None)).into_any_element()
