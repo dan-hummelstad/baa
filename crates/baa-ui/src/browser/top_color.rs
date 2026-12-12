@@ -8,7 +8,9 @@ use crate::theme::{bar_inks, BarInks};
 use gpui::App;
 use std::time::Duration;
 
-const FADE: Duration = Duration::from_millis(120);
+/// Long enough to read as the bar easing to the page, not blinking at it (Dia's is 120 ms, and
+/// on a page whose top edge changes as it scrolls that drew the eye).
+const FADE: Duration = Duration::from_millis(350);
 /// A page cannot strobe the bar: at most one colour is taken this often.
 const TAKE_EVERY: Duration = Duration::from_millis(100);
 
@@ -16,7 +18,9 @@ const TAKE_EVERY: Duration = Duration::from_millis(100);
 /// along the top edge differs from it, or after a few seconds whatever it is. The colour is
 /// what sits under a few points along y = 1, composited front to back by background colour
 /// until opaque, through to the canvas; an image on the way, or points that disagree, is none.
-/// It looks again at most ten times a second, since looking makes the page lay itself out.
+/// Where that cannot be told, the colour the bar has stays: a picture scrolling past the top
+/// edge must not blink the bar. It looks again once the page has been still for 150 ms, and
+/// every half second while it keeps moving.
 pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
   const parse = (s) => {
     const m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(s);
@@ -76,13 +80,16 @@ pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
     }
     return colour;
   };
-  let done = false, queued = false;
+  // What cannot be told keeps the colour the bar already has.
+  const seen = () => read() || prev;
+  let done = false, pending = 0, first = 0;
   const mo = new MutationObserver(() => wake());
   const mq = matchMedia('(prefers-color-scheme: dark)');
   const finish = (c) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
+    clearTimeout(pending);
     mo.disconnect();
     removeEventListener('scroll', wake, true);
     removeEventListener('resize', wake);
@@ -90,15 +97,17 @@ pub(crate) const SCRIPT: &str = r#"(prev) => new Promise((resolve) => {
     resolve(c);
   };
   const check = () => {
-    const c = read();
+    const c = seen();
     if (JSON.stringify(c) !== JSON.stringify(prev)) finish(c);
   };
   const wake = () => {
-    if (queued || done) return;
-    queued = true;
-    setTimeout(() => { queued = false; if (!done) check(); }, 100);
+    if (done) return;
+    const now = performance.now();
+    first = first || now;
+    clearTimeout(pending);
+    pending = setTimeout(() => { first = 0; check(); }, Math.max(0, Math.min(150, first + 500 - now)));
   };
-  const timer = setTimeout(() => finish(read()), 3000);
+  const timer = setTimeout(() => finish(seen()), 3000);
   addEventListener('scroll', wake, { capture: true, passive: true });
   addEventListener('resize', wake);
   mq.addEventListener('change', wake);
@@ -114,8 +123,11 @@ pub(crate) struct TopColor {
     watching: Option<(TabId, String, String)>,
     /// The page's last answer, passed back so the next question waits for a change.
     reported: Option<[u8; 3]>,
+    /// The colour the bar is on its way to, or has; `None` is the Space's glass.
     pub(crate) shown: Option<[u8; 3]>,
-    from: Option<[u8; 3]>,
+    /// What was drawn when `shown` was taken, a colour and how much of it: a change that comes
+    /// mid-fade starts from there, so nothing jumps.
+    from: (Rgba, f32),
     since: Option<Instant>,
     /// A newer colour waiting for the 100 ms gate.
     held: Option<Option<[u8; 3]>>,
@@ -155,18 +167,26 @@ fn toward(theme: &Theme, inks: BarInks, k: f32) -> Theme {
 
 impl TopColor {
     fn bar(&self, theme: &Theme, now: Instant, reduce: bool) -> Option<Bar> {
+        let (colour, k) = self.drawn(now, reduce);
+        if self.shown.is_none() && k <= 0. {
+            return None;
+        }
+        let inks = bar_inks(colour);
+        Some(Bar { fill: fade(colour.into(), k), rule: fade(inks.rule, k), theme: toward(theme, inks, k) })
+    }
+
+    /// The colour drawn at `now` and how much of it (0 is the glass), eased from `from`.
+    fn drawn(&self, now: Instant, reduce: bool) -> (Rgba, f32) {
         let t = match self.since {
             Some(since) if !reduce => (now.saturating_duration_since(since).as_secs_f32() / FADE.as_secs_f32()).min(1.),
             _ => 1.,
         };
-        let (colour, k) = match (self.from, self.shown) {
-            (Some(a), Some(b)) => (lerp(rgb_of(a), rgb_of(b), t), 1.),
-            (None, Some(b)) => (rgb_of(b), t),
-            (Some(a), None) if t < 1. => (rgb_of(a), 1. - t),
-            _ => return None,
-        };
-        let inks = bar_inks(colour);
-        Some(Bar { fill: fade(colour.into(), k), rule: fade(inks.rule, k), theme: toward(theme, inks, k) })
+        let t = t * t * (3. - 2. * t);
+        let (from, was) = self.from;
+        let (to, is) = self.shown.map_or((from, 0.), |c| (rgb_of(c), 1.));
+        // Out of the glass there is no colour to come from: the new one fades in as itself.
+        let colour = if was > 0. { lerp(from, to, t) } else { to };
+        (colour, was + (is - was) * t)
     }
 
     fn fading(&self, now: Instant) -> bool {
@@ -278,7 +298,7 @@ impl<H: WebHost> Browser<H> {
             return;
         }
         t.held = None;
-        t.from = t.shown;
+        t.from = t.drawn(now, cx.reduce_motion());
         t.shown = colour;
         t.since = Some(now);
         cx.notify();

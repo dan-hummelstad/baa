@@ -968,7 +968,8 @@ through `eval_value`).
   `theme::bar_inks` makes the ink, dim ink, hairline and hover fill under §5.8's floor (tested
   over a 16-step RGB grid). The bar is the top of the page's card: the page card is inset 6 at
   the top too (`HEADER_H` = 6 + the 41 bar), the bar takes the colour with the card's corners and
-  a hairline, the page's top corners square. Fades over 120 ms, one change per 100 ms at most,
+  a hairline, the page's top corners square. Eases over 350 ms from whatever is drawn (Dia's 120 ms blinked on pages whose top edge changes
+  as they scroll; where the edge cannot be read the bar keeps its colour), one change per 100 ms at most,
   Reduce Motion cuts; the focused pane's colour in a split; none in ASCII Chrome, on baa's own
   pages, error pages, or with Settings › Appearance › "Pages colour the toolbar" off.
 - Unlike a read-back of the painted surface, a script reads styles: it misses a colour drawn

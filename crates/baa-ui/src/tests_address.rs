@@ -385,7 +385,7 @@ fn the_bar_takes_the_pages_colour_and_fades_to_it(cx: &mut TestAppContext) {
     frame(cx);
     assert_eq!(shown(&b, cx), Some([200, 30, 30]));
     assert!(fill(&b, cx).unwrap().a < 1., "it fades in");
-    cx.executor().advance_clock(Duration::from_millis(120));
+    cx.executor().advance_clock(Duration::from_millis(400));
     frame(cx);
     let colour = fill(&b, cx).unwrap().to_rgb();
     assert!(colour.a == 1. && (colour.r - 200. / 255.).abs() < 0.01 && (colour.g - 30. / 255.).abs() < 0.01, "{colour:?}");
@@ -396,7 +396,7 @@ fn the_bar_takes_the_pages_colour_and_fades_to_it(cx: &mut TestAppContext) {
     assert!(asked(&p, cx), "and asked again, to hear of the next change");
 
     answer(&p, serde_json::json!(null), cx);
-    cx.executor().advance_clock(Duration::from_millis(150));
+    cx.executor().advance_clock(Duration::from_millis(400));
     frame(cx);
     assert_eq!(shown(&b, cx), None);
     assert!(cx.debug_bounds("page-bar").is_none(), "none is the Space's glass");
