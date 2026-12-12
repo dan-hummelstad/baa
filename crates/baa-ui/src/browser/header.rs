@@ -391,6 +391,7 @@ impl<H: WebHost> Browser<H> {
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, window, cx| this.open_bar(Mode::Address, window, cx)))
             .child(measure)
+            .children(self.render_glow(theme, cx))
             // ASCII Chrome: "│ ▸ host / title  ⌘L │".
             .when(crate::theme::ascii(), |d| {
                 d.border_1().border_color(crate::theme::ascii::frame()).child(div().flex_none().text_color(theme.accent).child("▸"))

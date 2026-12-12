@@ -1,4 +1,4 @@
-//! The address in the header (PLAN-dia.md §2.2, §5.6).
+//! The address in the header (PLAN-dia.md §2.2, §5.6) and its loading glow (§2.15).
 
 use std::time::Duration;
 
@@ -280,4 +280,69 @@ fn ascii_chrome_frames_the_address(cx: &mut TestAppContext) {
     });
     go(&p, "https://a.example/x", "A page", cx);
     assert!(cx.debug_bounds("address-host").is_some() && cx.debug_bounds("address-title").is_some());
+    loading(&p, true, cx);
+    assert!(cx.debug_bounds("address-glow").is_some(), "the bottom rule fills");
+}
+
+#[gpui::test]
+fn the_glow_shows_while_a_page_loads_and_fades_out_after(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    assert!(cx.debug_bounds("address-glow").is_none());
+    loading(&p, true, cx);
+    settle(cx);
+    assert!(cx.debug_bounds("address-glow").is_some());
+    loading(&p, false, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    frame(cx);
+    assert!(cx.debug_bounds("address-glow").is_some(), "still fading");
+    assert!(b.read_with(cx, |b, cx| b.glow_frame(cx)).unwrap().alpha < 0.2);
+    cx.executor().advance_clock(Duration::from_millis(60));
+    frame(cx);
+    assert!(cx.debug_bounds("address-glow").is_none(), "gone 350 ms after the load ends");
+}
+
+#[gpui::test]
+fn a_load_that_ends_early_still_shows_the_whole_sweep(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    let glow = |cx: &mut VisualTestContext| b.read_with(cx, |b, cx| b.glow_frame(cx));
+    loading(&p, true, cx);
+    cx.executor().advance_clock(Duration::from_millis(50));
+    loading(&p, false, cx);
+    let at50 = glow(cx).expect("still there");
+    assert!(at50.progress > 0.5 && at50.progress < 0.9 && at50.alpha == 1., "{at50:?}");
+    cx.executor().advance_clock(Duration::from_millis(100));
+    frame(cx);
+    let at150 = glow(cx).unwrap();
+    assert!(at150.progress > at50.progress && at150.alpha == 1., "the sweep goes on: {at150:?}");
+    cx.executor().advance_clock(Duration::from_millis(50));
+    frame(cx);
+    assert_eq!(glow(cx).unwrap().progress, 1.);
+    cx.executor().advance_clock(Duration::from_millis(175));
+    frame(cx);
+    let fading = glow(cx).unwrap().alpha;
+    assert!((fading - 0.5).abs() < 0.05, "fading from the end of the sweep: {fading}");
+    cx.executor().advance_clock(Duration::from_millis(200));
+    frame(cx);
+    assert!(glow(cx).is_none());
+}
+
+#[gpui::test]
+fn reduce_motion_draws_the_line_without_sweep_or_shine(cx: &mut TestAppContext) {
+    let (b, p, cx) = open("https://a.example/", cx);
+    let glow = |cx: &mut VisualTestContext| b.read_with(cx, |b, cx| b.glow_frame(cx));
+    loading(&p, true, cx);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    frame(cx);
+    assert!(glow(cx).unwrap().shine.is_some(), "a shine crosses 450 ms to 1 s in");
+    loading(&p, false, cx);
+    settle(cx);
+
+    b.update(cx, |_, cx| cx.set_reduce_motion(true));
+    loading(&p, true, cx);
+    assert_eq!(glow(cx).unwrap().progress, 1., "no sweep");
+    cx.executor().advance_clock(Duration::from_millis(700));
+    frame(cx);
+    assert_eq!(glow(cx).unwrap().shine, None, "no shine");
+    loading(&p, false, cx);
+    assert!(glow(cx).is_none() && cx.debug_bounds("address-glow").is_none(), "it goes with the load");
 }

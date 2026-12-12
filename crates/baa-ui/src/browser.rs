@@ -38,6 +38,7 @@ mod page_area;
 mod hover;
 pub(crate) mod ext_actions;
 mod header;
+mod glow;
 mod groups;
 mod live;
 mod page_state;
@@ -341,6 +342,7 @@ pub struct Browser<H: WebHost> {
     pub(crate) stale_titles: HashSet<TabId>,
     /// The address field as last painted, for the command bar to grow out of.
     pub(crate) address_geometry: std::rc::Rc<std::cell::Cell<Option<header::AddressGeometry>>>,
+    pub(crate) glow: Option<glow::Glow>,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
     /// `None` in a private window or with mail off.
     pub(crate) mail: Option<crate::mail::MailUi<H>>,
@@ -573,6 +575,7 @@ impl<H: WebHost> Browser<H> {
             drag: Default::default(),
             stale_titles: HashSet::new(),
             address_geometry: Default::default(),
+            glow: None,
             actions: HashMap::new(),
             mail: None,
             _actions_changed: actions_changed,
@@ -1571,6 +1574,7 @@ impl<H: WebHost> Render for Browser<H> {
             (false, false) => Some(0.),
             (false, true) => None,
         };
+        self.tick_glow(window, cx);
         let header = self.render_header(&theme, controls, cx);
         let root = div()
             .key_context("Browser")
