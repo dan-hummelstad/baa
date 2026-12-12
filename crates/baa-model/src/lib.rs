@@ -5,6 +5,7 @@
 //! archive policy is testable.
 
 pub mod dark;
+mod group;
 pub mod group_name;
 pub mod import;
 pub mod live;
@@ -14,6 +15,7 @@ mod store;
 mod tolerant;
 
 pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
+pub use group::Entry;
 pub use permission::{Permission, PermissionState};
 pub use settings::{
     Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, GroupSettings, Https, MailSettings, PageScheme, Preload,
@@ -50,19 +52,49 @@ pub enum Zone {
     Favorite,
 }
 
-/// A collapsible group of pinned tabs (and subfolders) in one Space.
+/// A collapsible container of tabs (and subfolders) in one Space: a folder in the pinned
+/// section, or a group among the Today tabs (PLAN-dia.md §2.6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Folder {
     pub id: FolderId,
     pub space: SpaceId,
     pub name: String,
     pub collapsed: bool,
-    /// `None`: at the top of the pinned section.
+    /// `None`: at the top of its section.
     #[serde(default)]
     pub parent: Option<FolderId>,
     /// Set: its tabs mirror this source (see [`Session::set_live_items`]); it holds no subfolders.
     #[serde(default, deserialize_with = "known_or_none")]
     pub live: Option<LiveSource>,
+    /// Unpinned, it is a group of Today tabs and sits where its first tab sits. Saved
+    /// sessions from before groups hold only pinned folders.
+    #[serde(default = "pinned_by_default")]
+    pub pinned: bool,
+    /// A swatch index; `None` is neutral.
+    #[serde(default)]
+    pub color: Option<u8>,
+    /// An emoji drawn in place of the folder glyph.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Made and named by baa: it dissolves at one tab, and baa may name it again. Any
+    /// change the user makes to it clears this.
+    #[serde(default)]
+    pub auto: bool,
+}
+
+fn pinned_by_default() -> bool {
+    true
+}
+
+impl Folder {
+    /// The zone of the tabs it holds.
+    pub fn zone(&self) -> Zone {
+        if self.pinned {
+            Zone::Pinned
+        } else {
+            Zone::Today
+        }
+    }
 }
 
 /// User-visible storage profile ("Personal", "Work"). Several Spaces may share one.
@@ -190,7 +222,7 @@ pub struct Tab {
     pub id: TabId,
     pub space: SpaceId,
     pub zone: Zone,
-    /// Set only on pinned tabs.
+    /// A pinned tab in a folder, or a Today tab in a group: the zone is the folder's.
     #[serde(default)]
     pub folder: Option<FolderId>,
     pub url: String,
@@ -223,6 +255,16 @@ impl Tab {
 
 // ponytail: closed-tab stack is in memory only (lost at quit; the archive still has them); 25 deep.
 const CLOSED_CAP: usize = 25;
+
+/// One entry of the reopen stack (⇧⌘T).
+#[derive(Debug, Clone)]
+enum Closed {
+    /// A tab and its index within its list when closed.
+    Tab(Tab, usize),
+    /// A whole folder or group: it and its subfolders (it first), its tabs in order, and its
+    /// index among its siblings (pinned) or the Today entries (a group).
+    Folder { folders: Vec<Folder>, tabs: Vec<Tab>, index: usize },
+}
 // ponytail: archive is trimmed to the newest 500; past that, old entries are gone for good.
 const ARCHIVE_CAP: usize = 500;
 
@@ -237,9 +279,8 @@ pub struct Session {
     folders: Vec<Folder>,
     /// Newest first.
     archive: Vec<Tab>,
-    /// Reopen stack: (tab, its index within its (space, zone) list when closed).
     #[serde(skip)]
-    closed: Vec<(Tab, usize)>,
+    closed: Vec<Closed>,
     active_space: Option<SpaceId>,
     /// The sidebar is collapsed (it comes out on hover) rather than docked. The window's
     /// own state, not browsing: it is saved whichever Space it was changed in.
@@ -390,24 +431,33 @@ impl Session {
             .filter(move |t| t.zone == zone && t.folder.is_none() && (zone == Zone::Favorite || t.space == space))
     }
 
-    /// Every live tab of a Space, in sidebar order: folders, loose pinned, Today.
-    /// Favourites are not part of any one Space.
+    /// Every live tab of a Space, in sidebar order: folders, loose pinned, Today with its
+    /// groups. Favourites are not part of any one Space.
     pub fn space_tabs(&self, space: SpaceId) -> impl Iterator<Item = &Tab> {
-        let mut order = Vec::new();
-        self.folder_order(space, None, &mut order);
-        order
-            .into_iter()
-            .flat_map(move |f| self.folder_tabs(f))
-            .chain(self.tabs(space, Zone::Pinned))
-            .chain(self.tabs(space, Zone::Today))
+        let mut pinned = Vec::new();
+        for f in self.subfolders(space, None).filter(|f| f.pinned) {
+            self.folder_order(f.id, &mut pinned);
+        }
+        let pinned = pinned.into_iter().flat_map(move |f| self.folder_tabs(f)).chain(self.tabs(space, Zone::Pinned));
+        let today = self.today_entries(space).into_iter().flat_map(move |e| match e {
+            Entry::Tab(id) => self.tab(id).into_iter().collect::<Vec<_>>(),
+            Entry::Folder(f) => {
+                let mut order = Vec::new();
+                self.folder_order(f, &mut order);
+                order.into_iter().flat_map(|f| self.folder_tabs(f)).collect()
+            }
+        });
+        pinned.chain(today)
     }
 
-    /// Sidebar order: a folder's subfolders sit above its own tabs.
-    fn folder_order(&self, space: SpaceId, parent: Option<FolderId>, out: &mut Vec<FolderId>) {
-        for f in self.subfolders(space, parent) {
-            self.folder_order(space, Some(f.id), out);
-            out.push(f.id);
+    /// `folder` and every folder in it, in sidebar order: a folder's subfolders sit above
+    /// its own tabs.
+    fn folder_order(&self, folder: FolderId, out: &mut Vec<FolderId>) {
+        let Some(space) = self.folder(folder).map(|f| f.space) else { return };
+        for f in self.subfolders(space, Some(folder)) {
+            self.folder_order(f.id, out);
         }
+        out.push(folder);
     }
 
     /// Every folder of a Space, subfolders included.
@@ -447,13 +497,27 @@ impl Session {
         self.push_folder(space, None, name, Some(source))
     }
 
+    /// A subfolder is in its parent's section.
     fn push_folder(&mut self, space: SpaceId, parent: Option<FolderId>, name: &str, live: Option<LiveSource>) -> FolderId {
         let id = FolderId(self.alloc());
-        self.folders.push(Folder { id, space, name: name.into(), collapsed: false, parent, live });
+        let pinned = parent.and_then(|p| self.folder(p)).is_none_or(|p| p.pinned);
+        self.folders.push(Folder {
+            id,
+            space,
+            name: name.into(),
+            collapsed: false,
+            parent,
+            live,
+            pinned,
+            color: None,
+            icon: None,
+            auto: false,
+        });
         id
     }
 
-    /// Its subfolders and tabs move up into its parent folder, or the pinned section.
+    /// Its subfolders and tabs move up into its parent folder, or its section: the end of
+    /// the pinned tabs, or, for a group, the place in Today where it stood.
     /// A live folder's tabs go with it.
     pub fn remove_folder(&mut self, id: FolderId) {
         let Some(i) = self.folders.iter().position(|f| f.id == id) else { return };
@@ -466,11 +530,14 @@ impl Session {
         }
         let tabs: Vec<TabId> = self.folder_tabs(id).map(|t| t.id).collect();
         for tab in tabs {
-            if let Some((mut tab, _)) = self.take(tab) {
+            if !folder.pinned {
+                self.tab_mut(tab).expect("listed above").folder = folder.parent;
+            } else if let Some((mut tab, _)) = self.take(tab) {
                 tab.folder = folder.parent;
                 self.insert(tab, usize::MAX);
             }
         }
+        self.tidy_groups();
     }
 
     /// Makes a live folder's tabs match `items`, in order. A tab no longer listed goes,
@@ -502,19 +569,32 @@ impl Session {
         self.tabs.extend(old.into_iter().filter(|t| shown.contains(&t.id)));
     }
 
-    /// Drag into a folder: the tab becomes pinned in the folder's Space.
-    /// A live folder takes no tabs; its source decides them.
+    /// Drag into a folder: the tab takes the folder's Space and zone, pinned in a folder,
+    /// a Today tab in a group. A live folder takes no tabs; its source decides them.
     pub fn move_to_folder(&mut self, id: TabId, folder: FolderId, index: usize) {
-        let Some(space) = self.folder(folder).filter(|f| f.live.is_none()).map(|f| f.space) else { return };
+        let Some(f) = self.folder(folder).filter(|f| f.live.is_none()) else { return };
+        let (space, zone) = (f.space, f.zone());
+        let Some(tab) = self.tab(id) else { return };
+        // The first tab of a new group stays where it is: the group stands there.
+        let in_place = zone == Zone::Today
+            && tab.space == space
+            && tab.zone == Zone::Today
+            && tab.folder.is_none()
+            && self.folder_tabs(folder).next().is_none();
+        if in_place {
+            self.tab_mut(id).expect("found above").folder = Some(folder);
+            return;
+        }
         let Some((mut tab, _)) = self.take(id) else { return };
         let from = tab.space;
         tab.space = space;
-        tab.set_zone(Zone::Pinned);
+        tab.set_zone(zone);
         tab.folder = Some(folder);
         self.insert(tab, index);
         if from != space {
             self.pick_neighbour(from, id);
         }
+        self.tidy_groups();
     }
 
     /// Opens at the top of Today (Arc puts new tabs under the New Tab row) and activates it.
@@ -588,19 +668,36 @@ impl Session {
         self.insert(tab, usize::MAX);
     }
 
-    /// Inserts at `index` within the tab's list, clamped to its end.
+    /// Inserts at `index` within the tab's list, clamped to its end. A loose Today tab's
+    /// index counts the Today entries, groups included.
     fn insert(&mut self, tab: Tab, index: usize) {
-        let same: Vec<usize> = (0..self.tabs.len()).filter(|&i| same_list(&self.tabs[i], &tab)).collect();
-        let at = same.get(index).copied().or(same.last().map(|i| i + 1)).unwrap_or(self.tabs.len());
+        let today = tab.zone == Zone::Today;
+        let slots = if today && tab.folder.is_none() {
+            self.today_heads(tab.space)
+        } else {
+            (0..self.tabs.len()).filter(|&i| same_list(&self.tabs[i], &tab)).collect()
+        };
+        let after_last = slots.last().map(|i| i + 1);
+        let end = match (today, tab.folder) {
+            (false, _) => after_last,
+            // An empty group has no place yet: the top of Today.
+            (true, Some(_)) => after_last.or_else(|| self.today_heads(tab.space).first().copied()),
+            (true, None) => self.tabs.iter().rposition(|t| t.space == tab.space && t.zone == Zone::Today).map(|i| i + 1),
+        };
+        let at = slots.get(index).copied().or(end).unwrap_or(self.tabs.len());
         self.tabs.insert(at, tab);
     }
 
-    /// Removes a live tab; returns it and its index within its list.
+    /// Removes a live tab; returns it and its index within its list (as `insert` counts it).
     fn take(&mut self, id: TabId) -> Option<(Tab, usize)> {
         let i = self.tabs.iter().position(|t| t.id == id)?;
-        let tab = self.tabs.remove(i);
-        let index = self.tabs[..i].iter().filter(|t| same_list(t, &tab)).count();
-        Some((tab, index))
+        let tab = &self.tabs[i];
+        let index = if tab.zone == Zone::Today && tab.folder.is_none() {
+            self.today_heads(tab.space).into_iter().filter(|&h| h < i).count()
+        } else {
+            self.tabs[..i].iter().filter(|t| same_list(t, tab)).count()
+        };
+        Some((self.tabs.remove(i), index))
     }
 
     /// Drag: reorder, change zone (pin/unpin/favourite), move to another Space,
@@ -618,6 +715,7 @@ impl Session {
         } else if zone == Zone::Favorite {
             self.leave_split(from, Pane::Tab(id));
         }
+        self.tidy_groups();
     }
 
     /// Points a pinned tab or favourite back at its pinned URL and returns it to load;
@@ -824,20 +922,35 @@ impl Session {
         }
         let Some((tab, index)) = self.take(id) else { return };
         self.pick_neighbour(tab.space, id);
+        self.archive_closed(&tab, now);
+        self.push_closed(Closed::Tab(tab, index));
+        self.tidy_groups();
+    }
+
+    /// Into the archive, unless incognito.
+    fn archive_closed(&mut self, tab: &Tab, now: u64) {
         if !self.space(tab.space).is_some_and(|s| s.ephemeral) {
             self.push_archive(Tab { archived_at: Some(now), ..tab.clone() });
         }
-        self.closed.push((tab, index));
+    }
+
+    fn push_closed(&mut self, closed: Closed) {
+        self.closed.push(closed);
         if self.closed.len() > CLOSED_CAP {
             self.closed.remove(0);
         }
     }
 
-    /// ⌘⇧T. Back to its old Space and position.
+    /// ⌘⇧T. Back to its old Space and position; a whole folder or group comes back whole.
+    /// Returns the tab it shows.
     pub fn reopen_closed(&mut self, now: u64) -> Option<TabId> {
-        let (tab, index) = self.closed.pop()?;
-        self.archive.retain(|t| t.id != tab.id);
-        self.revive(tab, index, now)
+        match self.closed.pop()? {
+            Closed::Tab(tab, index) => {
+                self.archive.retain(|t| t.id != tab.id);
+                self.revive(tab, index, now)
+            }
+            Closed::Folder { folders, tabs, index } => self.revive_folder(folders, tabs, index, now),
+        }
     }
 
     /// Puts a closed/archived tab back live and shows it; its Space, or the active one if that is gone.
@@ -845,8 +958,12 @@ impl Session {
         if self.space(tab.space).is_none() {
             tab.space = self.active_space?;
         }
-        if tab.folder.is_some_and(|f| self.folder(f).is_none_or(|f| f.space != tab.space)) {
-            tab.folder = None;
+        match tab.folder.and_then(|f| self.folder(f)).filter(|f| f.space == tab.space) {
+            Some(f) => {
+                let zone = f.zone();
+                tab.set_zone(zone);
+            }
+            None => tab.folder = None,
         }
         tab.archived_at = None;
         let id = tab.id;
@@ -892,19 +1009,21 @@ impl Session {
         for t in expired {
             self.push_archive(Tab { archived_at: Some(now), ..t });
         }
+        self.tidy_groups();
         ids
     }
 
-    /// Clear Today (⇧⌘K): archives `space`'s Today tabs, the shown one too, except those
-    /// `keep` holds (split panes, tabs Claude drives). Incognito tabs are never archived,
-    /// so there it does nothing. Returns the ids in sidebar order, for Undo.
+    /// Clear Today (⇧⌘K): archives `space`'s loose Today tabs, the shown one too, except
+    /// those `keep` holds (split panes, tabs Claude drives). Groups stay: Undo brings back
+    /// tabs, not groups, and a group is closed whole by its own ✕. Incognito tabs are never
+    /// archived, so there it does nothing. Returns the ids in sidebar order, for Undo.
     pub fn clear_today(&mut self, space: SpaceId, now: u64, keep: impl Fn(TabId) -> bool) -> Vec<TabId> {
         let Some(sp) = self.space(space).filter(|s| !s.ephemeral) else { return Vec::new() };
         // Split panes stay, whatever `keep` says: a split is put away by closing it.
         let panes: Vec<TabId> = sp.split.iter().flat_map(Split::tabs).collect();
-        let (cleared, live): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut self.tabs)
-            .into_iter()
-            .partition(|t| t.zone == Zone::Today && t.space == space && !keep(t.id) && !panes.contains(&t.id));
+        let (cleared, live): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut self.tabs).into_iter().partition(|t| {
+            t.zone == Zone::Today && t.space == space && t.folder.is_none() && !keep(t.id) && !panes.contains(&t.id)
+        });
         self.tabs = live;
         let ids: Vec<TabId> = cleared.iter().map(|t| t.id).collect();
         for t in cleared {
@@ -937,13 +1056,22 @@ impl Session {
                 self.pick_neighbour(tab.space, id);
             }
         }
+        self.tidy_groups();
     }
 
     /// Back to the top of Today.
     pub fn restore_archived(&mut self, id: TabId, now: u64) -> Option<TabId> {
         let i = self.archive.iter().position(|t| t.id == id)?;
         let mut tab = self.archive.remove(i);
-        self.closed.retain(|(t, _)| t.id != id);
+        for c in &mut self.closed {
+            if let Closed::Folder { tabs, .. } = c {
+                tabs.retain(|t| t.id != id);
+            }
+        }
+        self.closed.retain(|c| match c {
+            Closed::Tab(t, _) => t.id != id,
+            Closed::Folder { tabs, .. } => !tabs.is_empty(),
+        });
         tab.zone = Zone::Today;
         tab.folder = None;
         self.revive(tab, 0, now)

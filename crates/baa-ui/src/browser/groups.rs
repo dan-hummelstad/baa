@@ -1,6 +1,7 @@
-//! Chrome tab groups <-> sidebar folders (PLAN-m3 §2.4).
+//! Chrome tab groups <-> sidebar groups (PLAN-m3 §2.4, PLAN-dia.md Phase 4).
 
 use super::*;
+use baa_model::Entry;
 
 type Group = Option<(u64, String)>;
 
@@ -42,8 +43,16 @@ impl<H: WebHost> Browser<H> {
         let groups = &mut self.page_state.groups;
         let applied = match group {
             None => {
-                if tab.folder.is_some() {
-                    self.session.move_tab(id, space, Zone::Pinned, usize::MAX);
+                if let Some(folder) = tab.folder.and_then(|f| self.session.folder(f)) {
+                    // Out of a group the tab stands just below it; out of a folder, at the end of Pinned.
+                    let (zone, index) = match folder.pinned {
+                        true => (Zone::Pinned, usize::MAX),
+                        false => {
+                            let at = self.session.today_entries(space).iter().position(|e| *e == Entry::Folder(folder.id));
+                            (Zone::Today, at.map_or(0, |i| i + 1))
+                        }
+                    };
+                    self.session.move_tab(id, space, zone, index);
                 }
                 None
             }
@@ -51,8 +60,10 @@ impl<H: WebHost> Browser<H> {
                 let known = groups.chrome_keys.get(&key).copied().or(Some(FolderId(key)));
                 let folder = match known.filter(|f| self.session.folder(*f).is_some()) {
                     Some(f) => f,
+                    // Lands unpinned, where Chrome's own group would be.
                     None => {
-                        let f = self.session.add_folder(space, if title.is_empty() { "Group" } else { title });
+                        let name = if title.is_empty() { "Group" } else { title };
+                        let Some(f) = self.session.add_group(&[id], name, false) else { return };
                         groups.chrome_keys.insert(key, f);
                         f
                     }

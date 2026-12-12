@@ -119,7 +119,7 @@ fn a_tab_in_a_folder_becomes_a_group_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_extension_group_becomes_a_pinned_folder(cx: &mut TestAppContext) {
+fn an_extension_group_becomes_an_unpinned_group(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     let one = open_page(&b, "https://a.example/", cx);
     let key = 1u64 << 63 | 9;
@@ -128,9 +128,10 @@ fn an_extension_group_becomes_a_pinned_folder(cx: &mut TestAppContext) {
     let (folder, space) = b.read_with(cx, |b, _| {
         let space = b.session.active_space().unwrap();
         let tab = b.session.tab(b.active_tab().unwrap()).unwrap();
-        assert_eq!(tab.zone, Zone::Pinned);
+        assert_eq!(tab.zone, Zone::Today, "where Chrome's own group would be");
         let f = b.session.folder(tab.folder.unwrap()).unwrap();
         assert_eq!(f.name, "News");
+        assert!(!f.pinned && !f.auto);
         (f.id, space)
     });
     let two = open_page(&b, "https://b.example/", cx);
@@ -142,7 +143,13 @@ fn an_extension_group_becomes_a_pinned_folder(cx: &mut TestAppContext) {
     assert!(two.read_with(cx, |p, _| p.groups.borrow().is_empty()));
     emit(&two, PageEvent::GroupChanged { group: None, title: String::new() }, cx);
     b.read_with(cx, |b, _| {
-        assert_eq!(b.session.folder_tabs(folder).count(), 1);
-        assert_eq!(b.session.tab(b.active_tab().unwrap()).unwrap().zone, Zone::Pinned);
+        assert_eq!(b.session.folder_tabs(folder).count(), 1, "an extension's group of one stays");
+        let tab = b.active_tab().unwrap();
+        assert_eq!(b.session.tab(tab).unwrap().zone, Zone::Today);
+        assert_eq!(
+            b.session.today_entries(space),
+            [baa_model::Entry::Folder(folder), baa_model::Entry::Tab(tab)],
+            "out of the group, the tab stands just below it"
+        );
     });
 }

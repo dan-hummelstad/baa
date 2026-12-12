@@ -198,8 +198,9 @@ impl<H: WebHost> Browser<H> {
             return;
         };
         let text = field.text.trim().to_string();
-        match self.renaming_folder.and_then(|id| self.session.folder_mut(id)) {
-            Some(folder) if !text.is_empty() => folder.name = text,
+        match self.renaming_folder.and_then(|id| self.session.folder(id)) {
+            // A name left as it was is no edit: baa may still name a group it made.
+            Some(folder) if !text.is_empty() && text != folder.name => self.session.rename_folder(folder.id, &text),
             Some(_) => {}
             None => {
                 if let Some(id) = self.session.active_space() {

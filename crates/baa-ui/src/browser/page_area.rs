@@ -726,7 +726,7 @@ impl<H: WebHost> Browser<H> {
         };
         for space in s.spaces() {
             for f in s.folders(space.id) {
-                add((space.id, Zone::Pinned, Some(f.id)), s.folder_tabs(f.id).collect());
+                add((space.id, f.zone(), Some(f.id)), s.folder_tabs(f.id).collect());
             }
             add((space.id, Zone::Pinned, None), s.tabs(space.id, Zone::Pinned).collect());
             add((space.id, Zone::Today, None), s.tabs(space.id, Zone::Today).collect());

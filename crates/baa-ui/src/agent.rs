@@ -363,7 +363,7 @@ fn tool_list(evaluate: bool) -> Vec<Value> {
         tool("type", "Types text into the focused element, or the one matching `selector`. Refused on password, payment and one-time-code fields.", json!({"tab": tab, "text": string("What to type."), "selector": string("CSS selector to focus first.")}), &["text"]),
         tool("press_key", "Presses a key: a DOM key name (\"Enter\", \"ArrowDown\") or one character.", json!({"tab": tab, "key": string("Key name.")}), &["key"]),
         tool("close_tab", "Closes a tab.", json!({"tab": tab}), &["tab"]),
-        tool("move_to_folder", "Moves a tab into a folder (it becomes pinned there).", json!({"tab": tab, "folder": int("Folder id from list_spaces.")}), &["tab", "folder"]),
+        tool("move_to_folder", "Moves a tab into a folder (pinned there) or a group (a Today tab there).", json!({"tab": tab, "folder": int("Folder id from list_spaces.")}), &["tab", "folder"]),
         tool("rename_tab", "Sets a tab's title in the sidebar (the page's next title replaces it).", json!({"tab": tab, "title": string("New title.")}), &["tab", "title"]),
         tool("approve", "Permission prompts for tools other than baa's; baa denies them.", json!({"tool_name": string(""), "input": {"type": "object"}}), &[]),
     ];
@@ -895,7 +895,7 @@ impl<H: WebHost> Browser<H> {
                             .session
                             .folders(s.id)
                             .filter(|f| f.live.is_none())
-                            .map(|f| json!({"id": f.id.0, "name": f.name}))
+                            .map(|f| json!({"id": f.id.0, "name": f.name, "pinned": f.pinned}))
                             .collect();
                         json!({"id": s.id.0, "name": s.name, "active": Some(s.id) == active, "folders": folders})
                     })

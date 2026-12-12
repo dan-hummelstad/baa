@@ -547,6 +547,65 @@ mod tests {
         assert!(!json.contains("mail") && !json.contains("showing") && !json.contains("secret"), "{json}");
     }
 
+    #[test]
+    fn folders_from_before_groups_load_pinned_and_groups_round_trip() {
+        let store = Store::open(":memory:").unwrap();
+        let old = SESSION_0_1_9.replace(
+            r#""folders":[]"#,
+            r#""folders":[{"id":6,"space":2,"name":"Reading","collapsed":false,"parent":null,"live":null}]"#,
+        );
+        store.conn.execute("INSERT INTO kv VALUES ('session', ?1)", [&old]).unwrap();
+        let mut s = store.load_session().unwrap();
+        let f = s.folder(crate::FolderId(6)).unwrap();
+        assert!(f.pinned && !f.auto && f.color.is_none() && f.icon.is_none());
+        let g = s.add_group(&[TabId(4), TabId(3)], "Sheep", true).unwrap();
+        s.set_folder_icon(g, Some("🐑".into()));
+        s.set_folder_color(g, Some(5));
+        store.save_session(&s).unwrap();
+        let back = store.load_session().unwrap();
+        assert_eq!(back.folder(g), s.folder(g));
+        assert_eq!(back.today_entries(back.spaces()[0].id), s.today_entries(s.spaces()[0].id));
+    }
+
+    /// Private mode: what is done to groups in an incognito Space never reaches baa.db.
+    #[test]
+    fn groups_in_an_incognito_space_are_never_saved() {
+        let store = Store::open(":memory:").unwrap();
+        let mut s = Session::first_run();
+        let sp = s.active_space().unwrap();
+        s.add_folder(sp, "Mine");
+        let incog = s.add_ephemeral_space("Incognito", ProfileId(u64::MAX));
+        let a = s.open_tab(incog, "https://secret-a/", 1);
+        let b = s.open_tab(incog, "https://secret-b/", 2);
+        let c = s.open_tab(incog, "https://secret-c/", 3);
+        let saved = |s: &Session| {
+            store.save_session(s).unwrap();
+            let json = stored_session(&store);
+            assert!(!json.contains("secret") && !json.contains("Hidden"), "{json}");
+            let back = store.load_session().unwrap();
+            assert_eq!(back.folders(sp).map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Mine"]);
+            assert!(back.archived().is_empty());
+        };
+        let g = s.add_group(&[a, b], "Hidden", true).unwrap();
+        saved(&s);
+        s.rename_folder(g, "Hidden too");
+        saved(&s);
+        s.set_folder_color(g, Some(1));
+        s.set_folder_icon(g, Some("🕶".into()));
+        saved(&s);
+        s.pin_folder(g);
+        saved(&s);
+        s.unpin_folder(g);
+        let auto = s.add_group(&[c, a], "Hidden auto", true).unwrap();
+        s.close_tab(c, 4);
+        assert!(s.folder(auto).is_none(), "dissolved");
+        saved(&s);
+        s.close_folder(g, 5);
+        saved(&s);
+        assert_eq!(s.reopen_closed(6), Some(b), "the reopen stack is memory, so incognito keeps it");
+        saved(&s);
+    }
+
     struct TempDir(std::path::PathBuf);
 
     impl TempDir {
