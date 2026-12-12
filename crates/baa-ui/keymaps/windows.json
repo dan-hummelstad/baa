@@ -110,6 +110,7 @@
       "ctrl-shift-.": "baa::ToggleAgent",
       "ctrl-h": "baa::ShowHistory",
       "ctrl-shift-k": "baa::ClearToday",
+      "ctrl-alt-k": "baa::RoundUpTabs",
       "ctrl-shift-a": "baa::ToggleLibrary",
       "ctrl-,": "baa::OpenSettings"
     }

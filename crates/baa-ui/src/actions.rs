@@ -50,6 +50,7 @@ gpui::actions!(
         ShowHistory,
         OpenSettings,
         ClearToday,
+        RoundUpTabs,
         ShowArchive,
         ToggleLibrary,
         CycleEnvironment,

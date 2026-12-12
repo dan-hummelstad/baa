@@ -78,6 +78,7 @@ pub enum Command {
     ImportFromArc,
     SetUpPasswords,
     ClearToday,
+    RoundUpTabs,
     Archive,
     SplitView,
     ResponsiveView,
@@ -86,7 +87,7 @@ pub enum Command {
 }
 
 /// In the order an empty bar lists them.
-const COMMANDS: [(Command, &str); 35] = [
+const COMMANDS: [(Command, &str); 36] = [
     (Command::NewSpace, "New Space"),
     (Command::ToggleSidebar, "Toggle Sidebar"),
     (Command::CopyUrl, "Copy URL"),
@@ -117,6 +118,7 @@ const COMMANDS: [(Command, &str); 35] = [
     (Command::ImportFromArc, "Import Spaces from Arc"),
     (Command::SetUpPasswords, "Password Manager Extensions"),
     (Command::ClearToday, "Clear Today"),
+    (Command::RoundUpTabs, "Round Up Tabs"),
     (Command::Archive, "Archived Tabs"),
     (Command::SplitView, "Split View"),
     (Command::ResponsiveView, "Responsive View"),
@@ -147,6 +149,7 @@ impl Command {
             Command::History => Box::new(actions::ShowHistory),
             Command::Settings => Box::new(actions::OpenSettings),
             Command::ClearToday => Box::new(actions::ClearToday),
+            Command::RoundUpTabs => Box::new(actions::RoundUpTabs),
             Command::Archive => Box::new(actions::ShowArchive),
             Command::SplitView => Box::new(actions::SplitView),
             Command::ResponsiveView => Box::new(actions::ResponsiveView),
@@ -162,7 +165,7 @@ impl Command {
             Command::CopyUrl => "link",
             Command::Find => "search",
             Command::ReopenClosedTab => "rotate-cw",
-            Command::NewFolder => "folder",
+            Command::NewFolder | Command::RoundUpTabs => "folder",
             Command::NewLiveFolder => "rss",
             Command::DeleteSpace => "x",
             Command::RenameSpace | Command::ChangeSpaceColor => "house",

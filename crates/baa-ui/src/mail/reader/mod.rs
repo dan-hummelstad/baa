@@ -208,7 +208,7 @@ impl<H: WebHost> Browser<H> {
         let Some(space) = self.session.active_space() else { return };
         match event {
             PageEvent::OpenRequested { url, background: true, .. } => {
-                self.open_background_tab(space, url);
+                self.open_background_tab(space, url, None, cx);
                 self.cue_new_tab(cx);
                 self.sync(window, cx);
             }

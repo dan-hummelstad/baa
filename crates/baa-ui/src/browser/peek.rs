@@ -44,14 +44,16 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// A cmd- or middle-clicked link: a tab for later, the current one stays.
-    pub(crate) fn open_background_tab(&mut self, space: SpaceId, url: &str) {
+    /// A cmd- or middle-clicked link: a tab for later, the current one stays. Opened from the
+    /// tab `opener`, it may join that tab's group (true), which needs no cue.
+    pub(crate) fn open_background_tab(&mut self, space: SpaceId, url: &str, opener: Option<TabId>, cx: &mut Context<Self>) -> bool {
         let current = self.session.space(space).and_then(|s| s.active_tab);
         let id = self.session.open_tab(space, url, now());
         self.supplied.insert(id);
         if let Some(current) = current {
             self.session.activate_tab(current, now());
         }
+        opener.and_then(|opener| self.group_with_opener(opener, id, cx)).is_some()
     }
 
     /// The tab a cmd-click opened stays out of sight; a pill at the top right says it exists (Arc).
@@ -169,7 +171,7 @@ impl<H: WebHost> Browser<H> {
             } => {
                 if *background {
                     let space = peek.space;
-                    self.open_background_tab(space, url);
+                    self.open_background_tab(space, url, None, cx);
                     return self.sync(window, cx);
                 }
                 // A popup's links and its options page are tabs, as in Chrome.

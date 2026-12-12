@@ -633,7 +633,6 @@ static EMOJI: LazyLock<Vec<(&'static str, Vec<Emoji>)>> = LazyLock::new(|| {
 
 /// The emoji a tab group shows: the model's when it is one of the picker's, and for a name made
 /// by rule, the emoji outside faces and people whose name shares the most words with it.
-#[cfg_attr(not(test), expect(dead_code, reason = "Phase 6 names groups with it"))]
 pub(crate) fn group_emoji(name: &str, from_model: Option<&str>, by_model: bool) -> Option<&'static str> {
     let all = || EMOJI.iter().flat_map(|(_, list)| list.iter());
     if by_model {

@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod peek;
+pub(crate) mod autogroup;
 pub(crate) mod windows;
 mod nav;
 mod swipe;
@@ -248,6 +249,9 @@ pub struct Browser<H: WebHost> {
     // ponytail: not saved; a restart before such a background tab is shown
     // loads its URL as the user's. Persist it if that matters.
     supplied: HashSet<TabId>,
+    /// Groups baa is asking the on-device model to name: their headers shimmer meanwhile.
+    pub(crate) naming: HashSet<FolderId>,
+    pub(crate) autogroup: autogroup::AutoGroups,
     /// Tabs playing sound, and tabs Chrome says are muted (by us or by Chrome).
     pub(crate) audible: HashSet<TabId>,
     pub(crate) muted: HashSet<TabId>,
@@ -521,6 +525,8 @@ impl<H: WebHost> Browser<H> {
             extensions: Vec::new(),
             asks: HashMap::new(),
             supplied: HashSet::new(),
+            naming: HashSet::new(),
+            autogroup: Default::default(),
             audible: HashSet::new(),
             muted: HashSet::new(),
             media: HashMap::new(),
@@ -908,8 +914,9 @@ impl<H: WebHost> Browser<H> {
             } => {
                 let space = tab.space;
                 if *background {
-                    self.open_background_tab(space, url);
-                    self.cue_new_tab(cx);
+                    if !self.open_background_tab(space, url, Some(id), cx) {
+                        self.cue_new_tab(cx);
+                    }
                 } else {
                     // Arc's Peek: a link that would open a tab (or a shift-click)
                     // previews over the page instead, unless settings say tab.

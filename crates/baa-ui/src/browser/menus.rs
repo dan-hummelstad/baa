@@ -280,6 +280,7 @@ impl<H: WebHost> Browser<H> {
                 }
             }
             MenuKind::Today => {
+                items.push(MenuEntry::item("Round Up Tabs", |this, window, cx| this.round_up(window, cx)));
                 items.push(MenuEntry::item("Clear Today", |this, window, cx| this.clear_today(window, cx)));
                 items.push(MenuEntry::item(
                     "Archived Tabs",

@@ -256,6 +256,8 @@ fn zoom_steps_the_ladder_per_tab(cx: &mut TestAppContext) {
 #[gpui::test]
 fn page_events_update_the_session(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
+    // The background tab as it is when nothing groups it: tests_autogroup has the grouping.
+    b.update(cx, |b, _| b.settings.groups.link_groups = false);
     cx.simulate_keystrokes("secondary-t");
     cx.simulate_input("a.example");
     cx.simulate_keystrokes("enter");
@@ -564,6 +566,8 @@ fn links_that_open_a_tab_peek_and_expand_into_one(cx: &mut TestAppContext) {
 #[gpui::test]
 fn escape_closes_a_peek_and_background_links_stay_behind(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
+    // The background tab as it is when nothing groups it: tests_autogroup has the grouping.
+    b.update(cx, |b, _| b.settings.groups.link_groups = false);
     cx.simulate_keystrokes("secondary-t");
     cx.simulate_input("a.example");
     cx.simulate_keystrokes("enter");

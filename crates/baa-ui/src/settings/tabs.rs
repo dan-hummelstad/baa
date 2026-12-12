@@ -38,7 +38,7 @@ fn all_engines(s: &Settings) -> Vec<SearchEngine> {
 fn group_names_detail(status: baa_ondevice::ModelStatus) -> &'static str {
     use baa_ondevice::ModelStatus::*;
     match status {
-        Available => "Apple's on-device model reads the tabs' sites and titles; nothing leaves this Mac. Off, or in a private window, groups are named from their sites.",
+        Available => "Apple's on-device model reads the tabs' sites and titles; nothing leaves this Mac. Off, or in a private window, groups are named from their sites and titles.",
         NotEligible => "This Mac cannot run Apple Intelligence, so groups are named from their sites and titles.",
         AppleIntelligenceOff => "Turn on Apple Intelligence in System Settings; until then groups are named from their sites and titles.",
         NotReady => "Apple Intelligence is still downloading; until it is ready, groups are named from their sites and titles.",
@@ -675,6 +675,7 @@ fn shortcuts() -> Vec<(&'static str, Box<dyn gpui::Action>)> {
         ("Downloads", Box::new(ShowDownloads)),
         ("History", Box::new(ShowHistory)),
         ("Clear Today", Box::new(ClearToday)),
+        ("Round Up tabs", Box::new(RoundUpTabs)),
         ("The Fold (last section)", Box::new(ToggleLibrary)),
         ("Settings", Box::new(OpenSettings)),
     ]
