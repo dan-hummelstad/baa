@@ -600,3 +600,38 @@ fn the_flyouts_first_row_opens_a_new_tab_in_the_group(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(b.read_with(cx, |b, _| b.bar.as_ref().and_then(|bar| bar.group)), Some(group));
 }
+
+#[gpui::test]
+fn a_splits_first_cell_moves_the_split_and_another_cell_pulls_its_tab_out(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tabs = open(&b, &["a.example", "b.example", "c.example", "d.example"], cx);
+    let (d, c, b_tab, a) = (tabs[0], tabs[1], tabs[2], tabs[3]);
+    b.update_in(cx, |b, window, cx| b.drop_in_split(c, false, window, cx));
+    settle(cx);
+    let split = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| {
+        b.read_with(cx, |b, _| b.session().spaces()[0].split.as_ref().map(|s| s.tabs().collect::<Vec<_>>()))
+    };
+    assert_eq!(split(&b, cx), Some(vec![d, c]));
+    assert_eq!(row_of(cx, d).top(), row_of(cx, c).top(), "one row, two cells");
+
+    let to = lower(row_of(cx, b_tab));
+    drag_to(cx, d, to);
+    settle(cx);
+    assert!(cx.debug_bounds(selector("tab-row:", c)).is_none(), "the whole row is picked up with its first cell");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(split(&b, cx), Some(vec![d, c]), "the split is whole");
+    assert_eq!(today(&b, cx), [c, b_tab, d, a]);
+    assert!(row_of(cx, d).top() > row_of(cx, b_tab).top() && row_of(cx, d).top() == row_of(cx, c).top(), "its row is under b now");
+
+    let to = lower(row_of(cx, a));
+    drag_to(cx, c, to);
+    settle(cx);
+    assert!(cx.debug_bounds(selector("tab-row:", d)).is_some(), "the first cell stays where it is");
+    assert!(cx.debug_bounds(selector("tab-row:", c)).is_none(), "the other cell is picked up alone");
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    settle(cx);
+    assert_eq!(split(&b, cx), None, "pulled out, it leaves the split, which is over at one pane");
+    assert_eq!(today(&b, cx), [b_tab, d, a, c]);
+    assert!(row_of(cx, c).top() > row_of(cx, a).top(), "a row of its own, where it was dropped");
+}

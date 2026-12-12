@@ -28,6 +28,12 @@ impl<H: WebHost> Browser<H> {
         self.split_of(tab).is_none_or(|split| split.tabs().next() == Some(tab.id))
     }
 
+    /// Dragged, a split's first pane carries the split with it and any other pane is pulled
+    /// out of it. `None` for a tab in no split.
+    pub(super) fn carries_split(&self, tab: &Tab) -> Option<bool> {
+        Some(self.split_of(tab)?.panes.first() == Some(&Pane::Tab(tab.id)))
+    }
+
     /// A tab's row, or its split's panes side by side in one row, as in Arc. `index`: its place
     /// in its list with the dragged tab lifted out.
     // ponytail: a split's row takes the lead pane's drop index; dropping above it puts a
@@ -36,8 +42,9 @@ impl<H: WebHost> Browser<H> {
         let Some(split) = self.split_of(tab) else {
             return self.render_tab_row(tab, index, shown, theme, cx).into_any_element();
         };
+        let pulled = self.dragged(cx);
         let mut rows = Vec::new();
-        for pane in &split.panes {
+        for pane in split.panes.iter().filter(|pane| pulled.is_none() || pane.tab() != pulled) {
             let cell = match pane {
                 Pane::Tab(id) => match self.session.tab(*id) {
                     Some(t) => self.render_tab_row(t, index, shown, theme, cx).into_any_element(),

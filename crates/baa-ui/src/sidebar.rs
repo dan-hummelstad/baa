@@ -330,11 +330,11 @@ impl<H: WebHost> Browser<H> {
     pub(super) fn tab_rows(&self, list: List, shown: f32, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
         let entries = self.list_entries(list);
         let dragged = self.dragging(cx);
-        // A split's row stays whole when one of its panes is picked up.
+        // A pane pulled out of a split leaves its row there (`render_tab_entry` drops its cell).
         let lifted = |e: Entry| {
             Some(e) == dragged
                 && match e {
-                    Entry::Tab(id) => self.session.tab(id).is_some_and(|t| self.split_of(t).is_none()),
+                    Entry::Tab(id) => self.session.tab(id).is_some_and(|t| self.carries_split(t) != Some(false)),
                     Entry::Folder(_) => true,
                 }
         };
