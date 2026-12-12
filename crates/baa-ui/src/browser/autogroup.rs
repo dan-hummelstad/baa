@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use baa_model::{group_name, Entry};
 
 use super::*;
-use crate::space_picker::group_emoji;
+use crate::space_picker::{emoji_for_name, picker_emoji};
 
 pub(crate) type NameFn = Arc<dyn Fn(&[(String, String)]) -> Option<(String, Option<String>)> + Send + Sync>;
 
@@ -27,7 +27,7 @@ impl Default for Namer {
             return Namer { ready: || false, name: Arc::new(|_| None) };
         }
         Namer {
-            ready: || baa_ondevice::status() == baa_ondevice::ModelStatus::Available && !baa_ondevice::should_wait(),
+            ready: baa_ondevice::ready,
             name: Arc::new(|tabs| baa_ondevice::name_group(tabs, Duration::from_secs(3))),
         }
     }
@@ -58,8 +58,8 @@ impl<H: WebHost> Browser<H> {
                 let before = self.session.folder_tabs(folder).count();
                 self.session.move_to_folder(id, folder, usize::MAX);
                 let named = *self.autogroup.named_at.entry(folder).or_insert(before);
-                if self.session.folder_tabs(folder).count() >= 2 * named && !self.naming.contains(&folder) {
-                    self.name_group(folder, cx);
+                if self.session.folder_tabs(folder).count() >= 2 * named {
+                    self.rename_group(folder, cx);
                 }
                 folder
             }
@@ -176,7 +176,7 @@ impl<H: WebHost> Browser<H> {
         }
         match answer.map(|(n, e)| (group_name::clean(&n), e)).filter(|(n, _)| !n.is_empty()) {
             Some((name, emoji)) => {
-                let emoji = group_emoji(&name, emoji.as_deref(), true).filter(|_| self.settings.groups.emoji);
+                let emoji = emoji.as_deref().and_then(picker_emoji).filter(|_| self.settings.groups.emoji);
                 self.session.name_auto_folder(folder, &name, emoji.map(String::from));
             }
             None => self.name_by_rule(folder),
@@ -192,11 +192,15 @@ impl<H: WebHost> Browser<H> {
         if !self.autogroup.untitled.get_mut(&folder).is_some_and(|tabs| tabs.remove(&id)) {
             return;
         }
-        match self.naming.contains(&folder) {
-            true => {
-                self.autogroup.again.insert(folder);
-            }
-            false => self.name_group(folder, cx),
+        self.rename_group(folder, cx);
+    }
+
+    /// Names `folder` again: now, or once the call already out for it answers.
+    fn rename_group(&mut self, folder: FolderId, cx: &mut Context<Self>) {
+        if self.naming.contains(&folder) {
+            self.autogroup.again.insert(folder);
+        } else {
+            self.name_group(folder, cx);
         }
     }
 
@@ -204,7 +208,7 @@ impl<H: WebHost> Browser<H> {
         let tabs: Vec<(String, String)> = self.session.folder_tabs(folder).map(|t| (self.site(&t.url), t.title.clone())).collect();
         let tabs: Vec<(&str, &str)> = tabs.iter().map(|(s, t)| (s.as_str(), t.as_str())).collect();
         let name = group_name::by_rule(&tabs);
-        let emoji = group_emoji(&name, None, false).filter(|_| self.settings.groups.emoji);
+        let emoji = emoji_for_name(&name).filter(|_| self.settings.groups.emoji);
         self.session.name_auto_folder(folder, &name, emoji.map(String::from));
     }
 

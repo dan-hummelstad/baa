@@ -76,7 +76,7 @@ pub(crate) const SIDEBAR_WIDTH: f32 = 228.0;
 pub(crate) const HEADER_H: f32 = INSET + BAR_H;
 /// The bar at the top of the page's card (Dia's 41), under an inset as wide as the card's others.
 pub(crate) const BAR_H: f32 = 41.0;
-/// The traffic lights' top (they are 14 tall), centred on the bar's middle; main.rs launches them there.
+/// The traffic lights' top (they are 14 tall), centred on the bar's middle; the windows launch them there.
 pub(crate) const LIGHTS_TOP: f32 = INSET + (BAR_H - 14.) / 2.;
 /// Gap between the window edge and the page card (and the floating sidebar).
 pub(crate) const INSET: f32 = 6.0;
@@ -912,7 +912,9 @@ impl<H: WebHost> Browser<H> {
             } => {
                 let space = tab.space;
                 if *background {
-                    if !self.open_background_tab(space, url, Some(id), cx) {
+                    // In its opener's group the new tab shows in the sidebar; elsewhere a cue says it exists.
+                    let new = self.open_background_tab(space, url);
+                    if self.group_with_opener(id, new, cx).is_none() {
                         self.cue_new_tab(cx);
                     }
                 } else {

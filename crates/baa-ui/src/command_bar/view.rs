@@ -48,7 +48,7 @@ impl<H: WebHost> Browser<H> {
             Item::Command(c) => Lead::Icon(c.icon()),
             Item::Page(p) if matches!(p.route, pages::Route::WebUi) => Lead::Icon("globe"),
             Item::Page(_) | Item::Setting(_) => Lead::Icon("settings"),
-            Item::Open(_) if row.searches() => Lead::Icon("search"),
+            Item::Open(_) if row.search => Lead::Icon("search"),
             Item::Open(_) if row.history && !input => Lead::Icon("history"),
             Item::Open(_) => Lead::Icon("globe"),
             Item::Env(_) => Lead::Icon("terminal"),
@@ -101,7 +101,7 @@ impl<H: WebHost> Browser<H> {
             let keys = match &row.item {
                 Item::Keyed(i) => bar.keyed.get(*i).map(|k| k.keys.clone()).unwrap_or_default(),
                 // ⇧⌘↩ searches what was typed from any row.
-                Item::Open(_) if i == 0 && row.searches() && typed => {
+                Item::Open(_) if i == 0 && row.search && typed => {
                     gpui::Keystroke::parse("shift-secondary-enter").map(|k| super::stroke_chips(&k)).unwrap_or_default()
                 }
                 _ => binding.map(|b| super::chips(&b)).unwrap_or_default(),

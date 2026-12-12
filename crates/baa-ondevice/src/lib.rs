@@ -84,6 +84,11 @@ pub fn status() -> ModelStatus {
     ModelStatus::Unavailable
 }
 
+/// The model can be asked now: it is there, and nothing says to spare the Mac.
+pub fn ready() -> bool {
+    status() == ModelStatus::Available && !should_wait()
+}
+
 /// Low Power Mode is on or the Mac is hot: work for the model can wait, or be done without it.
 pub fn should_wait() -> bool {
     #[cfg(baa_model)]

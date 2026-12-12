@@ -274,7 +274,6 @@ impl<H: WebHost> Browser<H> {
             .children(self.render_download_button(theme, cx))
             .children(extensions)
             .child(self.render_extensions_button(theme, cx))
-            .child(self.render_split_button(theme, cx))
     }
 
     /// The address (PLAN-dia.md §2.2, §5.6): the host, then the page's title in a dim ink, as
@@ -284,18 +283,17 @@ impl<H: WebHost> Browser<H> {
         let tab = self.active_tab().and_then(|id| self.session.tab(id));
         let page = self.active_page().map(|p| p.read(cx));
         let url = tab.map(|t| t.url.clone()).unwrap_or_default();
-        let host = host_of(&url);
         let site = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(|h| self.host.site_of(h))).unwrap_or_default();
         let stale = tab.is_some_and(|t| self.stale_titles.contains(&t.id));
+        let visible = page.and_then(|p| crate::agent::web_origin(&p.url()));
         let settled = page.is_some_and(|p| {
-            let origin = |u: &str| url::Url::parse(u).ok().map(|u| u.origin()).filter(|o| o.is_tuple());
-            let committed = p.committed_origin().and_then(|c| origin(&c));
-            p.is_secure() && committed.is_some() && committed == origin(&p.url()) && !(stale && p.is_loading())
+            let committed = p.committed_origin().and_then(|c| crate::agent::web_origin(&c));
+            p.is_secure() && committed.is_some() && committed == visible && !(stale && p.is_loading())
         });
         let state = AddressState { hover: false, settled, prompt: self.prompt_shown() };
-        let (_, title) = address_parts(&url, tab.map_or("", |t| t.title.as_str()), &site, state);
+        let (host, title) = address_parts(&url, tab.map_or("", |t| t.title.as_str()), &site, state);
         let (_, path) = address_parts(&url, "", &site, AddressState { hover: true, ..state });
-        let web = page.is_some_and(|p| p.url().starts_with("http"));
+        let web = visible.is_some();
         let insecure = web && page.is_some_and(|p| !p.is_secure());
         let key = ("address", 0);
         let h = self.motion.get(key, Feel::Hover);
@@ -512,24 +510,5 @@ impl<H: WebHost> Browser<H> {
             self.session.move_tab(id, tab.space, Zone::Favorite, usize::MAX);
         }
         self.sync(window, cx);
-    }
-
-    /// Same as ⌃⇧=: splits with the Space's most recent other tab. Lit while a split is shown.
-    fn render_split_button(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let key = ("split", 0);
-        let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));
-        let on = self.session.active_space().is_some_and(|s| self.session.shown_split(s).is_some());
-        let el = div()
-            .id("split-button")
-            .size(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(r(6.))
-            .bg(fade(theme.hover, h.max(on as u8 as f32)))
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(SplitView), cx))
-            .child(icon("columns-2", 15. * (1. - 0.15 * p), mix(theme.ink_muted, theme.ink, h)));
-        feel(el, key, cx)
     }
 }

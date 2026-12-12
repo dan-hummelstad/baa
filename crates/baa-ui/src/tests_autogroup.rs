@@ -14,7 +14,7 @@ use crate::{
     mock::MockHost,
     motion::Feel,
     settings::{rows, Tab},
-    space_picker::group_emoji,
+    space_picker::{emoji_for_name, picker_emoji},
     Browser,
 };
 
@@ -314,26 +314,25 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 
 #[test]
 fn a_models_emoji_is_kept_only_if_the_picker_has_it() {
-    assert_eq!(group_emoji("Rust async", Some("⚙\u{FE0F}"), true), Some("⚙️"), "with or without the variation selector");
-    assert_eq!(group_emoji("Rust async", Some(" ⚙ "), true), Some("⚙️"));
-    assert_eq!(group_emoji("Trip", Some("🦀"), true), Some("🦀"));
-    assert_eq!(group_emoji("Trip", Some("x"), true), None);
-    assert_eq!(group_emoji("Trip", Some("🦀🦀"), true), None);
-    assert_eq!(group_emoji("Trip", Some("\u{202E}🦀"), true), None);
-    assert_eq!(group_emoji("Crab", None, true), None, "a model that gave none gets none, whatever the name");
+    assert_eq!(picker_emoji("⚙\u{FE0F}"), Some("⚙️"), "with or without the variation selector");
+    assert_eq!(picker_emoji(" ⚙ "), Some("⚙️"));
+    assert_eq!(picker_emoji("🦀"), Some("🦀"));
+    assert_eq!(picker_emoji("x"), None);
+    assert_eq!(picker_emoji("🦀🦀"), None);
+    assert_eq!(picker_emoji("\u{202E}🦀"), None);
 }
 
 #[test]
 fn a_rule_made_name_gets_an_emoji_only_when_a_word_matches() {
-    assert_eq!(group_emoji("Shopping cart", None, false), Some("🛒"), "the most words, not the first match");
-    assert_eq!(group_emoji("Shopping", None, false), Some("🛍️"));
-    assert_eq!(group_emoji("Crab recipes", None, false), Some("🦀"));
-    assert_eq!(group_emoji("Newspaper", None, false), Some("📰"));
-    assert_eq!(group_emoji("GitHub", None, false), None);
-    assert_eq!(group_emoji("Stack Overflow", None, false), None);
-    assert_eq!(group_emoji("", None, false), None);
-    assert_eq!(group_emoji("Grinning technologist", None, false), None, "faces and people are not offered");
-    assert_eq!(group_emoji("The and for", None, false), None);
+    assert_eq!(emoji_for_name("Shopping cart"), Some("🛒"), "the most words, not the first match");
+    assert_eq!(emoji_for_name("Shopping"), Some("🛍️"));
+    assert_eq!(emoji_for_name("Crab recipes"), Some("🦀"));
+    assert_eq!(emoji_for_name("Newspaper"), Some("📰"));
+    assert_eq!(emoji_for_name("GitHub"), None);
+    assert_eq!(emoji_for_name("Stack Overflow"), None);
+    assert_eq!(emoji_for_name(""), None);
+    assert_eq!(emoji_for_name("Grinning technologist"), None, "faces and people are not offered");
+    assert_eq!(emoji_for_name("The and for"), None);
 }
 
 #[gpui::test]

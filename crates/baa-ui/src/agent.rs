@@ -278,7 +278,7 @@ impl<H: WebHost> Agent<H> {
 
 /// `scheme://host:port` of an http(s) URL; `None` for every other page (baa://, chrome://,
 /// chrome-extension://, devtools://, file:, data:, about:), which Claude can never use.
-fn web_origin(url: &str) -> Option<String> {
+pub(crate) fn web_origin(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?;
     u.host_str()?;
     Some(u.origin().ascii_serialization())

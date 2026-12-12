@@ -48,7 +48,7 @@ fn typed_search_then_suggestions_then_best_tab() {
     let r = rows("gh", &s, &Settings::default(), &matches, &[]);
     assert_eq!(r[0].item, Item::Open("https://www.google.com/search?q=gh".into()));
     assert_eq!((r[0].label.as_str(), r[0].detail.as_str()), ("gh", "— Search Google"));
-    assert!(r[1].suggestion);
+    assert!(r[1].search);
     assert_eq!(r[1].item, Item::Open("https://www.google.com/search?q=gh+cli".into()));
     assert!(r.iter().any(|r| r.item == Item::Tab(gh)));
 }
@@ -69,7 +69,7 @@ fn page_matches_become_history_rows_unless_open() {
     let matches = [search("gh cli"), page("https://github.com/", "GitHub"), page("https://docs.rs/gpui", "gpui docs")];
     let r = rows("gh", &s, &Settings::default(), &matches, &[]);
     assert!(r[0].detail.starts_with("— Search"));
-    assert!(r[1].suggestion);
+    assert!(r[1].search);
     let from_history: Vec<&str> = r.iter().filter(|r| r.history).map(|r| r.label.as_str()).collect();
     assert_eq!(from_history, ["gpui docs"], "GitHub is open as a tab already");
     assert!(r.last().unwrap().history);
@@ -128,9 +128,9 @@ fn a_page_from_history_that_begins_with_the_typed_text_comes_next() {
     let (s, ..) = session();
     let matches = [search("git commands"), page("https://gitlab.example/", "GitLab")];
     let r = rows("git", &s, &Settings::default(), &matches, &[]);
-    assert!(r[0].searches());
+    assert!(r[0].search);
     assert_eq!((r[1].item.clone(), r[1].history), (Item::Open("https://gitlab.example/".into()), true));
-    assert!(r[2].suggestion);
+    assert!(r[2].search);
     assert_eq!(r.iter().filter(|r| r.label == "GitLab").count(), 1, "listed once");
 }
 
@@ -173,7 +173,7 @@ fn the_field_shows_what_was_typed_then_the_rest_of_the_rows_address() {
     assert_eq!(shown("x", Some(&open("https://example.com/a")), &s), ("example.com/a".into(), 13), "does not begin with it: whole");
     assert_eq!(shown("x", Some(&open("http://example.com/")), &s), ("http://example.com".into(), 18), "http stays in sight");
     assert_eq!(shown("z", Some(&open("https://github.com@evil.example/")), &s), ("evil.example".into(), 12), "no user name");
-    let suggestion = Row { suggestion: true, ..row(Item::Open("https://www.google.com/search?q=gh+cli".into()), "gh cli", "") };
+    let suggestion = Row { search: true, ..row(Item::Open("https://www.google.com/search?q=gh+cli".into()), "gh cli", "") };
     assert_eq!(shown("gh", Some(&suggestion), &s), ("gh cli".into(), 2));
     assert_eq!(shown("gh", Some(&row(Item::Tab(gh), "GitHub", "")), &s), ("github.com".into(), 10));
     assert_eq!(shown("gh", Some(&row(Item::Command(Command::NewSpace), "New Space", "")), &s), ("gh".into(), 2));

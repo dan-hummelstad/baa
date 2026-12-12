@@ -193,7 +193,7 @@ fn run(store: Store, shared: &Shared, wake: Receiver<()>) {
 pub(crate) type Waiting = (MessageId, AccountId, String);
 
 fn apple_categorize(prompt: &str) -> Answer {
-    if baa_ondevice::status() != ModelStatus::Available || baa_ondevice::should_wait() {
+    if !baa_ondevice::ready() {
         return Answer::Wait;
     }
     match baa_ondevice::categorize(prompt, Duration::from_secs(5)) {

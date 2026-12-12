@@ -250,7 +250,7 @@ fn return_goes_to_exactly_the_row_the_field_shows(cx: &mut TestAppContext) {
         let (item, label, search) = b.read_with(cx, |b, _| {
             let bar = b.bar.as_ref().unwrap();
             let row = bar.rows(&b.session, &b.settings, false)[bar.selected].clone();
-            (row.item, row.label, row.suggestion || row.detail.starts_with("— Search"))
+            (row.item, row.label, row.search)
         });
         match item {
             Item::Open(_) if search => assert_eq!(text, label, "a search shows its words"),

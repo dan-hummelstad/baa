@@ -216,8 +216,8 @@ pub(crate) struct Row {
     pub item: Item,
     pub label: String,
     pub detail: String,
-    /// A search engine suggestion (drawn with the search icon).
-    pub suggestion: bool,
+    /// Return searches for its label: the typed text when that is no address, or a suggestion.
+    pub search: bool,
     /// A page from history (drawn with the clock).
     pub history: bool,
     /// The open tab that already shows this page.
@@ -225,10 +225,6 @@ pub(crate) struct Row {
 }
 
 impl Row {
-    fn searches(&self) -> bool {
-        matches!(self.item, Item::Open(_)) && (self.suggestion || self.detail.starts_with("— Search"))
-    }
-
     /// The open tab ⌘↩ switches to.
     fn tab(&self) -> Option<TabId> {
         match self.item {
@@ -349,7 +345,7 @@ impl Bar {
 
     /// Completes what was typed to the page from history that follows it, when that begins with it.
     fn complete(&mut self, rows: &[Row], session: &Session) {
-        let page = rows.get(1).filter(|r| r.history && !r.suggestion);
+        let page = rows.get(1).filter(|r| r.history);
         if self.may_complete && page.is_some_and(|r| matches!(&r.item, Item::Open(url) if inline(&self.typed, url).is_some())) {
             self.select(rows, 1, session);
         }
@@ -427,7 +423,7 @@ pub(crate) fn inline(typed: &str, url: &str) -> Option<String> {
 /// of the row's address. An address that does not begin with it takes the field whole.
 fn shown(typed: &str, row: Option<&Row>, session: &Session) -> (String, usize) {
     let address = row.and_then(|row| match &row.item {
-        Item::Open(_) if row.searches() => Some((row.label.clone(), false)),
+        Item::Open(_) if row.search => Some((row.label.clone(), false)),
         Item::Open(url) => Some((clean(url), true)),
         Item::Tab(id) | Item::Archived(id) => session.tab(*id).map(|t| (clean(&t.url), true)),
         Item::Page(p) => Some((p.url.to_string(), false)),
@@ -457,7 +453,7 @@ fn verb(row: Option<&Row>, typed: &str, mods: Modifiers, engine: &str) -> Shared
         return "Switch".into();
     }
     match row.item {
-        Item::Open(_) if row.searches() => return engine.to_string().into(),
+        Item::Open(_) if row.search => return engine.to_string().into(),
         Item::Open(_) | Item::Page(_) => "Go",
         Item::Tab(_) if typed => "Go",
         Item::Tab(_) | Item::Space(..) | Item::Env(_) => "Switch",
@@ -487,7 +483,7 @@ fn row(item: Item, label: impl Into<String>, detail: impl Into<String>) -> Row {
         item,
         label: label.into(),
         detail: detail.into(),
-        suggestion: false,
+        search: false,
         history: false,
         open: None,
     }
@@ -541,7 +537,7 @@ pub(crate) fn rows(
     }
     let search_prefix = settings.search_engine.url.split("%s").next().unwrap_or_default();
     if url.starts_with(search_prefix) {
-        out.push(row(Item::Open(url), query, format!("— Search {}", settings.search_engine.name)));
+        out.push(Row { search: true, ..row(Item::Open(url), query, format!("— Search {}", settings.search_engine.name)) });
     } else {
         out.push(row(Item::Open(url.clone()), url, "— Open"));
     }
@@ -568,7 +564,7 @@ pub(crate) fn rows(
             .filter(|m| !m.text.eq_ignore_ascii_case(query))
             .take(MAX_SUGGESTIONS)
             .map(|m| Row {
-                suggestion: true,
+                search: true,
                 // A calculator result carries no URL: searching it is the best Chrome offers.
                 ..row(
                     Item::Open(if m.url.is_empty() { settings.resolve_input(&m.text) } else { m.url.clone() }),
