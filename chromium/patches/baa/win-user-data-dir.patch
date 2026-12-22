@@ -1,0 +1,40 @@
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -674,6 +674,13 @@
+                                 std::size(invalid_user_data_dir_buf),
+                                 &policy_set)) {
+     base::FilePath user_data_dir(user_data_dir_buf);
++    // baa: chrome_elf reads the process's own command line, and the app gives its folder in
++    // baa_install_app's instead. The policy still wins, as on macOS.
++    const base::FilePath app_dir =
++        command_line->GetSwitchValuePath(switches::kUserDataDir);
++    if (!policy_set && !app_dir.empty()) {
++      user_data_dir = app_dir.StripTrailingSeparators();
++    }
+     if (invalid_user_data_dir_buf[0] != 0) {
+       chrome::SetInvalidSpecifiedUserDataDir(
+           base::FilePath(invalid_user_data_dir_buf));
+--- a/chrome/install_static/chromium_install_modes.h
++++ b/chrome/install_static/chromium_install_modes.h
+@@ -21,7 +21,7 @@
+ 
+ // The brand-specific product name to be included as a component of the install
+ // and user data directory paths.
+-inline constexpr wchar_t kProductPathName[] = L"Chromium";
++inline constexpr wchar_t kProductPathName[] = L"baa";
+ 
+ // The brand-specific safe browsing client name.
+ inline constexpr char kSafeBrowsingName[] = "chromium";
+@@ -54,9 +54,9 @@
+         .logo_suffix = L"",  // No logo suffix for the primary install mode.
+         .app_guid =
+             L"",  // Empty app_guid since no integration with Google Update.
+-        .base_app_name = L"Chromium",              // A distinct base_app_name.
+-        .base_app_id = L"Chromium",                // A distinct base_app_id.
+-        .browser_prog_id_prefix = L"ChromiumHTM",  // Browser ProgID prefix.
++        .base_app_name = L"baa",              // A distinct base_app_name.
++        .base_app_id = L"baa",                // A distinct base_app_id.
++        .browser_prog_id_prefix = L"baaHTM",  // Browser ProgID prefix.
+         .browser_prog_id_description =
+             L"Chromium HTML Document",  // Browser ProgID description.
+         .direct_launch_url_scheme = "chromium",

@@ -1,0 +1,47 @@
+--- a/base/message_loop/message_pump_win.h
++++ b/base/message_loop/message_pump_win.h
+@@ -88,6 +88,12 @@
+ 
+   THREAD_CHECKER(bound_thread_);
+ };
++
++// baa: lets the embedding app (//baa) look at every message a UI pump takes before it is translated
++// and dispatched, WM_QUIT included. True: the app has dealt with it. //base cannot depend on //baa,
++// so //baa sets this pointer. Null keeps Chrome's behaviour.
++using BaaPreTranslateFn = bool (*)(const MSG& msg);
++BASE_EXPORT extern BaaPreTranslateFn g_baa_pre_translate;
+ 
+ //-----------------------------------------------------------------------------
+ // MessagePumpForUI extends MessagePumpWin with methods that are particular to a
+--- a/base/message_loop/message_pump_win.cc
++++ b/base/message_loop/message_pump_win.cc
+@@ -35,6 +35,8 @@
+ #include "third_party/perfetto/protos/perfetto/trace/track_event/chrome_message_pump.pbzero.h"
+ 
+ namespace base {
++
++BaaPreTranslateFn g_baa_pre_translate = nullptr;
+ 
+ namespace {
+ 
+@@ -627,6 +629,9 @@
+   DCHECK_CALLED_ON_VALID_THREAD(bound_thread_);
+ 
+   if (msg.message == WM_QUIT) {
++    if (g_baa_pre_translate && g_baa_pre_translate(msg)) {
++      return true;
++    }
+     // WM_QUIT is the standard way to exit a ::GetMessage() loop. Our
+     // MessageLoop has its own quit mechanism, so WM_QUIT is generally
+     // unexpected.
+@@ -649,6 +654,10 @@
+                     ->set_chrome_message_pump_for_ui()
+                     ->set_message_id(msg.message);
+               });
++
++  if (g_baa_pre_translate && g_baa_pre_translate(msg)) {
++    return true;
++  }
+ 
+   if (native_event_observer_) {
+     native_event_observer_->WillRunNativeEvent(

@@ -1,0 +1,36 @@
+--- a/components/constrained_window/constrained_window_views.cc
++++ b/components/constrained_window/constrained_window_views.cc
+@@ -108,7 +108,13 @@
+   views::Widget* const host_widget =
+       views::Widget::GetWidgetForNativeView(dialog_host->GetHostView());
+   if (!host_widget) {
+-    return gfx::Rect();
++    // baa: the page's window is not a views widget; its dialog host answers in screen coordinates
++    // (baa::Window::ContentsDialogHost).
++    gfx::Rect bounds(dialog_host->GetDialogPosition(size), size);
++    bounds.AdjustToFit(display::Screen::Get()
++                           ->GetDisplayNearestView(dialog_host->GetHostView())
++                           .work_area());
++    return bounds;
+   }
+ 
+   gfx::Point position = dialog_host->GetDialogPosition(size);
+@@ -161,18 +167,6 @@
+                                const gfx::Size& size) {
+   // Do not forcibly update the dialog widget position if it is being dragged.
+   if (widget->HasCapture()) {
+-    return;
+-  }
+-
+-  views::Widget* const host_widget =
+-      views::Widget::GetWidgetForNativeView(dialog_host->GetHostView());
+-
+-  // If the host view is not backed by a Views::Widget, just update the widget
+-  // size. This can happen on MacViews under the Cocoa browser where the window
+-  // modal dialogs are displayed as sheets, and their position is managed by a
+-  // ConstrainedWindowSheetController instance.
+-  if (!host_widget) {
+-    widget->SetSize(size);
+     return;
+   }
+ 
