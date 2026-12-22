@@ -77,7 +77,10 @@ class LoginPrompt : public LoginHandler, public Request {
               content::LoginDelegate::LoginAuthRequiredCallback callback,
               BaaTab* tab)
       : LoginHandler(info, wc, std::move(callback)), Request(IdOf(tab), Role::kDialog) {}
-  ~LoginPrompt() override { CloseDialog(); }
+  ~LoginPrompt() override {
+    PrepareForDestruction();
+    CloseDialog();
+  }
 
   bool BuildViewImpl(const std::u16string& authority,
                      const std::u16string& explanation,
