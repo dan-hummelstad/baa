@@ -8,39 +8,38 @@
  #import "chrome/browser/ui/cocoa/history_overlay_controller.h"
  #include "third_party/blink/public/common/input/web_gesture_event.h"
  #include "ui/events/blink/did_overscroll_params.h"
-@@ -94,7 +95,12 @@
- // the event was consumed or NO if it should be passed on to the renderer.
- - (BOOL)handleMagicMouseWheelEvent:(NSEvent*)theEvent;
+@@ -114,8 +115,13 @@ constexpr CGFloat kCancelEventVerticalLo
+ // has been reached.
+ - (BOOL)updateTouchlessProgressBar;
  
 +// baa: tracks a swipe for //baa's g_baa_history_swipe.
 +- (void)baaTrackSwipe:(BOOL)forward event:(NSEvent*)event;
 +
  @end
-+
-+BaaHistorySwipeFn g_baa_history_swipe = nullptr;
  
++BaaHistorySwipeFn g_baa_history_swipe = nullptr;
++
  @implementation HistorySwiper {
    // This controller will exist if and only if the UI is in history swipe mode.
-@@ -454,6 +460,10 @@
+   HistoryOverlayController* __strong _historyOverlay;
+@@ -474,6 +480,10 @@ constexpr CGFloat kCancelEventVerticalLo
  
- - (void)initiateMagicMouseHistorySwipe:(BOOL)isRightScroll
-                                  event:(NSEvent*)event {
+ - (void)initiateTouchlessHistorySwipe:(BOOL)isRightScroll
+                                 event:(NSEvent*)event {
 +  if (g_baa_history_swipe) {
 +    [self baaTrackSwipe:isRightScroll event:event];
 +    return;
 +  }
-   // Released by the tracking handler once the gesture is complete.
-   __block HistoryOverlayController* historyOverlay =
-       [[HistoryOverlayController alloc]
-@@ -523,6 +533,42 @@
-                         historyOverlay = nil;
-                       }
-                     }];
-+}
-+
-+// baa: like the Magic Mouse path, with //baa drawing the swipe. The navigation
-+// waits for the settle animation, so the page //baa slides never shows the
-+// destination mid-slide.
+   _historySwipeDirection =
+       isRightScroll ? history_swiper::kForwards : history_swiper::kBackwards;
+   _historySwipeDirectionInverted = event.directionInvertedFromDevice;
+@@ -487,6 +497,42 @@ constexpr CGFloat kCancelEventVerticalLo
+   }
+ }
+ 
++// baa: AppKit tracks the swipe (it has the settle animation) and //baa draws
++// it. The navigation waits for the settle animation, so the page //baa slides
++// never shows the destination mid-slide.
 +- (void)baaTrackSwipe:(BOOL)forward event:(NSEvent*)event {
 +  NSView* view = [self.delegate viewThatWantsHistoryOverlay];
 +  void* key = (__bridge void*)view;
@@ -72,21 +71,23 @@
 +                                          onWindow:view.window];
 +                         }
 +                       }];
- }
- 
- - (BOOL)handleScrollWheelEvent:(NSEvent*)theEvent {
-@@ -578,7 +624,7 @@
++}
++
+ - (BOOL)updateTouchlessProgressBar {
+   CGFloat deltaX = _touchlessScrollDelta.width;
+   CGFloat progress = 0;
+@@ -597,7 +643,7 @@ constexpr CGFloat kCancelEventVerticalLo
    // At this point, if there is a gesture phase but no touches, then this scroll
-   // event is coming from a Magic Mouse, and usage of an alternative swipe
-   // tracking API is required.
+   // event is coming from a Magic Mouse or touchscreen, and usage of the
+   // touchless delta tracking mechanism is required.
 -  if (!_receivingTouchEvents) {
 +  if (!_receivingTouchEvents || g_baa_history_swipe) {
-     return [self handleMagicMouseWheelEvent:theEvent];
+     return [self handleTouchlessHistorySwipe:theEvent];
    }
  
 --- a/chrome/browser/renderer_host/BUILD.gn
 +++ b/chrome/browser/renderer_host/BUILD.gn
-@@ -40,6 +40,7 @@
+@@ -84,6 +84,7 @@ if (is_mac) {
    # Add a new target so that browser and PWA can have the same DEPS.
    source_set("history_swiper") {
      sources = [

@@ -10,7 +10,7 @@
  #include "ui/views/view_observer.h"
  #include "ui/views/widget/widget.h"
  
-@@ -126,6 +128,7 @@
+@@ -129,6 +131,7 @@ class VideoOverlayWindowViews : public c
    void OnNativeWidgetSizeChanged(const gfx::Size& new_size) override;
    void OnKeyEvent(ui::KeyEvent* event) override;
    void OnMouseEvent(ui::MouseEvent* event) override;
@@ -18,7 +18,7 @@
    void OnGestureEvent(ui::GestureEvent* event) override;
  
    // display::DisplayObserver:
-@@ -313,6 +316,14 @@
+@@ -325,6 +328,14 @@ class VideoOverlayWindowViews : public c
    // state.
    void TogglePlayPause();
  
@@ -33,7 +33,7 @@
    void Replay10Seconds();
  
    void Forward10Seconds();
-@@ -448,6 +459,18 @@
+@@ -460,6 +471,18 @@ class VideoOverlayWindowViews : public c
    base::RetainingOneShotTimer enable_controls_after_move_timer_;
    bool is_moving_ = false;
  
@@ -79,7 +79,7 @@
  #include "ui/gfx/text_constants.h"
  #include "ui/views/background.h"
  #include "ui/views/controls/image_view.h"
-@@ -106,7 +110,8 @@
+@@ -108,7 +112,8 @@ namespace {
  
  // Lower bound size of the window is a fixed value to allow for minimal sizes
  // on UI affordances, such as buttons.
@@ -89,14 +89,14 @@
  
  constexpr int kOverlayBorderThickness = 10;
  
-@@ -117,8 +122,23 @@
+@@ -119,7 +124,22 @@ constexpr gfx::Size kOverlayViewPadding(
  constexpr gfx::Size kActionButtonSize(28, 28);
  
  // The amount of time the seek buttons next to the play button seek.
 -constexpr base::TimeDelta kSeekTime = base::Seconds(10);
 +// baa: 15 s, as Arc.
 +constexpr base::TimeDelta kSeekTime = base::Seconds(15);
- 
++
 +// baa: gap between the window and the work area's edge at a corner.
 +constexpr int kCornerMargin = 16;
 +
@@ -110,11 +110,10 @@
 +// window to a corner; slower, it stays where it was let go.
 +// ponytail: one number tuned by hand; raise it if slow drags still snap.
 +constexpr float kThrowSpeed = 900;
-+
+ 
  // The size of the view containing the favicon.
  constexpr gfx::Size kFaviconSize(24, 24);
- 
-@@ -259,8 +279,9 @@
+@@ -284,8 +304,9 @@ class OverlayWindowFrameView : public vi
        return window_component;
      }
  
@@ -126,7 +125,7 @@
    }
  #if BUILDFLAG(IS_CHROMEOS)
    void UpdateWindowRoundedCorners() override {
-@@ -469,7 +490,8 @@
+@@ -494,7 +515,8 @@ gfx::Rect VideoOverlayWindowViews::Calcu
  
    gfx::Size window_size = bounds.size();
    if (!has_been_shown_) {
@@ -136,7 +135,7 @@
    }
  
    // Even though we define the minimum and maximum sizes for our views::Widget,
-@@ -650,6 +672,10 @@
+@@ -675,6 +697,10 @@ void VideoOverlayWindowViews::OnKeyEvent
  }
  
  void VideoOverlayWindowViews::OnMouseEvent(ui::MouseEvent* event) {
@@ -147,7 +146,7 @@
    switch (event->type()) {
        // Only show the media controls when the mouse is hovering over the
        // window.
-@@ -699,6 +725,158 @@
+@@ -724,6 +750,158 @@ void VideoOverlayWindowViews::OnMouseEve
    views::Widget::OnMouseEvent(event);
  }
  
@@ -306,7 +305,7 @@
  bool VideoOverlayWindowViews::ShowControlsForGestureIfNecessary(
      ui::GestureEvent* event) {
    if (event->type() != ui::EventType::kGestureTap) {
-@@ -1125,6 +1303,11 @@
+@@ -1153,6 +1331,11 @@ void VideoOverlayWindowViews::SetUpViews
    auto back_to_tab_button =
        std::make_unique<OverlayWindowBackToTabButton>(base::BindRepeating(
            [](VideoOverlayWindowViews* overlay) {
@@ -318,7 +317,7 @@
              PictureInPictureWindowManager::GetInstance()
                  ->ExitPictureInPictureViaWindowUi(
                      PictureInPictureWindowManager::UiBehavior::
-@@ -1139,9 +1322,8 @@
+@@ -1167,9 +1350,8 @@ void VideoOverlayWindowViews::SetUpViews
                  overlay->Replay10Seconds();
                },
                base::Unretained(this)),
@@ -330,7 +329,7 @@
    replay_10_seconds_button->SetSize(kActionButtonSize);
  
    auto forward_10_seconds_button =
-@@ -1151,9 +1333,8 @@
+@@ -1179,9 +1361,8 @@ void VideoOverlayWindowViews::SetUpViews
                  overlay->Forward10Seconds();
                },
                base::Unretained(this)),
@@ -342,9 +341,9 @@
    forward_10_seconds_button->SetSize(kActionButtonSize);
  
    auto previous_track_controls_view =
-@@ -1576,6 +1757,12 @@
-   minimize_button_->SetPosition(GetBounds().size());
-   back_to_tab_button_->SetPosition(GetBounds().size());
+@@ -1630,6 +1811,12 @@ void VideoOverlayWindowViews::OnUpdateCo
+   }
+ #endif
  
 +  // baa: Arc's controls only: back to tab, close, seek, play/pause and the
 +  // progress bar. No origin, minimize, track skip, timestamp, mute or captions.
@@ -355,7 +354,7 @@
    const bool showing_vc_controls = show_toggle_camera_button_ ||
                                     show_toggle_microphone_button_ ||
                                     show_hang_up_button_;
-@@ -1634,7 +1821,8 @@
+@@ -1688,7 +1875,8 @@ void VideoOverlayWindowViews::OnUpdateCo
        show_previous_track_button_ || show_previous_slide_button_;
    const bool should_enable_next =
        show_next_track_button_ || show_next_slide_button_;
@@ -365,7 +364,7 @@
    previous_track_controls_view_->SetVisible(should_show_prev_next);
    next_track_controls_view_->SetVisible(should_show_prev_next);
    previous_track_controls_view_->SetEnabled(should_enable_prev);
-@@ -1649,9 +1837,11 @@
+@@ -1703,9 +1891,11 @@ void VideoOverlayWindowViews::OnUpdateCo
    const int used_horizontal_space_left_of_progress_bar =
        should_show_prev_next ? kPreviousNextTrackWidthPlusHorizontalMargins
                              : kBottomControlsHorizontalMargin;
@@ -378,7 +377,7 @@
    progress_view_->SetSize(
        {bounds.width() - (2 * used_horizontal_space_left_of_progress_bar),
         kProgressBarHeight});
-@@ -1664,7 +1854,7 @@
+@@ -1718,7 +1908,7 @@ void VideoOverlayWindowViews::OnUpdateCo
        bottom_controls_bounds.width() - (2 * kTimestampHorizontalMargin);
    timestamp_->SetPosition(timestamp_position);
    timestamp_->SetSize({max_timestamp_width, kTimestampHeight});
@@ -387,7 +386,7 @@
  
    live_status_->SetPosition(timestamp_position);
    live_status_->SetMaximumWidthSingleLine(max_timestamp_width);
-@@ -1672,7 +1862,7 @@
+@@ -1726,7 +1916,7 @@ void VideoOverlayWindowViews::OnUpdateCo
        {live_status_->GetPreferredSize({max_timestamp_width, kTimestampHeight})
             .width(),
         kTimestampHeight});
@@ -396,7 +395,7 @@
  
    gfx::Rect live_caption_button_bounds(
        bottom_controls_bounds.right() - kBottomControlsHorizontalMargin -
-@@ -1682,11 +1872,13 @@
+@@ -1736,11 +1926,13 @@ void VideoOverlayWindowViews::OnUpdateCo
        live_caption_button_->width(), live_caption_button_->height());
  
    live_caption_button_->SetPosition(live_caption_button_bounds.origin());
@@ -410,7 +409,7 @@
    }
  
    live_caption_dialog_->SetPosition(
-@@ -2008,6 +2200,7 @@
+@@ -2064,6 +2256,7 @@ void VideoOverlayWindowViews::SetImmersi
  }
  
  void VideoOverlayWindowViews::OnNativeWidgetDestroying() {
@@ -420,7 +419,7 @@
  }
 --- a/chrome/browser/ui/views/overlay/BUILD.gn
 +++ b/chrome/browser/ui/views/overlay/BUILD.gn
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ source_set("overlay") {
    public = [
      "back_to_tab_button.h",
      "back_to_tab_label_button.h",
@@ -447,7 +446,7 @@
 +#endif  // CHROME_BROWSER_UI_VIEWS_OVERLAY_BAA_PIP_HOOK_H_
 --- a/components/vector_icons/BUILD.gn
 +++ b/components/vector_icons/BUILD.gn
-@@ -202,6 +202,7 @@
+@@ -204,6 +204,7 @@ if (current_toolchain == default_toolcha
        "font_download_off_chrome_refresh_old.icon",
        "font_download_old.icon",
        "forward_10.icon",
@@ -455,7 +454,7 @@
        "forward_10_old.icon",
        "forward_arrow_chrome_refresh_old.icon",
        "forward_arrow_old.icon",
-@@ -377,6 +378,7 @@
+@@ -379,6 +380,7 @@ if (current_toolchain == default_toolcha
        "reload_chrome_refresh_old.icon",
        "replay.icon",
        "replay_10.icon",
