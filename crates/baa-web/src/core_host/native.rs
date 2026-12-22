@@ -11,7 +11,7 @@ use std::{
 };
 
 use core_video::pixel_buffer::{kCVPixelFormatType_OneComponent8, CVPixelBuffer};
-use gpui::{Bounds, Pixels, Window};
+use gpui::{App, Bounds, Pixels, Window};
 use objc2::{
     class,
     encode::{Encode, Encoding},
@@ -52,6 +52,9 @@ unsafe impl Encode for CGSize {
 unsafe impl Encode for CGRect {
     const ENCODING: Encoding = Encoding::Struct("CGRect", &[CGPoint::ENCODING, CGSize::ENCODING]);
 }
+
+/// What a `*mut View` points at: an NSView.
+pub type View = AnyObject;
 
 const NS_WINDOW_BELOW: isize = -1;
 /// NSViewWidthSizable | NSViewHeightSizable.
@@ -415,7 +418,8 @@ thread_local! {
 /// methods so they record that event. Idempotent.
 // ponytail: method replacement on gpui's view class. Ceiling: breaks if gpui
 // stops handling these selectors on its NSView. Upgrade: an event hook in gpui.
-pub fn install_mouse_forwarding(gpui_view: *mut AnyObject) {
+pub fn install_mouse_forwarding(window: &Window, _cx: &App) {
+    let gpui_view = gpui_view(window);
     if gpui_view.is_null() || ORIGINALS.with(|o| !o.borrow().is_empty()) {
         return;
     }
@@ -632,7 +636,7 @@ pub fn has_first_responder(view: *mut AnyObject) -> bool {
 
 /// ⌘C/⌘X/⌘V/⌘A/⌘Z/⇧⌘Z as the responder-chain action that runs it; None for
 /// any other key.
-pub fn edit_action(event: *mut AnyObject) -> Option<Sel> {
+fn edit_action(event: *mut AnyObject) -> Option<Sel> {
     // NSEventModifierFlags: shift, control, option, command.
     const SHIFT: usize = 1 << 17;
     const OTHERS: usize = (1 << 18) | (1 << 19);
@@ -663,9 +667,15 @@ pub fn edit_action(event: *mut AnyObject) -> Option<Sel> {
     }
 }
 
+/// Runs the editing shortcut `event` is, if it is one, in the page: no Chrome window or menu
+/// behind the page would.
+pub fn run_edit_action(event: *mut AnyObject) -> bool {
+    edit_action(event).is_some_and(send_edit_action)
+}
+
 /// Runs `action` on the first responder (the page's view), the way a Chrome
 /// window's Edit menu would; there is none behind the page.
-pub fn send_edit_action(action: Sel) -> bool {
+fn send_edit_action(action: Sel) -> bool {
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let handled: Bool = msg_send![
@@ -678,10 +688,18 @@ pub fn send_edit_action(action: Sel) -> bool {
     }
 }
 
+/// Makes gpui's layer transparent over the page.
+pub fn punch(window: &mut Window, bounds: Bounds<Pixels>, corner_radius: f32, square: u8) {
+    let radius = (corner_radius * window.scale_factor()).round() as usize;
+    if let Some(hole) = punch_buffer(radius, square) {
+        window.paint_surface(bounds, hole);
+    }
+}
+
 /// The marker surface the vendored gpui renderer turns into a transparent hole
 /// with `radius` (device pixels) rounded corners; `square` corners stay square
 /// (bits as in `Container::set_square_corners`).
-pub fn punch_buffer(radius: usize, square: u8) -> Option<CVPixelBuffer> {
+fn punch_buffer(radius: usize, square: u8) -> Option<CVPixelBuffer> {
     thread_local! {
         static CACHE: RefCell<HashMap<(usize, u8), CVPixelBuffer>> = RefCell::new(HashMap::new());
     }

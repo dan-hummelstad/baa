@@ -12,7 +12,6 @@ use gpui::{
     div, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, WeakEntity, Window, WindowAppearance,
 };
-use objc2::runtime::AnyObject;
 use serde_json::{json, Value};
 
 use super::{
@@ -57,7 +56,7 @@ pub struct CorePage {
     state: Snapshot,
     focus_handle: FocusHandle,
     /// gpui's own view, which gets keyboard focus back when the page loses it.
-    gpui_view: *mut AnyObject,
+    gpui_view: *mut native::View,
     corner_radius: Cell<f32>,
     square_corners: Cell<u8>,
     this: WeakEntity<CorePage>,
@@ -80,7 +79,7 @@ impl CorePage {
         cx: &mut Context<Self>,
     ) -> Self {
         let gpui_view = native::gpui_view(window);
-        native::install_mouse_forwarding(gpui_view);
+        native::install_mouse_forwarding(window, cx);
         let (shared, state) = Shared::open(dispatch.core, kind, handle, tab, gpui_view, 0.);
         if tab != 0 {
             dispatch.tabs.borrow_mut().insert(tab, Live { shared: shared.clone(), page: Some(cx.weak_entity()) });
@@ -136,6 +135,7 @@ impl CorePage {
 
     /// Closes the Chrome tab, if any, and shows `url` in WebKit. False, and nothing
     /// changes, when the Space has no WebKit store.
+    #[cfg_attr(target_os = "windows", allow(unreachable_code, unused_variables))]
     pub(super) fn to_webkit(&self, url: &str) -> bool {
         let Some(store) = self.dispatch.webkit.store(self.profile) else { return false };
         self.close_tab();
@@ -583,7 +583,7 @@ impl PageHandle for CorePage {
         let gpui_view = native::gpui_view(window);
         self.gpui_view = gpui_view;
         self.shared.container.move_below(gpui_view);
-        native::install_mouse_forwarding(gpui_view);
+        native::install_mouse_forwarding(window, cx);
         self._focus = subscribe(&self.focus_handle, window, cx);
         cx.notify();
     }
