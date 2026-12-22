@@ -5,7 +5,8 @@
 # then baa's, with this Mac's `patch`), to a checkout that holds only the files the patches
 # touch. No tree is needed: about two minutes the first time for a Chromium version, a minute
 # after that. It says nothing about whether the patched code compiles (chromium/local-build.sh).
-#   xtask/check-patches.sh
+#   xtask/check-patches.sh              apply them all; the first that fails is named
+#   xtask/check-patches.sh --unpatched  only make the checkout (xtask/refresh-patches.sh starts from it)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 H=chromium/helium
@@ -58,5 +59,6 @@ while read -r sub dir; do
   sparse "$S/$dir" "$(git config -f "$S/.gitmodules" "submodule.$dir.url")" "$sub" "$T/sub"
 done < "$T/links"
 
+[ "${1:-}" != --unpatched ] || exit 0
 python3 $H/utils/patches.py apply "$S" $H/patches $M/patches chromium/patches
 echo "check-patches: every patch applies to Chromium $V"
