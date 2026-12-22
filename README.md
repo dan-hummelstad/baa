@@ -4,12 +4,13 @@ An Arc-like browser: vertical tabs, Spaces with isolated storage, a command bar,
 motion, on baa's own Chromium build.
 
 - Shell: Rust + [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (Zed's UI framework).
-- Engine: baa's own Chromium build: [Helium](https://github.com/imputnet/helium)'s patch set
-  (de-Googled, GPL-3.0) plus `//baa`, a layer that lets the Rust UI drive real Chrome browsers and
-  tabs (`BaaCore.framework`). Each page is a native Chromium view under GPUI's layer, so it scrolls
+- Engine: baa's own Chromium build: a de-Googled patch set (from
+  [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) and
+  [Helium](https://github.com/imputnet/helium), maintained here) plus `//baa`, a layer that lets
+  the Rust UI drive real Chrome browsers and tabs (`BaaCore.framework`). Each page is a native Chromium view under GPUI's layer, so it scrolls
   and animates at the display's refresh rate, while GPUI still draws the chrome, popovers and
   command bar over it.
-- Privacy: Helium patches out Google services; baa's switches cover the rest; CI checks it. No
+- Privacy: the patch set takes out Google services; baa's switches cover the rest; CI checks it. No
   baa.me backend, no telemetry. The default search engine is Google, with suggestions on; both
   are in Settings › Search. `PRIVACY.md` lists everything baa contacts by itself.
 - Icons: [Lucide](https://lucide.dev) (ISC), embedded from `crates/baa-ui/assets/icons`. App icon: "The leap, solid"
@@ -24,8 +25,9 @@ motion, on baa's own Chromium build.
   settings per site and lists of sites to always or never recolour. Limits for now: the page's
   main frame only, and not a page whose content security policy forbids inline styles.
 - Targets: macOS (Apple silicon). Windows later, through the same `//baa`. The patch set
-  (ungoogled-chromium's, Helium's privacy core, baa's) is baa's own. A daily bot follows every
-  Chrome stable build, new milestones included; when a patch stops applying, a person refreshes it.
+  (ungoogled-chromium's, Helium's privacy core, baa's) is baa's own. A bot follows every
+  Chrome stable build, new milestones included, and builds it by itself; it asks for a hand only when
+  a patch stops applying or the build fails.
 
 `PLAN.md` is the spec (the engine is in `PLAN-chromium.md`). `CLAUDE.md` holds the rules for agents
 working in this repo.
@@ -213,8 +215,8 @@ lost work with what now prevents it, are in `PLAN-ci-testing.md`.
 |---|---|---|---|
 | `ci.yml` | the checks: `lint`, `test` and `privacy` side by side, about 5 minutes | a push to `main`, a pull request, every release | `gh workflow run ci.yml --ref <branch>` |
 | `harness.yml` | the engine tests (above), 25 minutes; nothing waits for it | a push to `main` that changes `chromium/`, `crates/baa-chromium`, `vendor/gpui_apple`, `Cargo.lock` or the harness's own workflow files; a finished release engine build | `gh workflow run harness.yml --ref <branch>` |
-| `chromium.yml` | the engine build: up to 12 chained phases of about 4.75 h each | never a push; the daily bump starts one | `gh workflow run chromium.yml --ref <branch> -f mode=release` (or `mode=dev`) |
-| `chromium-bump.yml` | a newer Chromium build of the vendored milestone goes on a `bot/chromium-*` branch, is built, lands and is released | daily, 06:17 UTC | `gh workflow run chromium-bump.yml` |
+| `chromium.yml` | the engine build: up to 12 chained phases of about 4.75 h each | never a push; the Chromium bump starts one | `gh workflow run chromium.yml --ref <branch> -f mode=release` (or `mode=dev`) |
+| `chromium-bump.yml` | every new Chrome stable build, any milestone, goes on a `bot/chromium-*` branch, is built, lands and is released | every six hours | `gh workflow run chromium-bump.yml` |
 | `release.yml` | signs and publishes ("Release" below) | a `v*` tag | push the tag |
 
 **A red `ci.yml` is a fault to fix:** nothing in it depends on timing. It stops a release of that
@@ -225,10 +227,11 @@ before pushing a change to `.github/` run what it runs: the `.github/*_test.sh` 
 
 **A red `harness.yml` stops nothing** and is read by hand (above).
 
-**`chromium-bump.yml` is red** when a patch no longer applies to the newest Chrome stable (usual
-at a new milestone): it pushes `bot/chromium-<version>` without starting a build and names the patch.
-Refresh the patches on that branch (`.claude/skills/chromium-milestone`), then start `chromium.yml`
-release and `ci.yml` on it. It stays red until that branch builds or is deleted.
+**`chromium-bump.yml` is red** when `bot/chromium-<version>` needs a hand: a patch no longer applies
+(usual at a new milestone; no build is started), or the build of its last commit failed or did not
+land. The error names the patch or the run. Fix it on that branch with the `chromium-patches` skill
+(`.claude/skills/chromium-patches`) and push. The bot builds the new commit at its next run; it
+never builds the same commit twice.
 
 **An engine build** (`chromium.yml`):
 
@@ -327,7 +330,7 @@ When it stops:
 | `vendor/darkreader` | Dark Reader's library and site lists, unchanged; `baa-web` embeds them (its `README.md` has versions and checksums) |
 | `chromium/baa` | `//baa`: the C ABI (`baa.h`) and its implementation inside the Chromium tree |
 | `chromium/patches` | baa's patches to Chromium |
-| `chromium/helium*`, `chromium/vendor` | the patch set and build scripts (ungoogled-chromium's and Helium's patches, now baa's own); archives the engine build takes from the repository |
+| `chromium/helium*`, `chromium/vendor` | the patch set and build scripts (ungoogled-chromium's patches and Helium's privacy core, baa's own now; the names are history); archives the engine build takes from the repository |
 | `xtask` | `cargo bundle`, sign the DMG, notarise |
 | `.github/workflows` | checks, engine tests, the engine build chain, release (see CI) |
 
@@ -371,7 +374,7 @@ flowchart TB
     subgraph engine["BaaCore.framework: baa's Chromium build, loaded into the same process"]
         abi{{"C ABI: chromium/baa/baa.h<br/>versioned by BAA_ABI_VERSION"}}
         layer["//baa: chromium/baa<br/>one Browser per Space profile, tabs,<br/>requests, downloads, extensions"]
-        chrome["Chrome browser code<br/>Helium patches + chromium/patches"]
+        chrome["Chrome browser code<br/>chromium/helium* patches + chromium/patches"]
     end
 
     procs["renderer, GPU and utility processes<br/>each page draws into an NSView under GPUI's layer"]:::outside
