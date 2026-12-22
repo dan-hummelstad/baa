@@ -869,8 +869,8 @@ void Window::HideBubble() {
   baa::Callbacks().exclusive_access(baa::CallbackContext(), bubble_tab_, "", BAA_EXCLUSIVE_NONE);
 }
 void Window::RunBubbleHideCallback(ExclusiveAccessBubbleHideReason reason) {
-  // security: as ExclusiveAccessBubbleViews::Hide, a notice a menu may have covered does not
-  // count as seen, or the page could take the pointer silently next time.
+  // As ExclusiveAccessBubbleViews::Hide: a notice a menu may have covered does not count as seen,
+  // or the page could take the pointer silently next time.
   if (reason == ExclusiveAccessBubbleHideReason::kTimeout && baa::MenuOpen(bubble_tab_)) {
     reason = ExclusiveAccessBubbleHideReason::kInterrupted;
   }
