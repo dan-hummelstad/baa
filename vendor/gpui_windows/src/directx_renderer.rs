@@ -86,6 +86,8 @@ struct DirectXResources {
 struct DirectXRenderPipelines {
     shadow_pipeline: PipelineState<Shadow>,
     quad_pipeline: PipelineState<Quad>,
+    /// baa: in place of `quad_pipeline`'s blend state while a hole is drawn.
+    hole_blend_state: ID3D11BlendState,
     path_rasterization_pipeline: PipelineState<PathRasterizationSprite>,
     path_sprite_pipeline: PipelineState<PathSprite>,
     underline_pipeline: PipelineState<Underline>,
@@ -368,7 +370,7 @@ impl DirectXRenderer {
                 .map(|annotation| Annotation::new(annotation, HSTRING::from(batch.label())));
             match batch {
                 PrimitiveBatch::Shadows(range) => self.draw_shadows(range.start, range.len()),
-                PrimitiveBatch::Quads(range) => self.draw_quads(range.start, range.len()),
+                PrimitiveBatch::Quads(range) => self.draw_quads_and_holes(&scene.quads, range),
                 PrimitiveBatch::Paths(range) => {
                     let paths = &scene.paths[range];
                     self.draw_paths_to_intermediate(paths)?;
@@ -594,6 +596,21 @@ impl DirectXRenderer {
             start as u32,
             len as u32,
         )
+    }
+
+    /// baa: `embed::paint_hole`'s quads erase what is under them.
+    fn draw_quads_and_holes(&mut self, quads: &[Quad], range: std::ops::Range<usize>) -> Result<()> {
+        for (run, is_hole) in quad_runs(&quads[range.clone()]) {
+            if is_hole {
+                self.pipelines.swap_hole_blend_state();
+            }
+            let drawn = self.draw_quads(range.start + run.start, run.len());
+            if is_hole {
+                self.pipelines.swap_hole_blend_state();
+            }
+            drawn?;
+        }
+        Ok(())
     }
 
     fn draw_quads(&mut self, start: usize, len: usize) -> Result<()> {
@@ -934,6 +951,10 @@ impl DirectXResources {
 }
 
 impl DirectXRenderPipelines {
+    fn swap_hole_blend_state(&mut self) {
+        std::mem::swap(&mut self.quad_pipeline.blend_state, &mut self.hole_blend_state);
+    }
+
     pub fn new(device: &ID3D11Device) -> Result<Self> {
         let shadow_pipeline = PipelineState::new(
             device,
@@ -995,6 +1016,7 @@ impl DirectXRenderPipelines {
         Ok(Self {
             shadow_pipeline,
             quad_pipeline,
+            hole_blend_state: create_blend_state_for_holes(device)?,
             path_rasterization_pipeline,
             path_sprite_pipeline,
             underline_pipeline,
@@ -1495,6 +1517,24 @@ fn create_blend_state(device: &ID3D11Device) -> Result<ID3D11BlendState> {
     desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
     desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
     desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
+    unsafe {
+        let mut state = None;
+        device.CreateBlendState(&desc, Some(&mut state))?;
+        Ok(state.unwrap())
+    }
+}
+
+/// baa: keeps the target where the quad does not cover it, and nothing where it does.
+fn create_blend_state_for_holes(device: &ID3D11Device) -> Result<ID3D11BlendState> {
+    let mut desc = D3D11_BLEND_DESC::default();
+    desc.RenderTarget[0].BlendEnable = true.into();
+    desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
     desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8;
     unsafe {
         let mut state = None;
