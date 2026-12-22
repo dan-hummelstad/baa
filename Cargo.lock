@@ -566,6 +566,7 @@ dependencies = [
  "libc",
  "log",
  "objc2 0.6.5",
+ "windows 0.61.3",
 ]
 
 [[package]]

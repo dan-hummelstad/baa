@@ -9,11 +9,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use core_foundation::{
-    base::TCFType as _,
-    string::{CFString, CFStringRef},
-};
-
 const TITLE: &str = "baa could not start";
 
 static WINDOW_UP: AtomicBool = AtomicBool::new(false);
@@ -31,7 +26,7 @@ pub fn fail(what: &str, err: impl std::fmt::Display) -> ! {
     } else {
         eprintln!("baa: {message}");
     }
-    alert(&message, &crate::data_dir());
+    alert(&message, &baa_model::data_dir());
     std::process::exit(1);
 }
 
@@ -47,7 +42,12 @@ fn alert_body(message: &str, data_dir: &Path) -> String {
 
 /// Blocks until the user dismisses it. CFUserNotification needs no NSApplication and
 /// works from any thread, so it serves a failure before gpui starts and a panic hook.
+#[cfg(target_os = "macos")]
 fn alert(message: &str, data_dir: &Path) {
+    use core_foundation::{
+        base::TCFType as _,
+        string::{CFString, CFStringRef},
+    };
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         fn CFUserNotificationDisplayAlert(
@@ -87,7 +87,19 @@ fn alert(message: &str, data_dir: &Path) {
     }
 }
 
-/// `~/Library/Logs/baa/baa.log`; a dev build or a `BAA_DATA_DIR` run keeps it in its
+/// Blocks until the user dismisses it.
+#[cfg(target_os = "windows")]
+fn alert(message: &str, data_dir: &Path) {
+    use windows::{
+        core::HSTRING,
+        Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_SETFOREGROUND},
+    };
+    let (title, body) = (HSTRING::from(TITLE), HSTRING::from(alert_body(message, data_dir)));
+    // SAFETY: the strings outlive the call; no owner window is allowed.
+    unsafe { MessageBoxW(None, &body, &title, MB_ICONERROR | MB_SETFOREGROUND) };
+}
+
+/// `~/Library/Logs/baa/baa.log` on macOS; a dev build or a `BAA_DATA_DIR` run keeps it in its
 /// data directory, so tests and dev runs stay out of the user's Logs.
 fn log_path(data_dir: &Path, home: Option<&Path>, dev: bool) -> PathBuf {
     match home {
@@ -125,7 +137,8 @@ impl io::Write for Tee {
 
 pub fn init_log(data_dir: &Path) {
     let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    // Windows has no place for logs, and Git's shell sets HOME there.
+    let home = if cfg!(target_os = "macos") { std::env::var_os("HOME").map(PathBuf::from) } else { None };
     let dev = cfg!(debug_assertions) || std::env::var_os("BAA_DATA_DIR").is_some();
     let path = log_path(data_dir, home.as_deref(), dev);
     let opened = open_log(&path).map(|file| {
@@ -149,7 +162,7 @@ pub fn install_panic_hook() {
         previous(info);
         if !WINDOW_UP.load(Ordering::SeqCst) {
             let message = info.payload_as_str().unwrap_or("baa stopped unexpectedly");
-            alert(message, &crate::data_dir());
+            alert(message, &baa_model::data_dir());
         }
     }));
 }
