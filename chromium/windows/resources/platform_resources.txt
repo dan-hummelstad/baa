@@ -1,0 +1,1 @@
+generated/app.ico chrome/app/theme/chromium/win/chromium.ico

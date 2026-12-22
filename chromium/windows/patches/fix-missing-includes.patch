@@ -1,0 +1,14 @@
+# Compiles elsewhere through a header that Windows does not include.
+# From ungoogled-chromium's Windows patches (BSD-3-Clause, chromium/helium/LICENSE.ungoogled_chromium),
+# as Helium carries them for Chromium 159.
+
+--- a/third_party/blink/renderer/core/xml/xslt_extensions.cc
++++ b/third_party/blink/renderer/core/xml/xslt_extensions.cc
+@@ -31,6 +31,7 @@
+ #include <libxslt/extra.h>
+ #include <libxslt/xslt.h>
+ #include <libxslt/xsltutils.h>
++#include <cstdlib>
+ 
+ #include "base/check.h"
+ #include "third_party/blink/renderer/core/xml/xslt_processor.h"
