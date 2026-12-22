@@ -149,7 +149,7 @@ class Window : public BrowserWindow,
   void FocusToolbar() override {}
   void ToolbarSizeChanged(bool is_animating) override {}
   void TabDraggingStatusChanged(bool is_dragging) override {}
-  void LinkOpeningFromGesture(WindowOpenDisposition disposition) override {}
+  void LinkOpeningFromGesture(ui::mojom::WindowOpenDisposition disposition) override {}
   void FocusAppMenu() override {}
   void ShowAppMenu() override {}
   void PreHandleDragUpdate(const content::DropData& drop_data,
@@ -236,9 +236,8 @@ class Window : public BrowserWindow,
   void TabGroupedStateChanged(TabStripModel* model,
                               std::optional<tab_groups::TabGroupId> old_group,
                               std::optional<tab_groups::TabGroupId> new_group,
-                              tabs::TabInterface* tab,
-                              int index) override {
-    GroupsTabGrouped(model, old_group, new_group, tab);
+                              tabs::TabHandle tab) override {
+    GroupsTabGrouped(model, old_group, new_group, tab.Get());
   }
   void OnTabGroupChanged(const TabGroupChange& change) override {
     GroupsChanged(change);

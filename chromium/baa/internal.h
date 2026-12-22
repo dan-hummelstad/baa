@@ -200,6 +200,7 @@ void WithdrawRequest(uint64_t id);
 // closed when `tell`. `menus_only` is the tab keeping its contents (a replace).
 void DropRequestsOf(uint64_t tab, bool tell, bool menus_only = false);
 std::vector<uint64_t> DialogsOf(uint64_t tab);
+bool MenuOpen(uint64_t tab);
 
 // Calls answered later by id (clear_done, load_unpacked_done), each exactly once,
 // also when the profile closes first.
