@@ -9,7 +9,8 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 
-/// The engine's `chrome.exe`, renamed: Windows shows the file's name in places.
+/// The engine's `chrome.exe`, renamed. Only these two names: under any other the engine drops
+/// its children's signed-binaries-only mitigation (chromium/patches, `win-exe-name.patch`).
 const EXE: &str = "baa.exe";
 const SHELL: &str = "baa_shell.dll";
 
