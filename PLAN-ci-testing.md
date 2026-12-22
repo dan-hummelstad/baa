@@ -11,7 +11,7 @@ there.
 |---|---|---|---|---|
 | Checks | `ci.yml`: `lint`, `test`, `privacy` side by side | every push to `main`, every PR, by hand, and from `release.yml` | about 5 min (was 10) | a release of that commit; the landing of a Chromium bump |
 | Engine tests | `harness.yml` | by hand, from `chromium.yml` when an engine is finished, and on a push that changes what the tests can see | 25 min | nothing (user, 2026-11-21) |
-| Engine build | `chromium.yml` → `chromium-phase.yml` × up to 12 | by hand, or `chromium-bump.yml` (daily, only for a newer build of the vendored milestone) | 1.5 h on a base tree, about a day from scratch | the landing of that engine |
+| Engine build | `chromium.yml` → `chromium-phase.yml` × up to 12 | by hand, or `chromium-bump.yml` (every six hours, for every newer Chrome stable build) | 1.5 h on a base tree, about a day from scratch | the landing of that engine |
 | Release | `release.yml` | a `v*` tag (pushed by hand or by the `land` job) | an hour, most of it waiting for approval | the release |
 
 ## Rules
@@ -25,7 +25,7 @@ there.
    profile; Cargo's downloads are cached. The lint job is seconds and includes the workflow files
    themselves (actionlint, zizmor): a mistake in `chromium.yml` otherwise shows hours into a build.
 3. **A full build is deliberate.** Nothing starts `chromium.yml` on a push. A person starts it, or
-   the daily bump does, and only for a new build inside the milestone the patches were written for.
+   the bump bot does, for every new Chrome stable build whose patches apply (`xtask/check-patches.sh`).
 4. **Before a full build, the cheap checks.** In order of cost: `xtask/check-patches.sh` (a minute,
    no tree: do the patches apply?), `chromium/local-build.sh` on a dev tree (minutes: does `//baa`
    compile?), a `mode=dev` chain on a base tree (an hour or two), a `mode=release` chain.
