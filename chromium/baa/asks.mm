@@ -332,8 +332,7 @@ class InstallAsk : public Request {
     withhold_ = !prompt_->has_webstore_data() && prompt_->ShouldWithheldPermissionsOnDialogAccept();
     Send(tab(), id(), BAA_DIALOG_EXTENSION_INSTALL, prompt_->GetDialogTitle(), message,
          prompt_->GetAcceptButtonLabel(), prompt_->GetAbortButtonLabel(),
-         withhold_ ? l10n_util::GetStringUTF16(IDS_EXTENSION_PROMPT_ALLOW_SITE_ACCESS_TITLE) + u": " +
-                         l10n_util::GetStringUTF16(IDS_EXTENSIONS_CONTEXT_MENU_PAGE_ACCESS_RUN_ON_ALL_SITES_V2)
+         withhold_ ? prompt_->GetSiteAccessHeader() + u": " + prompt_->GetSiteAccessAlwaysOptionText()
                    : std::u16string());
   }
 
