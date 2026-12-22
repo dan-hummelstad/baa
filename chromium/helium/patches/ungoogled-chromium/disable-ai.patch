@@ -233,7 +233,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "components/no_state_prefetch/browser/no_state_prefetch_manager.h"
  #include "content/public/browser/navigation_handle.h"
-@@ -96,6 +94,7 @@
+@@ -96,6 +94,7 @@ int GetLinearBucketForRatioArea(int valu
    return ukm::GetLinearBucketMin(static_cast<int64_t>(value), 5);
  }
  
@@ -241,11 +241,10 @@
  bool MaySendTraffic() {
    // TODO(b/290223353): Due to concerns about the amount of traffic this feature
    // would create on desktop, we'll just enable for a random sample of clients.
-@@ -279,22 +278,7 @@
-     // to the page.
+@@ -280,21 +279,6 @@ void NavigationPredictor::ReportNewAncho
      anchors_.erase(anchor_id);
    }
--
+ 
 -  if (!new_predictions.empty() && MaySendTraffic()) {
 -    NavigationPredictorKeyedService* service =
 -        NavigationPredictorKeyedServiceFactory::GetForProfile(
@@ -254,7 +253,7 @@
 -    CHECK(service, base::NotFatalUntil::M161);
 -    content::WebContents* web_contents =
 -        content::WebContents::FromRenderFrameHost(&render_frame_host());
- 
+-
 -    service->OnPredictionUpdated(
 -        web_contents, document_url,
 -        NavigationPredictorKeyedService::PredictionSource::
@@ -754,46 +753,46 @@
                            const std::u16string& text);
 --- a/chrome/browser/ui/tabs/public/tab_features.h
 +++ b/chrome/browser/ui/tabs/public/tab_features.h
-@@ -286,12 +286,6 @@
- namespace web_app {
+@@ -287,12 +287,6 @@ namespace web_app {
  class WindowManagementContentSettingObserver;
  }  // namespace web_app
--
+ 
 -#if !BUILDFLAG(IS_ANDROID)
 -namespace skills {
 -class SkillsUpdateObserver;
 -}  // namespace skills
 -#endif  // !BUILDFLAG(IS_ANDROID)
- 
+-
  namespace sync_sessions {
  class SyncSessionsRouterTabHelper;
-@@ -759,10 +753,6 @@
-       contextual_tasks_tab_visit_tracker_;
+ }  // namespace sync_sessions
+@@ -760,10 +754,6 @@ class TabFeatures {
    std::unique_ptr<contextual_tasks::SearchJourneyTabFeature>
        search_journey_tab_feature_;
--
+ 
 -#if !BUILDFLAG(IS_ANDROID)
 -  std::unique_ptr<skills::SkillsUpdateObserver> skills_update_observer_;
 -#endif  //  !BUILDFLAG(IS_ANDROID)
- 
+-
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
    std::unique_ptr<metrics::DesktopSessionDurationObserver>
+       desktop_session_duration_observer_;
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
-@@ -750,12 +750,6 @@
-       actor_ui_tab_controller_ =
+@@ -763,12 +763,6 @@ void TabFeatures::Init(TabInterface& tab
            GetUserDataFactory().CreateInstance<actor::ui::ActorUiTabController>(
                tab, tab, actor::ActorKeyedService::Get(profile));
--    }
+     }
 -    if (glic::GetGlicProviderSpec(profile).SupportsFeature(
 -            glic::GlicFeature::kSkills)) {
 -      skills_ui_tab_controller_ =
 -          GetUserDataFactory().CreateInstance<skills::SkillsUiTabController>(
 -              tab, tab);
-     }
+-    }
    }  // IsInNormalWindow() end.
  
-@@ -1101,11 +1095,6 @@
+   if (base::FeatureList::IsEnabled(features::kGlicActor)) {
+@@ -1111,11 +1105,6 @@ void TabFeatures::Init(TabInterface& tab
    }
  #endif
  
@@ -870,11 +869,10 @@
    map.AddWebUIConfig(std::make_unique<ColorPipelineInternalsUIConfig>());
 --- a/chrome/browser/ui/webui/settings/captions_handler.cc
 +++ b/chrome/browser/ui/webui/settings/captions_handler.cc
-@@ -117,19 +117,6 @@
- void CaptionsHandler::OnJavascriptAllowed() {
+@@ -118,19 +118,6 @@ void CaptionsHandler::OnJavascriptAllowe
    if (soda_available_) {
      speech::SodaInstaller::GetInstance()->AddObserver(this);
--  }
+   }
 -  if (base::FeatureList::IsEnabled(
 -          media::kLiveCaptionSpeechRecognitionSmallExpertModel) &&
 -      g_browser_process &&
@@ -887,10 +885,11 @@
 -            g_browser_process->speech_recognition_small_expert_model_installer()
 -                ->GetSpeechRecognitionSmallExpertModelState();
 -    OnSpeechRecognitionSmallExpertModelStateChanged(state);
-   }
+-  }
  }
  
-@@ -332,22 +319,12 @@
+ void CaptionsHandler::OnJavascriptDisallowed() {
+@@ -332,22 +319,12 @@ void CaptionsHandler::HandleInstallSpeec
      const base::ListValue& /*args*/) {
    AllowJavascript();
    Profile* profile = Profile::FromWebUI(web_ui());
@@ -913,16 +912,16 @@
  }
  
  void CaptionsHandler::OnSpeechRecognitionSmallExpertModelProgress(
-@@ -414,75 +391,9 @@
+@@ -414,75 +391,9 @@ void CaptionsHandler::OnSpeechRecognitio
            ? 100
            : 0;
  
 -  if (state == speech::SpeechRecognitionSmallExpertModelInstaller::
 -                   SpeechRecognitionSmallExpertModelState::kInstalled) {
 -    // Immediately notify WebUI so UI transitions to installed state instantly.
-     FireWebUIListener("speech-recognition-small-expert-model-state-changed",
-                       base::Value(state_str), base::Value(progress),
-                       base::Value(""), base::Value(""), base::Value(""));
+-    FireWebUIListener("speech-recognition-small-expert-model-state-changed",
+-                      base::Value(state_str), base::Value(progress),
+-                      base::Value(""), base::Value(""), base::Value(""));
 -
 -    auto* installer =
 -        g_browser_process
@@ -982,9 +981,9 @@
 -            },
 -            weak_factory_.GetWeakPtr(), state_str, progress));
 -  } else {
--    FireWebUIListener("speech-recognition-small-expert-model-state-changed",
--                      base::Value(state_str), base::Value(progress),
--                      base::Value(""), base::Value(""), base::Value(""));
+     FireWebUIListener("speech-recognition-small-expert-model-state-changed",
+                       base::Value(state_str), base::Value(progress),
+                       base::Value(""), base::Value(""), base::Value(""));
 -  }
  }
  

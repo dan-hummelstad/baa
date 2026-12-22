@@ -1,6 +1,6 @@
 --- a/chrome/browser/helium_flag_choices.h
 +++ b/chrome/browser/helium_flag_choices.h
-@@ -34,6 +34,7 @@ constexpr const char kMiddleClickAutoscr
+@@ -31,6 +31,7 @@ constexpr const char kUpdateServerUrlCom
  
  constexpr const char kHeliumNoiseCommandLine[] = "helium-noise";
  constexpr const char kHeliumNoiseCanvasCommandLine[] = "helium-noise-canvas";
@@ -10,7 +10,7 @@
  
 --- a/chrome/browser/helium_flag_entries.h
 +++ b/chrome/browser/helium_flag_entries.h
-@@ -38,6 +38,11 @@
+@@ -30,6 +30,11 @@
       "Adds insignificant noise to canvas pixels during readback to deceive "
       "canvas-based fingerprinting. Helium flag.",
       kOsAll, FEATURE_VALUE_TYPE(blink::features::kHeliumNoiseCanvas)},
@@ -24,7 +24,7 @@
      // platform
 --- a/third_party/blink/common/features.cc
 +++ b/third_party/blink/common/features.cc
-@@ -60,6 +60,10 @@ BASE_FEATURE(kHeliumNoise,
+@@ -51,6 +51,10 @@ BASE_FEATURE(kHeliumNoise,
  BASE_FEATURE(kHeliumNoiseCanvas,
               base::FEATURE_ENABLED_BY_DEFAULT);
  
@@ -37,7 +37,7 @@
  BASE_FEATURE(kAIPageContentIncludePopupWindows,
 --- a/third_party/blink/public/common/features.h
 +++ b/third_party/blink/public/common/features.h
-@@ -48,6 +48,7 @@ BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE
+@@ -46,6 +46,7 @@ BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE
  
  BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoise);
  BLINK_COMMON_EXPORT BASE_DECLARE_FEATURE(kHeliumNoiseCanvas);
@@ -94,7 +94,7 @@
  
 --- a/third_party/blink/renderer/modules/webaudio/audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_context.cc
-@@ -1307,7 +1307,12 @@ double AudioContext::baseLatency() const
+@@ -1435,7 +1435,12 @@ double AudioContext::baseLatency() const
    DCHECK_CALLED_ON_VALID_SEQUENCE(main_thread_sequence_checker_);
    DCHECK(destinationNode());
  
@@ -132,7 +132,7 @@
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/settings.h"
  #include "third_party/blink/renderer/core/html/media/html_media_element.h"
-@@ -89,6 +94,10 @@ namespace blink {
+@@ -90,6 +95,10 @@ namespace blink {
  
  namespace {
  
@@ -143,7 +143,7 @@
  void NotifyDecodingComplete(V8DecodeSuccessCallback* success_callback,
                              V8DecodeErrorCallback* error_callback,
                              AudioBus* audio_bus,
-@@ -789,6 +798,48 @@ LocalDOMWindow* BaseAudioContext::GetWin
+@@ -794,6 +803,48 @@ LocalDOMWindow* BaseAudioContext::GetWin
    return To<LocalDOMWindow>(GetExecutionContext());
  }
  
@@ -213,7 +213,7 @@
  #include "third_party/blink/renderer/modules/modules_export.h"
  #include "third_party/blink/renderer/modules/webaudio/audio_destination_node.h"
  #include "third_party/blink/renderer/modules/webaudio/deferred_task_handler.h"
-@@ -81,6 +86,35 @@ class StereoPannerNode;
+@@ -80,6 +85,35 @@ class StereoPannerNode;
  class WaveShaperNode;
  class WorkerThread;
  
@@ -251,7 +251,7 @@
  // thread, it has a rendering graph locking mechanism.
 --- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
 +++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
-@@ -578,6 +578,7 @@ void OfflineAudioContext::OnChunkRendere
+@@ -604,6 +604,7 @@ void OfflineAudioContext::OnChunkRendere
    Member<AudioBuffer> rendered_buffer = pending_render_targets_.front();
  
    CHECK(rendered_buffer);

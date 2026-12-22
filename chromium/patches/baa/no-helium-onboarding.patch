@@ -1,6 +1,6 @@
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -300,9 +300,6 @@
+@@ -300,9 +300,6 @@ are declared in tools/grit/grit_args.gni
        <!-- Global Media Controls specific strings -->
        <part file="gmc_strings.grdp" />
  
@@ -12,14 +12,14 @@
  
 --- a/chrome/app/generated_resources.grd.gritdeps
 +++ b/chrome/app/generated_resources.grd.gritdeps
-@@ -109,4 +109,3 @@
+@@ -103,4 +103,3 @@ chrome/app/skills_strings.grdp
  chrome/app/support_tool_strings.grdp
  chrome/app/vr_strings.grdp
  chrome/app/whats_new_strings.grdp
 -components/helium_onboarding/helium_onboarding_strings.grdp
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2293,7 +2293,6 @@
+@@ -2318,7 +2318,6 @@ source_set("browser") {
      "//chrome/browser/web_applications/mojom:mojom_web_apps_enum",
      "//chrome/common",
      "//chrome/common/request_header_integrity:buildflags",
@@ -29,7 +29,7 @@
      "//components/input",
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
-@@ -45,7 +45,6 @@
+@@ -47,7 +47,6 @@ source_set("configs") {
      ":gcm_internals_ui",
      ":net_export_ui",
      ":ntp_tiles_internals_ui",
@@ -37,12 +37,10 @@
      ":signin_internals_ui",
      ":webui",
      "//chrome/browser/actor/ui:actor_overlay",
-@@ -706,37 +705,6 @@
-       "//ash/webui/vc_background_ui",
-     ]
+@@ -733,37 +732,6 @@ source_set("chrome_web_ui_controller_fac
    }
--}
--
+ }
+ 
 -source_set("onboarding") {
 -  sources = [
 -    "onboarding/onboarding_handler.cc",
@@ -72,9 +70,11 @@
 -    "//extensions/common",
 -    "//ui/webui",
 -  ]
- }
- 
+-}
+-
  if (enable_extensions_core) {
+   source_set("managed_ui_handler") {
+     sources = [ "managed_ui_handler.cc" ]
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 @@ -47,7 +47,6 @@
@@ -85,7 +85,7 @@
  #include "chrome/browser/ui/webui/policy/policy_ui.h"
  #include "chrome/browser/ui/webui/predictors/predictors_ui.h"
  #include "chrome/browser/ui/webui/regional_capabilities_internals/regional_capabilities_internals_ui.h"
-@@ -498,7 +497,6 @@
+@@ -489,7 +488,6 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<DefaultBrowserModalUIConfig>());
    map.AddWebUIConfig(std::make_unique<ManagedUserProfileNoticeUIConfig>());
    map.AddWebUIConfig(std::make_unique<IntroUIConfig>());
@@ -95,7 +95,7 @@
    map.AddWebUIConfig(std::make_unique<SigninErrorUIConfig>());
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
-@@ -501,13 +501,11 @@
+@@ -505,13 +505,11 @@ template("chrome_extra_paks") {
          "$root_gen_dir/chrome/default_browser_modal_resources.pak",
          "$root_gen_dir/chrome/intro_resources.pak",
          "$root_gen_dir/chrome/profile_picker_resources.pak",

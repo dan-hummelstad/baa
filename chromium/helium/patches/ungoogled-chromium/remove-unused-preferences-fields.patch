@@ -347,7 +347,7 @@
 -            user_choice_for_testing_);
 -    return;
 -  }
- 
+-
 -  state_->profile_creation_controller =
 -      ManagedProfileCreationController::CreateManagedProfile(
 -          &profile_.get(), GetExtendedAccountInfo(state_->account_id),
@@ -357,6 +357,7 @@
 -                             OnManagedProfileCreationResult,
 -                         weak_ptr_factory_.GetWeakPtr()),
 -          std::move(profile_separation_policies));
++
  }
  
  void ProfileManagementDisclaimerService::OnManagedProfileCreationResult(
@@ -1997,7 +1998,7 @@
    return nullptr;
  }
  
-@@ -471,9 +467,6 @@ void SafeBrowsingServiceImpl::OnProfileA
+@@ -467,9 +463,6 @@ void SafeBrowsingServiceImpl::OnProfileA
    std::unique_ptr<PrefChangeRegistrar> registrar =
        std::make_unique<PrefChangeRegistrar>();
    registrar->Init(pref_service);
@@ -2007,7 +2008,7 @@
    // ClientSideDetectionService will need to be refresh the models
    // renderers have if extended-reporting changes.
    registrar->Add(prefs::kSafeBrowsingScoutReportingEnabled,
-@@ -518,14 +511,6 @@ void SafeBrowsingServiceImpl::OnProfileA
+@@ -514,14 +507,6 @@ void SafeBrowsingServiceImpl::OnProfileA
    profile_state.user_population_prefs_registrar =
        std::move(user_population_registrar);
  
@@ -2022,7 +2023,7 @@
  
    // Record the current enhanced protection pref state and JS Optimizer setting
    // for regular profiles only
-@@ -669,22 +654,6 @@ void SafeBrowsingServiceImpl::RefreshSta
+@@ -665,22 +650,6 @@ void SafeBrowsingServiceImpl::RefreshSta
  
    // Check if any profile requires the service to be active.
    enabled_by_prefs_ = false;
@@ -2666,12 +2667,12 @@
 -
 -  // Don't show for supervised child profiles.
 -  if (original_profile.IsChild()) {
--    return false;
+     return false;
 -  }
 -
 -  // Don't show if sign in can't be offered (ex: signin disallowed).
 -  if (!CanOfferSignInForPromos(original_profile)) {
-     return false;
+-    return false;
 -  }
 -
 -  if (PromoTypeHasSyncableData(type) &&
@@ -3931,7 +3932,7 @@
 -  }
 -
 -  if (identity_manager_->HasPrimaryAccount(signin::ConsentLevel::kSignin)) {
--    return false;
+     return false;
 -  }
 -
 -  AccountInfo account_info = signin_ui_util::GetSingleAccountForPromos(
@@ -3945,7 +3946,7 @@
 -          account_preview_data_service_->GetPreferredAccountForSignin();
 -  if (!preferred_account.has_value() ||
 -      preferred_account->gaia_id != account_info.GetGaiaId()) {
-     return false;
+-    return false;
 -  }
 -
 -  bool has_bookmarks_in_preview = std::ranges::any_of(
@@ -4499,14 +4500,14 @@
 -                 signin::ConsentLevel::kSignin)) {
 -    status = SigninStatus::kSignedInPaused;
 -  } else if (!profile_prefs_->GetBoolean(::prefs::kSigninAllowed)) {
--    status = SigninStatus::kSigninDisabled;
+     status = SigninStatus::kSigninDisabled;
 -  }
 -
 -#if BUILDFLAG(IS_IOS)
 -  BrowserSigninMode policy_mode = static_cast<BrowserSigninMode>(
 -      local_prefs_->GetInteger(::prefs::kBrowserSigninPolicy));
 -  if (policy_mode == BrowserSigninMode::kDisabled) {
-     status = SigninStatus::kSigninDisabled;
+-    status = SigninStatus::kSigninDisabled;
 -  }
 -#endif
  
@@ -5857,7 +5858,7 @@
  #include "components/safe_browsing/core/common/utils.h"
  #include "components/variations/pref_names.h"
  #include "components/variations/service/variations_service.h"
-@@ -131,87 +130,7 @@ HashRealTimeSelection DetermineHashRealT
+@@ -164,87 +163,7 @@ HashRealTimeSelection DetermineHashRealT
      std::optional<std::string> latest_country,
      bool log_usage_histograms,
      bool are_background_lookups_allowed) {
@@ -5946,7 +5947,7 @@
  }
  
  bool AreOhttpKeyFetchesEnabled(PrefService* prefs,
-@@ -223,8 +142,7 @@ bool AreOhttpKeyFetchesEnabled(PrefServi
+@@ -256,8 +175,7 @@ bool AreOhttpKeyFetchesEnabled(PrefServi
  HashRealTimeSelectionConfiguringPrefs
  GetHashRealTimeSelectionConfiguringPrefs() {
    std::vector<const char*> profile_prefs = {
