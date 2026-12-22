@@ -468,7 +468,7 @@ impl Platform for WindowsPlatform {
 
     fn quit(&self) {
         self.foreground_executor()
-            .spawn(async { quit_main_loop() })
+            .spawn(async { unsafe { PostQuitMessage(0) } })
             .detach();
     }
 
@@ -526,7 +526,7 @@ impl Platform for WindowsPlatform {
                 let restart_process = command.spawn();
 
                 match restart_process {
-                    Ok(_) => quit_main_loop(),
+                    Ok(_) => unsafe { PostQuitMessage(0) },
                     Err(e) => log::error!("failed to spawn restart script: {:?}", e),
                 }
             })
@@ -1036,8 +1036,8 @@ impl WindowsPlatformInner {
 
     fn handle_end_session(&self) -> Option<isize> {
         // baa: the loop's owner has its own state to save, so the process is not ended here.
-        if let Some(main_loop) = main_loop() {
-            (main_loop.quit)();
+        if main_loop().is_some() {
+            unsafe { PostQuitMessage(0) };
             return Some(0);
         }
         let mut shutdown_completed = false;
@@ -1101,8 +1101,12 @@ impl WindowsPlatformInner {
                     if peek_msg(&mut msg, PM_QS_PAINT) {
                         process_message(&msg);
                     }
-                    while peek_msg(&mut msg, PM_QS_INPUT) {
+                    // baa: a WM_QUIT, which no filter keeps out, is for the main loop.
+                    while msg.message != WM_QUIT && peek_msg(&mut msg, PM_QS_INPUT) {
                         process_message(&msg);
+                    }
+                    if msg.message == WM_QUIT {
+                        unsafe { PostQuitMessage(msg.wParam.0 as i32) };
                     }
                     // Allow the main loop to process other gpui events before going back into `run_foreground_task`
                     unsafe {

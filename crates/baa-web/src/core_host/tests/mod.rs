@@ -76,8 +76,6 @@ extern "C" fn install_app(_: c_int, _: *const *const c_char, _: *const Callbacks
 extern "C" fn run(_: *const ffi::WinLoop, _: *mut c_void) -> c_int {
     0
 }
-#[cfg(target_os = "windows")]
-extern "C" fn quit() {}
 extern "C" fn exit_code() -> c_int {
     0
 }
@@ -328,8 +326,6 @@ fn fake_core() -> &'static Core {
         install_app,
         #[cfg(target_os = "windows")]
         run,
-        #[cfg(target_os = "windows")]
-        quit,
         exit_code,
         is_quitting,
         profile_open,
