@@ -243,7 +243,43 @@ write the fixed patches back).
 | 4 | **Delegate surface** | The Arc delegate list above, drawn in GPUI; extension toolbar actions + popups; `chrome.tabGroups` ↔ folders; command bar on `AutocompleteController`. M3 done 2026-11-06 (ABI 6); deferred to M4: `chrome.commands`, `chrome.action.openPopup`, badges/dynamic icons, screen-share picker, dangerous-download keep/discard. |
 | 5 | **Parity + delete CEF** | Done 2026-11-06: `baa-web` backend on BaaCore behind `WebHost`; `vendor/gpui-cef`, the tabs shim, `ChromeTabClient`, hidden tab windows, Origin-null fix, hidden chrome://extensions page and ⌘C routing are deleted. The §5.0 parity checklist runs in CI later. |
 | 6 | **Ship** | Done 2026-11-06 as workflows: `release.yml`, `helium-bump.yml`, the `privacy` job. The first release chain, tag and notarised DMG are still to run. |
-| — | Windows | WebView2 was removed in phase 5 (tag `cef-final`); Windows returns with the `//baa` HWND port. |
+| — | Windows | WebView2 was removed in phase 5 (tag `cef-final`). The `//baa` HWND port is written, not yet run: "Windows" below. |
+
+## Windows
+
+**Processes.** Chromium's sandbox works only when its broker is linked into the running exe and the
+children run that same exe (`sandbox/win/src/broker_services.cc`, `target_process.cc`). So the exe is
+Chromium's own `chrome.exe`, renamed `baa.exe`, for the browser process and every child, and the Rust
+app is `baa_shell.dll` beside it. `win-shell-loader.patch` makes the browser process (no `--type=`)
+load that DLL by full path and call `int baa_shell_main(void)` where Chrome would call `ChromeMain`.
+Without the DLL the exe is plain Chromium. The exe may be called `chrome.exe` or `baa.exe` and
+nothing else: `win-exe-name.patch` says which names keep the children's signed-binaries-only
+mitigation.
+
+**Start.** `baa_shell_main` does what needs no engine (`baa.exe mcp`, single instance) and may return
+there. Otherwise `baa_install_app(callbacks, ctx, argc, argv)`, then `baa_run(&loop, ctx)`, which
+returns when Chrome has shut down; `baa_shell_main` returns that code. By then the exe has already
+started crashpad's handler (its folder is `%LOCALAPPDATA%\baa\User Data\Crashpad`, whatever the
+app's data folder is; uploads stay off) and set the working directory to its own.
+
+**Loop.** Chromium's `MessagePumpForUI` owns the thread. gpui does not pump: `started` is its
+`on_finish_launching`, `pre_translate` its look at each message before dispatch. `PostQuitMessage`
+becomes Chrome's own quit, which a page's "Leave site?" can refuse. No window before `started`: the
+process is not yet per-monitor DPI aware.
+
+**Views.** The rules are at the top of `baa.h`. The engine never moves, sizes, shows or re-parents a
+page's HWND; `platform_win.cc` follows the app through the window's own messages and a WinEvent hook,
+because Windows tells a child nothing when a window above it moves. `win-child-view.patch` makes a
+child count as active while it has the keyboard. The app gives the page the keyboard back when its
+own window is activated again.
+
+**Not on Windows.** The history swipe (Chrome's own gesture stays), a tray icon and start at login for
+background extensions, and occlusion tracking (a page fully behind another app's window keeps
+painting). `baa_set_default_browser` opens the system's settings. Nothing yet handles the end of the
+Windows session (`WM_QUERYENDSESSION`): the app's top-level window has to.
+
+**Patches.** `chromium/patches/series.windows` is the whole list of baa's patches for a Windows build.
+A new patch in `series` that is not macOS code goes there too.
 
 ## Open questions
 
