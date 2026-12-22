@@ -8,9 +8,17 @@ pub const CORE_SWITCHES: &[&str] = &["disable-background-networking", "no-pings"
 /// the warning before an http-only page in a tab-modal dialog, which in baa is a window of its own
 /// that can go behind baa's (`tab-dialog-manager-no-widget.patch`; without that patch 0.1.8 ended
 /// there). Off, the same warning is a page in the tab. `GlicWarming` (on by default since 159)
-/// preloads the Gemini web client.
-pub const CORE_DISABLED_FEATURES: &[&str] =
-    &["MediaRouter", "OptimizationHints", "AutofillServerCommunication", "AimEnabled", "HttpsFirstDialogUi", "GlicWarming"];
+/// preloads the Gemini web client. `PrivateInsightsFeature` (on by default since 160) queues events
+/// about the pages a profile visits for upload to Google; only the metrics pref holds them back.
+pub const CORE_DISABLED_FEATURES: &[&str] = &[
+    "MediaRouter",
+    "OptimizationHints",
+    "AutofillServerCommunication",
+    "AimEnabled",
+    "HttpsFirstDialogUi",
+    "GlicWarming",
+    "PrivateInsightsFeature",
+];
 
 /// Features the own build turns on, in `--enable-features`. Auto Picture in Picture for any
 /// playing video, not only pages that register the media session's `enterpictureinpicture`
@@ -41,3 +49,22 @@ pub const PROXY_ALLOWLIST: &[&str] = &[
     // CRLSet, and Widevine once opted in (widevine-opt-in.patch); each has a setting.
     "update.googleapis.com",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Chromium ignores a name it does not know without a word, so the `k` of the C++ constant
+    /// left on, or a comma inside a name, would leave the feature on.
+    #[test]
+    fn features_chromium_turned_on_stay_off_under_their_real_names() {
+        for name in ["GlicWarming", "PrivateInsightsFeature"] {
+            assert!(CORE_DISABLED_FEATURES.contains(&name), "{name}");
+        }
+        for name in CORE_DISABLED_FEATURES.iter().chain(CORE_ENABLED_FEATURES) {
+            assert!(name.starts_with(|c: char| c.is_ascii_uppercase()), "{name}");
+            assert!(name.chars().all(|c| c.is_ascii_alphanumeric()), "{name}");
+        }
+        assert!(CORE_ENABLED_FEATURES.iter().all(|name| !CORE_DISABLED_FEATURES.contains(name)));
+    }
+}
