@@ -225,9 +225,8 @@ class Window : public BrowserWindow,
   void TabGroupedStateChanged(TabStripModel* model,
                               std::optional<tab_groups::TabGroupId> old_group,
                               std::optional<tab_groups::TabGroupId> new_group,
-                              tabs::TabInterface* tab,
-                              int index) override {
-    GroupsTabGrouped(model, old_group, new_group, tab);
+                              tabs::TabHandle tab) override {
+    GroupsTabGrouped(model, old_group, new_group, tab.Get());
   }
   void OnTabGroupChanged(const TabGroupChange& change) override {
     GroupsChanged(change);
