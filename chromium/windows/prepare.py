@@ -99,7 +99,10 @@ def files(root, skip=()):
 def sync(new, old, skip=()):
     """Makes old's files new's by content. A file that did not change is not touched: siso
     rebuilds what has another mtime than the one it recorded. Returns (written, deleted)."""
-    fresh, stale = files(new), files(old, skip)
+    # The sources hold links that Windows cannot resolve (node_modules/.bin). They cannot be
+    # read, 7-Zip leaves them out of a tree it packs, and no build step opens one.
+    fresh = {name for name in files(new) if os.path.exists(new / name)}
+    stale = {name for name in files(old, skip) if os.path.exists(old / name)}
 
     def differs(name):
         return name not in stale or not filecmp.cmp(new / name, old / name, shallow=False)
