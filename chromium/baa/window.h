@@ -138,7 +138,7 @@ class Window : public BrowserWindow,
   void FocusToolbar() override {}
   void ToolbarSizeChanged(bool is_animating) override {}
   void TabDraggingStatusChanged(bool is_dragging) override {}
-  void LinkOpeningFromGesture(WindowOpenDisposition disposition) override {}
+  void LinkOpeningFromGesture(ui::mojom::WindowOpenDisposition disposition) override {}
   void FocusAppMenu() override {}
   void ShowAppMenu() override {}
   void PreHandleDragUpdate(const content::DropData& drop_data,
