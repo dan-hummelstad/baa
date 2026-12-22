@@ -1,0 +1,17 @@
+--- a/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
++++ b/chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_model_listener.cc
+@@ -63,6 +63,14 @@ void SavedTabGroupModelListener::OnTabGr
+     return;
+   }
+ 
++  // baa: its groups, and those an extension makes, are ephemeral and never saved.
++  BrowserWindowInterface* browser =
++      SavedTabGroupUtils::GetBrowserWithTabGroupId(group_id);
++  if (browser && browser->GetTabStripModel() &&
++      browser->GetTabStripModel()->IsEphemeralTabGroup(group_id)) {
++    return;
++  }
++
+   auto group_and_tab_guid_mapping = CreateSavedTabGroupAndTabMapping(group_id);
+ 
+   SavedTabGroup copy_group = group_and_tab_guid_mapping.first;
