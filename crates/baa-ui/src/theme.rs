@@ -38,6 +38,8 @@ pub fn r(v: f32) -> Pixels {
 }
 
 pub const MONO: &str = "JetBrains Mono";
+/// Code outside ASCII Chrome.
+pub(crate) const CODE: &str = crate::os::per_os("Menlo", "Consolas");
 
 /// ASCII Chrome's fixed colours (pen.dev "1. ASCII Chrome").
 pub mod ascii {

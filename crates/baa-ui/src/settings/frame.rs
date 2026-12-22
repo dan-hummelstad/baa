@@ -131,7 +131,7 @@ impl<H: WebHost> SettingsView<H> {
             )
             .child(match found {
                 Some(n) => chip(n.to_string().into(), true),
-                None => chip("⌘F".into(), false),
+                None => chip(crate::os::per_os("⌘F", "Ctrl+F").into(), false),
             })
     }
 
@@ -365,7 +365,8 @@ fn nav_slots(sub: Option<Tab>, grown: f32) -> Vec<(Option<Tab>, f32)> {
     out
 }
 
-pub(super) fn into_cards(items: Vec<Item>) -> Vec<AnyElement> {
+pub(super) fn into_cards(mut items: Vec<Item>) -> Vec<AnyElement> {
+    items.retain(|(id, _)| id.is_none_or(super::rows::here));
     let in_card: Vec<bool> = items.iter().map(|(id, _)| *id != HEADING && *id != BARE).collect();
     let n = items.len();
     items

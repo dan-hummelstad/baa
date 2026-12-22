@@ -82,7 +82,7 @@ fn the_window_opens_once_focuses_and_closes_with_escape_or_cmd_w(cx: &mut TestAp
     let vcx = &mut VisualTestContext::from_window(b.read_with(cx, |b, _| b.window_handle()), cx);
     let h = open_settings(&b, vcx);
     let mut s = VisualTestContext::from_window(h.into(), cx);
-    s.simulate_keystrokes("cmd-w");
+    s.simulate_keystrokes("secondary-w");
     assert_eq!(settings_windows(cx), 0);
 }
 
@@ -350,7 +350,7 @@ fn the_command_bar_completes_baa_addresses_and_finds_settings(cx: &mut TestAppCo
     assert_eq!(b.read_with(vcx, |b, _| b.bar.as_ref().unwrap().selected), 0);
 
     // Enter on an address opens the tab of the window it names.
-    vcx.simulate_keystrokes("cmd-a");
+    vcx.simulate_keystrokes("secondary-a");
     vcx.simulate_input("baa://extensions");
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
@@ -394,7 +394,7 @@ fn every_row_in_the_index_is_drawn_in_its_tab(cx: &mut TestAppContext) {
     let mut s = tall(h, cx);
     for tab in Tab::ALL {
         h.update(&mut s, |v, _, cx| v.select_tab(tab, cx)).unwrap();
-        for row in rows::ROWS.iter().filter(|r| r.tab == tab && rows::page_of(r.id).is_none()) {
+        for row in rows::ROWS.iter().filter(|r| rows::here(r.id) && r.tab == tab && rows::page_of(r.id).is_none()) {
             let selector: &'static str = Box::leak(format!("row:{}", row.id).into_boxed_str());
             assert!(drawn(&mut s, selector), "{} is not drawn in {tab:?}", row.id);
         }
@@ -575,7 +575,7 @@ fn languages_and_dns_apply_on_enter_and_dns_must_be_valid(cx: &mut TestAppContex
     s.simulate_input("not a url");
     s.simulate_keystrokes("enter");
     assert_eq!(b.read_with(&s, |b, _| b.settings.web.secure_dns.clone()), baa_model::SecureDns::Automatic);
-    s.simulate_keystrokes("cmd-a");
+    s.simulate_keystrokes("secondary-a");
     s.simulate_input("https://dns.example/q");
     s.simulate_keystrokes("enter");
     assert_eq!(b.read_with(&s, |b, _| b.settings.web.secure_dns.clone()), baa_model::SecureDns::Custom("https://dns.example/q".into()));
@@ -638,13 +638,13 @@ fn the_claude_switch_goes_through_the_browser(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_updates_row_switches_the_updater_and_does_nothing_without_one(cx: &mut TestAppContext) {
+fn the_updates_row_switches_the_updater_and_has_no_switch_without_one(cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
     let (b, vcx) = browser(cx);
     let h = open_settings(&b, vcx);
     let mut s = tall(h, cx);
     h.update(&mut s, |v, _, cx| v.select_tab(Tab::System, cx)).unwrap();
-    click(&mut s, "pref-auto-update"); // a dev build: no updater to switch
+    assert!(!drawn(&mut s, "pref-auto-update"), "a build without an updater has nothing to switch");
 
     let automatic = Rc::new(Cell::new(true));
     let (get, set) = (automatic.clone(), automatic.clone());
@@ -665,15 +665,14 @@ fn the_updates_row_switches_the_updater_and_does_nothing_without_one(cx: &mut Te
 }
 
 #[gpui::test]
-fn check_for_updates_asks_the_updater_once_per_check_and_does_nothing_without_one(cx: &mut TestAppContext) {
+fn check_for_updates_asks_the_updater_once_per_check_and_is_not_offered_without_one(cx: &mut TestAppContext) {
     use std::{cell::Cell, rc::Rc};
     let (b, vcx) = browser(cx);
     let h = open_settings(&b, vcx);
     let mut s = tall(h, cx);
     h.update(&mut s, |v, _, cx| v.select_tab(Tab::System, cx)).unwrap();
     let status = |s: &mut VisualTestContext| s.update(|_, cx| cx.try_global::<crate::UpdateCheck>().cloned().unwrap_or_default());
-    click(&mut s, "check-updates"); // a dev build: nothing to ask
-    assert_eq!(status(&mut s), crate::UpdateCheck::Idle);
+    assert!(!drawn(&mut s, "check-updates"), "a build without an updater offers no check");
 
     let checks = Rc::new(Cell::new(0));
     let count = checks.clone();
@@ -850,7 +849,7 @@ fn dark_reader_is_set_up_in_appearance_and_reaches_the_engine(cx: &mut TestAppCo
     click(&mut s, "pref-dark-auto:1");
     for (field, time) in [("dark-from", "7:15"), ("dark-to", "7:15"), ("dark-to", "25:00")] {
         click(&mut s, field);
-        s.simulate_keystrokes("cmd-a");
+        s.simulate_keystrokes("secondary-a");
         s.simulate_input(time);
         s.simulate_keystrokes("enter");
     }
@@ -922,7 +921,7 @@ fn a_space_has_its_own_page_to_rename_and_delete_it(cx: &mut TestAppContext) {
     assert!(drawn(&mut s, "space-name") && drawn(&mut s, "settings-back") && drawn(&mut s, "tab:sub"));
 
     click(&mut s, "space-name");
-    s.simulate_keystrokes("cmd-a");
+    s.simulate_keystrokes("secondary-a");
     s.simulate_input("🧪 Lab");
     s.simulate_keystrokes("enter");
     assert_eq!(b.read_with(&s, |b, _| b.session.space(work).map(|s| (s.icon.clone(), s.name.clone()))), Some(("🧪".into(), "Lab".into())));

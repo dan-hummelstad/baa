@@ -19,7 +19,7 @@ use gpui::{
     MouseUpEvent, Pixels, Point, SharedString, StyledText, TextLayout, UnderlineStyle, Window,
 };
 
-use crate::icons::icon;
+use crate::{icons::icon, os::MAC};
 
 #[cfg(test)]
 pub(crate) use ime::handler;
@@ -358,9 +358,9 @@ impl TextField {
     fn vertical(&mut self, up: bool, m: &Modifiers) -> Key {
         let (caret, anchor) = self.ends();
         let (s, len) = (self.text.as_str(), self.text.len());
-        let to = if m.platform {
+        let to = if MAC && m.platform {
             if up { 0 } else { len }
-        } else if m.alt {
+        } else if by_word(m) {
             if up { line_start(s, prev(s, caret)) } else { line_end(s, next(s, caret)) }
         } else if let Some(i) = self.row(caret, up) {
             i
@@ -402,7 +402,10 @@ impl TextField {
         let (caret, anchor) = self.ends();
         let sel = caret.min(anchor)..caret.max(anchor);
         let (s, len) = (self.text.as_str(), self.text.len());
-        let emacs = m.control && !m.platform && !m.alt;
+        let emacs = MAC && m.control && !m.platform && !m.alt;
+        // ⌘ takes an arrow or a delete to the line's end; on Windows Home and End do.
+        let line = MAC && m.platform;
+        let word = by_word(m);
         let wrap = self.sel.get().wrap;
         match k {
             "enter" if wrap && (m.shift || m.alt) && !m.platform && !m.control => {
@@ -423,13 +426,13 @@ impl TextField {
             "left" | "right" | "home" | "end" => {
                 let left = matches!(k, "left" | "home");
                 let arrow = matches!(k, "left" | "right");
-                let to = if arrow && !m.shift && !m.platform && !m.alt && !sel.is_empty() {
+                let to = if arrow && !m.shift && !line && !word && !sel.is_empty() {
                     if left { sel.start } else { sel.end }
-                } else if !arrow {
+                } else if !arrow && (MAC || m.control) {
                     if left { 0 } else { len }
-                } else if m.platform {
+                } else if line || !arrow {
                     if left { line_start(s, caret) } else { line_end(s, caret) }
-                } else if m.alt {
+                } else if word {
                     self.word(left, caret)
                 } else if left {
                     prev(s, caret)
@@ -451,14 +454,13 @@ impl TextField {
             }
             "backspace" | "delete" | "h" | "d" if emacs == matches!(k, "h" | "d") => {
                 let back = matches!(k, "backspace" | "h");
-                let (cmd, alt) = (m.secondary(), m.alt);
-                let one = sel.is_empty() && !cmd && !alt;
+                let one = sel.is_empty() && !line && !word;
                 let r = if !sel.is_empty() {
                     sel
                 } else if back {
-                    (if cmd { line_start(s, caret) } else if alt { self.word(true, caret) } else { prev(s, caret) })..caret
+                    (if line { line_start(s, caret) } else if word { self.word(true, caret) } else { prev(s, caret) })..caret
                 } else {
-                    caret..if cmd { line_end(s, caret) } else if alt { self.word(false, caret) } else { next(s, caret) }
+                    caret..if line { line_end(s, caret) } else if word { self.word(false, caret) } else { next(s, caret) }
                 };
                 if r.is_empty() {
                     return Key::Ignored;
@@ -486,6 +488,9 @@ impl TextField {
             "z" if m.secondary() => {
                 if self.step(!m.shift) { Key::Edited } else { Key::Ignored }
             }
+            "y" if !MAC && m.control => {
+                if self.step(false) { Key::Edited } else { Key::Ignored }
+            }
             "a" if m.secondary() => {
                 self.set(len, 0);
                 Key::Edited
@@ -512,6 +517,11 @@ impl TextField {
         }
     }
 }
+/// ⌥ on a Mac, Ctrl on Windows: arrows and deletes go by word, ↑ and ↓ by line.
+fn by_word(m: &Modifiers) -> bool {
+    if MAC { m.alt } else { m.control }
+}
+
 fn prev(s: &str, i: usize) -> usize {
     s[..i].char_indices().next_back().map_or(0, |(j, _)| j)
 }

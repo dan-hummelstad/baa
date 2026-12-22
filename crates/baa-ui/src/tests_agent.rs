@@ -660,7 +660,8 @@ fn turning_claude_on_makes_a_new_token_and_off_clears_it(cx: &mut TestAppContext
 // agent_line the lines and check what happens to the real socket.
 #[gpui::test]
 fn bad_hellos_and_deny_shut_the_socket(cx: &mut TestAppContext) {
-    use std::{io::Read as _, os::unix::net::UnixStream};
+    use crate::uds::UnixStream;
+    use std::io::Read as _;
     let (b, cx) = browser(cx);
     enabled_with(&b, cx, "https://github.com/");
     let t = token(&b, cx);

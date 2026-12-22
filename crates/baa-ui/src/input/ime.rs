@@ -257,7 +257,7 @@ mod tests {
     use super::*;
 
     fn key(f: &mut TextField, s: &str, cx: &App) -> Key {
-        f.handle(&Keystroke::parse(s).unwrap().with_simulated_ime(), cx)
+        f.handle(&Keystroke::parse(&s.replace("cmd-", "secondary-")).unwrap().with_simulated_ime(), cx)
     }
 
     #[gpui::test]

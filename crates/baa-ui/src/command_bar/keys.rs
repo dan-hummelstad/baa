@@ -3,7 +3,7 @@
 use gpui::{Action, App, FocusHandle, SharedString, Window};
 
 use super::COMMANDS;
-use crate::actions;
+use crate::{actions, os::per_os};
 
 /// A keymap binding the bar offers by name.
 pub(crate) struct Keyed {
@@ -73,7 +73,6 @@ pub(crate) fn chips(binding: &gpui::KeyBinding) -> Vec<SharedString> {
 
 pub(crate) fn stroke_chips(k: &gpui::Keystroke) -> Vec<SharedString> {
     let m = &k.modifiers;
-    let mac = cfg!(target_os = "macos");
     let mut out: Vec<SharedString> = [
         (m.control, "⌃", "Ctrl"),
         (m.alt, "⌥", "Alt"),
@@ -82,7 +81,7 @@ pub(crate) fn stroke_chips(k: &gpui::Keystroke) -> Vec<SharedString> {
     ]
     .into_iter()
     .filter(|(on, ..)| *on)
-    .map(|(_, mac_label, other)| if mac { mac_label } else { other }.into())
+    .map(|(_, mac_label, other)| per_os(mac_label, other).into())
     .collect();
     let key = match k.key.as_str() {
         "enter" => "↩".to_string(),

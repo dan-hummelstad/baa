@@ -22,6 +22,7 @@ use crate::{
     icons::icon,
     input::{Key, TextField},
     motion::Feel,
+    os::per_os,
     theme::{ascii, fade, mix, Theme},
 };
 
@@ -264,9 +265,9 @@ impl<H: WebHost> Browser<H> {
             .bg(theme.hover)
             .text_size(px(11.))
             .text_color(soft)
-            .child("⌘")
+            .child(per_os("⌘", "Ctrl"))
             .child(icon("chevrons-left-right", 13., soft));
-        let hint = self.tip(hint, "Swipe sideways with ⌘ held to open or close", Some(Box::new(crate::actions::ToggleLibrary)));
+        let hint = self.tip(hint, per_os("Swipe sideways with ⌘ held to open or close", "Swipe sideways with Ctrl held to open or close"), Some(Box::new(crate::actions::ToggleLibrary)));
         div()
             .flex_none()
             .h(px(44.))

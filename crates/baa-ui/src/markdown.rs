@@ -202,7 +202,7 @@ fn text(t: &Inline, theme: &Theme) -> StyledText {
         };
         (range.clone(), style)
     });
-    let mono = t.marks.iter().filter(|(_, m)| *m == Mark::Code).map(|(range, _)| (range.clone(), SharedString::from("Menlo")));
+    let mono = t.marks.iter().filter(|(_, m)| *m == Mark::Code).map(|(range, _)| (range.clone(), SharedString::from(crate::theme::CODE)));
     StyledText::new(t.text.clone()).with_highlights(marks.collect::<Vec<_>>()).with_font_family_overrides(mono.collect::<Vec<_>>())
 }
 
@@ -271,7 +271,7 @@ fn render_in(blocks: &[Block], theme: &Theme, dress: &mut dyn FnMut(usize, &str,
                     .py(px(8.))
                     .rounded(r(8.))
                     .bg(fade(theme.ink, 0.06))
-                    .font_family("Menlo")
+                    .font_family(crate::theme::CODE)
                     .text_size(px(11.))
                     .child(SharedString::from(code.clone()));
                 dress(at, code, el)

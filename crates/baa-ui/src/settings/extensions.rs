@@ -489,7 +489,10 @@ impl<H: WebHost> SettingsView<H> {
                 div().text_size(px(12.5)).text_color(surface::muted()).child("Not set").into_any_element()
             };
             let note = if refused == me {
-                Some("Chrome can't use that shortcut. Use ⌘ or ⌃ with a letter, number or arrow.".to_string())
+                Some(crate::os::per_os(
+                    "Chrome can't use that shortcut. Use ⌘ or ⌃ with a letter, number or arrow.",
+                    "Chrome can't use that shortcut. Use Ctrl or Alt with a letter, number or arrow.",
+                ).to_string())
             } else {
                 stroke.as_ref().and_then(|k| baa_binding(k, cx)).map(|action| format!("In conflict with baa: {action}. It does nothing until you change it."))
             };

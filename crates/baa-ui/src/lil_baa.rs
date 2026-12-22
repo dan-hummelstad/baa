@@ -29,7 +29,9 @@ pub fn window_options(cx: &App) -> WindowOptions {
         ))),
         titlebar: Some(TitlebarOptions {
             title: Some("lil-baa".into()),
-            appears_transparent: true,
+            // ponytail: Windows draws its own titlebar over this window and the settings; baa draws
+            // caption buttons only for the browser window.
+            appears_transparent: crate::os::MAC,
             traffic_light_position: Some(point(px(14.), px(16.))),
         }),
         window_background: WindowBackgroundAppearance::Transparent,
@@ -245,7 +247,7 @@ impl<H: WebHost> Render for LilBaa<H> {
                     .gap(px(12.))
                     .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.start_window_move())
                     // Traffic lights.
-                    .child(div().w(px(52.)))
+                    .when(crate::os::MAC, |d| d.child(div().w(px(52.))))
                     .child(
                         div()
                             .flex_1()

@@ -313,7 +313,10 @@ impl<H: WebHost> SettingsView<H> {
         vec![
             self.row(
                 "pw_managers",
-                "1Password, Bitwarden and others fill logins and passkeys through their Chrome extension; baa connects it to their Mac app.",
+                crate::os::per_os(
+                    "1Password, Bitwarden and others fill logins and passkeys through their Chrome extension; baa connects it to their Mac app.",
+                    "1Password, Bitwarden and others fill logins and passkeys through their Chrome extension.",
+                ),
                 self.button("pref-extensions", "Get Extension", false, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, true, |b, w, cx| b.set_up_passwords(w, cx))))
                     .into_any_element(),
@@ -594,10 +597,12 @@ impl<H: WebHost> SettingsView<H> {
                 cx.set_global(crate::UpdateCheck::Checking);
             }))
             .into_any_element();
+        // No switch and no button where nothing answers them.
+        let offer = |control: AnyElement| if automatic.is_some() { control } else { div().into_any_element() };
         vec![
             self.section("Updates"),
-            self.row("auto_update", &updates, update_switch),
-            self.row("check_update", &checked, check),
+            self.row("auto_update", &updates, offer(update_switch)),
+            self.row("check_update", &checked, offer(check)),
             self.section("Performance"),
             self.row("hw_accel", "Applies when baa restarts.", self.toggle("pref-hw", s.web.hardware_acceleration, |s, v| s.web.hardware_acceleration = v, cx)),
             self.row("memory_saver", "Frees memory from tabs you have not used for a while.", self.toggle("pref-memory", s.web.memory_saver, |s, v| s.web.memory_saver = v, cx)),

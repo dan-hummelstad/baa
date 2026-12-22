@@ -13,7 +13,7 @@ mod window_controls;
 
 pub(crate) use drag::{DragState, DraggedFolder, DraggedTab};
 pub(crate) use hover_card::HoverCard;
-pub(crate) use window_controls::drag_or_zoom;
+pub(crate) use window_controls::{caption_buttons, drag_strip, CAPTION_W};
 use flip::{flip_origin, Flip, FlipKey};
 
 use crate::theme::r;
@@ -203,7 +203,7 @@ impl<H: WebHost> Browser<H> {
                             ))
                             .child("New Tab")
                             .when(ascii(), |d| {
-                                d.child(div().flex_1()).child(div().text_color(theme.ink_faint).child("⌘T"))
+                                d.child(div().flex_1()).child(div().text_color(theme.ink_faint).child(crate::os::per_os("⌘T", "Ctrl+T")))
                             }),
                         key,
                         cx,
