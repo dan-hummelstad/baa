@@ -1,76 +1,144 @@
-# Daily: follow Chrome stable for macOS, new milestones included (user, 2026-12-07; baa owns its
-# patch set, Helium's releases are no longer taken). When Google has tagged a newer stable build
-# (chromium-next.sh), put that version on a bot branch, check that every patch still applies
-# (xtask/check-patches.sh), and start the chromium (release) and ci runs on it. The commit changes
-# one line, chromium/helium/chromium_version.txt. From there it runs itself: when that release
-# build passes its privacy test and ci is green (the harness tests run beside it and stop
-# nothing), chromium.yml's land job puts the branch on main, bumps the version and starts
+# Keeps the engine on the newest Chrome stable for macOS, any milestone (user, 2026-12-07 and
+# 2026-12-23). Every new Chrome stable build, and every new commit on the bot branch, gets a build
+# attempt with nobody asking; the same commit is never built twice. Red means something needs a
+# hand, and .claude/skills/chromium-patches is how.
+#   branch  decides (chromium-bump.sh decide) and makes or deletes bot/chromium-<version>
+#   check   do the branch's patches apply (xtask/check-patches.sh)
+#   build   starts chromium.yml (release) and ci.yml on it
+# From there it runs itself: chromium.yml's land job puts the branch on main and starts
 # release.yml. No PR (trunk-based; Actions may not open one).
-# A patch that no longer applies (usual at a new milestone): the branch is pushed anyway, no build
-# starts, and the run fails naming the patch. Refresh the patches on the branch
-# (.claude/skills/chromium-milestone), then start chromium.yml release and ci on it by hand.
+# Three jobs so that the scripts and patches of the bot branch run only in `check`, whose token
+# can write nothing.
 name: chromium-bump
 
 on:
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
+# Two at once would both find nothing running and both start a build.
+concurrency:
+  group: chromium-bump
+  cancel-in-progress: false
+
+# Every `run` below ends with one line: $say goes to the summary, and is the ::error:: if it failed.
 jobs:
-  bump:
+  branch:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      commit: ${{ steps.pick.outputs.commit }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # The pushes below use the checkout's credentials, and this job uploads no artifact.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Bump
+      - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
-          OLD=$(cat chromium/helium/chromium_version.txt)
-          NEW=$(curl -fsS --proto '=https' 'https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions?pageSize=50' | .github/chromium-next.sh "$OLD")
-          if [ -z "$NEW" ]; then echo "Chromium $OLD is the newest tagged stable build"; exit 0; fi
-          B=bot/chromium-$NEW
-          # One bump at a time: an engine build takes a day or two, and a second would only race it.
-          # A bot branch older than main never lands (main moved past it by hand), so it is deleted, not waited for.
-          waits=
-          for v in $(git ls-remote --heads origin 'bot/chromium-*' | sed 's|.*refs/heads/bot/chromium-||'); do
-            if [ "$v" != "$OLD" ] && printf '%s\n' "$v" "$OLD" | sort -VC; then
-              echo "::warning::Deleting bot/chromium-$v: main is already on the newer Chromium $OLD"
-              git push -q origin --delete "bot/chromium-$v"
-            else
-              waits=$v
-            fi
-          done
-          if [ -n "$waits" ]; then
-            running=$(gh run list --workflow chromium.yml --branch "bot/chromium-$waits" --json status -q '[.[] | select(.status != "completed")] | length')
-            if [ "$running" = 0 ]; then
-              echo "::error::Chromium $NEW waits: bot/chromium-$waits has no chromium.yml run going (its patches need a refresh, or its build failed). Fix it and run chromium.yml release on it, or delete it to bump again"
-              exit 1
-            fi
-            echo "::warning::Chromium $NEW waits: bot/chromium-$waits is building. Its chromium.yml release run lands it"
-            exit 0
-          fi
+          set -euo pipefail
+          trap '[ $? = 0 ] || echo "::error::$say"; echo "$say" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          skill=.claude/skills/chromium-patches
+
+          say="chromium-bump could not read main's Chromium version, so it changed nothing"
+          pin=$(git show origin/main:chromium/helium/chromium_version.txt)
+          say="chromium-bump got no usable answer from Chrome's version feed or chromium.googlesource.com, so it changed nothing. The next run asks again; if that fails too, look at .github/chromium-next.sh"
+          new=$(curl -fsS --proto '=https' 'https://versionhistory.googleapis.com/v1/chrome/platforms/mac_arm64/channels/stable/versions?pageSize=50' | .github/chromium-next.sh "$pin")
+          say="chromium-bump got no usable list of chromium.yml runs from GitHub, so it changed nothing. The next run asks again"
+          gh run list --workflow chromium.yml -L 100 --json databaseId,headSha,headBranch,displayTitle,status,conclusion > "$RUNNER_TEMP/runs.json"
+          todo=$(git for-each-ref --format='%(objectname) %(refname:lstrip=4)' 'refs/remotes/origin/bot/chromium-*' \
+            | sed 's/ chromium-/ /' | .github/chromium-bump.sh decide "$pin" "$new" "$RUNNER_TEMP/runs.json")
+          echo "$todo"
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$B"
-          echo "$NEW" > chromium/helium/chromium_version.txt
-          git commit -qam "chromium: Chromium $NEW"
-          git push origin "$B"
-          rc=0
-          xtask/check-patches.sh > check.log 2>&1 || rc=$?
-          if [ "$rc" != 0 ]; then
+          say="chromium-bump had nothing to act on; its log has the decision"
+          while read -r what v x y; do
+            case $what in
+              none) say="Chromium $pin is the newest tagged stable build" ;;
+              building) say="chromium.yml run $v on $x is not finished. One engine build at a time: nothing else is started" ;;
+              ignored) echo "::warning::bot/chromium-$v is not built: a newer bot branch is worked on. Commits only it has go on that one" ;;
+              delete)
+                say="could not delete bot/chromium-$v, which main ($pin) has caught up with: git push origin --delete bot/chromium-$v"
+                echo "::warning::Deleting bot/chromium-$v (it was at $x): main is on Chromium $pin"
+                git push -q origin --delete "bot/chromium-$v"
+                say="Deleted bot/chromium-$v: main is on Chromium $pin" ;;
+              make)
+                say="could not make and push bot/chromium-$v from $x: the git error is in the log. Make the branch by hand ($skill, \"Hand it back\")"
+                .github/chromium-bump.sh carry "$v" "$x"
+                git push -q origin "bot/chromium-$v"
+                if [ "$x" != main ]; then
+                  say="bot/chromium-$v is pushed, but bot/chromium-$x, which it replaces, could not be deleted: git push origin --delete bot/chromium-$x. The next run builds bot/chromium-$v"
+                  git push -q origin --delete "bot/chromium-$x"
+                fi
+                { echo "version=$v"; echo "commit=$(git rev-parse HEAD)"; } >> "$GITHUB_OUTPUT"
+                say="Made bot/chromium-$v from $x" ;;
+              build)
+                { echo "version=$v"; echo "commit=$x"; } >> "$GITHUB_OUTPUT"
+                say="bot/chromium-$v has a commit that was never built" ;;
+              stuck)
+                say="bot/chromium-$v did not land: its chromium.yml run $x ended in $y. Fix it on the branch ($skill) and push; the next run builds the new commit"
+                exit 1 ;;
+            esac
+          done <<< "$todo"
+
+  check:
+    needs: branch
+    if: needs.branch.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.branch.outputs.commit }}
+          persist-credentials: false
+      - env:
+          VERSION: ${{ needs.branch.outputs.version }}
+        run: |
+          set -euo pipefail
+          trap '[ $? = 0 ] || echo "::error::$say"; echo "$say" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          say="chromium-bump could not check the patches of bot/chromium-$VERSION"
+          if ! xtask/check-patches.sh > check.log 2>&1; then
             tail -40 check.log
-            failed=$(grep -o 'Applying [^ ]*' check.log | tail -1 | cut -d' ' -f2)
-            echo "::error::Chromium $NEW: ${failed:-a patch} no longer applies (xtask/check-patches.sh). $B is pushed and no build started: refresh the patches on it (.claude/skills/chromium-milestone), then run chromium.yml release and ci.yml on it"
+            say=$(.github/chromium-bump.sh refused "$VERSION" < check.log)
             exit 1
           fi
-          tail -1 check.log
-          # A push by GITHUB_TOKEN starts no workflows, so start both here.
-          gh workflow run chromium.yml --ref "$B" -f mode=release
+          say=$(tail -1 check.log)
+
+  build:
+    needs: [branch, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A push by GITHUB_TOKEN starts no workflow, so both are started here. ci.yml first: when
+      # chromium.yml then does not start, the next run does both again; the other way round the
+      # land job would find no green ci.yml a day later.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.branch.outputs.version }}
+          COMMIT: ${{ needs.branch.outputs.commit }}
+        run: |
+          set -euo pipefail
+          trap '[ $? = 0 ] || echo "::error::$say"; echo "$say" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          B=bot/chromium-$VERSION
+          say="$B is ready, but no build was started: GitHub did not say which earlier run's tree it can go on from. The next run tries again"
+          base=$(.github/chromium-bump.sh base "$COMMIT")
+          say="$B is ready, but starting ci.yml and chromium.yml on it failed. The next run tries again"
           gh workflow run ci.yml --ref "$B"
+          gh workflow run chromium.yml --ref "$B" -f mode=release -f base_run="$base"
+          say="Started chromium.yml (release) and ci.yml on $B${base:+, going on from the tree of run $base}. The land job puts it on main"

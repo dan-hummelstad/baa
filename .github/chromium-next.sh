@@ -5,7 +5,7 @@
 set -euo pipefail
 cur=$1
 
-# What chromium/helium/utils/clone.py checks out.
+# What chromium/helium/utils/clone.py checks out. 2: no such tag; anything else: git could not ask.
 tagged() {
   git ls-remote --exit-code --tags https://chromium.googlesource.com/chromium/src "refs/tags/$1" >/dev/null 2>&1
 }
@@ -15,8 +15,11 @@ tagged() {
 all=$(jq -r '.versions[].version' | grep -E '^[0-9]+(\.[0-9]+){3}$' | sort -rVu)
 for v in $all; do
   [ "$v" != "$cur" ] && [ "$(printf '%s\n%s\n' "$cur" "$v" | sort -V | tail -1)" = "$v" ] || break
-  if "${TAG_CHECK:-tagged}" "$v"; then
-    echo "$v"
-    exit 0
-  fi
+  rc=0
+  "${TAG_CHECK:-tagged}" "$v" || rc=$?
+  case $rc in
+    0) echo "$v"; exit 0 ;;
+    2) ;;
+    *) echo "could not ask chromium.googlesource.com for tag $v" >&2; exit 1 ;;
+  esac
 done
