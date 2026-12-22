@@ -237,36 +237,3 @@
      case AppMenuIconController::IconType::kUpgradeNotification:
        return toolbar_ui_api::mojom::AppMenuIconType::kUpgradeNotification;
      case AppMenuIconController::IconType::kGlobalError:
---- a/chrome/browser/ui/actions/chrome_action_id.h
-+++ b/chrome/browser/ui/actions/chrome_action_id.h
-@@ -176,6 +176,7 @@
-     IDC_CHROME_ENTERPRISE_RELEASE_NOTES) \
-   E(kActionDevToolsInspect, IDC_DEV_TOOLS_INSPECT) \
-   E(kActionUpgradeDialog, IDC_UPGRADE_DIALOG) \
-+  E(kActionHeliumServicesOpen, IDC_HELIUM_SERVICES_OPEN) \
-   E(kActionScheduledRestartDialog, IDC_SCHEDULED_RESTART_DIALOG) \
-   E(kActionGlobalError) \
-   E(kActionSetBrowserAsDefault, IDC_SET_BROWSER_AS_DEFAULT) \
---- a/chrome/browser/ui/browser_actions.cc
-+++ b/chrome/browser/ui/browser_actions.cc
-@@ -5147,6 +5147,20 @@ void BrowserActions::InitializeToolbarAn
-           .SetVisible(false)
-           .Build());
- 
-+  root_action_item_->AddChild(
-+      actions::ActionItem::Builder(
-+          base::BindRepeating(
-+              [](BrowserWindowInterface* bwi, actions::ActionItem* item,
-+                 actions::ActionInvocationContext context) {
-+                chrome::ShowHeliumServices(
-+                    webui::GetBrowserForOpeningWebUi(bwi));
-+              },
-+              bwi))
-+          .SetActionId(kActionHeliumServicesOpen)
-+          .SetText(
-+              l10n_util::GetStringUTF16(IDS_HELIUM_SERVICES_SCHEMA_MENU_ITEM))
-+          .Build());
-+
- #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
-   // Required so IDC_SCHEDULED_RESTART_DIALOG is supported when browser
-   // commands are routed through actions.
