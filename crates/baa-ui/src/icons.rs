@@ -14,19 +14,17 @@ macro_rules! icons {
 }
 
 icons!(
-    "alarm-clock", "archive", "arrow-down-to-line", "arrow-left", "arrow-right", "arrow-up", "at-sign", "ban", "bell", "book-open", "calendar",
-    "camera", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-left-right", "chevrons-right", "chevrons-up-down", "circle-arrow-down", "circle-dot", "clipboard", "code-xml", "columns-2", "disc", "download", "ellipsis", "file",
-    "file-archive", "file-image", "file-music", "file-pen", "file-spreadsheet", "file-text",
-    "file-video-camera", "flag", "folder", "folder-open", "git-pull-request", "globe", "history", "hourglass", "house", "import", "inbox",
-    "key-round", "languages", "link", "list-filter", "loader-circle", "lock", "mail", "mail-open", "map-pin", "maximize-2", "megaphone", "message-circle", "mic", "minus", "moon-star",
-    "panel-left", "paperclip", "pause", "pencil-line", "picture-in-picture-2", "pin", "pin-off", "play", "plus", "printer", "puzzle", "rotate-cw", "rss", "search", "send", "settings",
+    "alarm-clock", "archive", "arrow-down-to-line", "arrow-left", "arrow-right", "arrow-up", "at-sign", "bell", "book-open", "calendar",
+    "camera", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-left-right", "chevrons-right", "chevrons-up-down", "circle-arrow-down", "clipboard", "code-xml", "columns-2", "disc", "download", "ellipsis", "file",
+    "file-archive", "file-image", "file-music", "file-spreadsheet", "file-text",
+    "file-video-camera", "folder", "folder-open", "git-pull-request", "globe", "history", "hourglass", "house", "import",
+    "key-round", "languages", "link", "list-filter", "lock", "map-pin", "maximize-2", "megaphone", "message-circle", "mic", "minus", "moon-star",
+    "panel-left", "pause", "picture-in-picture-2", "pin", "pin-off", "play", "plus", "printer", "puzzle", "rotate-cw", "rss", "search", "settings",
     "skip-forward", "sliders-horizontal", "sparkles", "square", "star", "sun", "terminal", "trash-2", "triangle-alert", "user", "users", "volume-2", "volume-x", "x",
-    "bold", "italic", "underline", "strikethrough", "subscript", "superscript", "list", "list-ordered", "indent-increase", "indent-decrease",
-    "text-align-start", "text-align-center", "text-align-end", "text-align-justify", "undo-2", "redo-2", "image", "table", "text-quote", "smile",
-    "baseline", "highlighter", "remove-formatting", "paintbrush", "case-sensitive", "pilcrow-left", "pilcrow-right", "list-collapse", "a-arrow-up",
-    "a-arrow-down", "heading", "type", "calendar-clock", "separator-horizontal", "clipboard-paste",
+    "undo-2", "image",
+    "type",
     "cookie", "shield-check", "server", "power", "zoom-in", "sun-moon", "keyboard", "cpu", "layers",
-    "bookmark", "reply", "reply-all", "forward",
+    "bookmark", "forward",
 );
 
 /// baa's own mark ("The leap, solid" in baa.pen, also the app icon: assets/baa.icns), for `img(MARK)`.

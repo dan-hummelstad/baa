@@ -1,16 +1,14 @@
-//! The controls the Fold and mail are built from, so hover, press, right-click, tooltips, the
-//! empty, loading and error states, and rows coming and going look and feel the same
+//! The controls the Fold is built from, so hover, press, right-click, tooltips, the
+//! empty and error states, and rows coming and going look and feel the same
 //! everywhere and are fixed in one place. Each draws on the sidebar's glass with the Space's
-//! `Theme`, or on mail's card with `theme.paper()`.
+//! `Theme`.
 //!
 //! A right-click menu for a new thing: add a `MenuKind` variant (browser.rs), list its entries
 //! in `Browser::sidebar_menu` (browser/menus.rs), then attach it with [`Browser::with_menu`],
 //! and with [`Browser::more_button`] where the row also wants a "…".
 
-use std::time::Duration;
-
 use baa_web::WebHost;
-use gpui::{div, prelude::*, px, Action, Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, Hsla, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Transformation, Window};
+use gpui::{div, prelude::*, px, Action, AnyElement, ClickEvent, Context, Div, Hsla, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Transformation, Window};
 
 use crate::{
     browser::{feel, shadow, Browser, MenuKind, Tip},
@@ -22,7 +20,6 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Look {
-    Filled,
     Quiet,
     Text,
     Icon(&'static str),
@@ -30,9 +27,7 @@ pub(crate) enum Look {
     Chip(bool),
     Segment(&'static str, bool),
     Picker(&'static str, bool),
-    Bare(Option<&'static str>),
     Close(bool),
-    Tag,
     Raised,
 }
 
@@ -40,25 +35,10 @@ pub(crate) fn lean(base: Hsla, toward: Hsla, h: f32, p: f32) -> Hsla {
     mix(base, toward, 0.2 * h + 0.15 * p)
 }
 
-pub(crate) fn on_accent() -> Hsla {
-    if ascii() { surface::bg().into() } else { gpui::white() }
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum State {
     Empty(&'static str),
-    Loading,
     Error,
-}
-
-/// A turning `loader-circle`, for a button or line that is busy. Under reduce motion gpui draws
-/// a repeating animation at its start and asks for no frames, so it holds still.
-pub(crate) fn spinner(size: f32, color: Hsla) -> AnyElement {
-    icon("loader-circle", size, color)
-        .with_animation("spinner", Animation::new(Duration::from_millis(900)).repeat(), |i, t| {
-            i.with_transformation(Transformation::rotate(gpui::radians(t * std::f32::consts::TAU)))
-        })
-        .into_any_element()
 }
 
 /// The keys the keymap binds to `action`, as a tooltip or a hint shows them: read from the
@@ -74,12 +54,10 @@ pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Op
     let glyph = match state {
         State::Empty(name) => icon(name, 22., theme.ink_faint).into_any_element(),
         State::Error => icon("triangle-alert", 22., surface::warn().into()).into_any_element(),
-        State::Loading => spinner(20., theme.ink_muted),
     };
     div()
         .debug_selector(move || match state {
             State::Empty(_) => "view-empty".into(),
-            State::Loading => "view-loading".into(),
             State::Error => "view-error".into(),
         })
         .flex()
@@ -107,19 +85,6 @@ pub(crate) fn icon_well(el: Stateful<Div>, name: &'static str, h: f32, p: f32, l
 
 fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Div> {
     match look {
-        Look::Filled => el
-            .h(px(28.))
-            .px(px(12.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .gap(px(6.))
-            .rounded(r(8.))
-            .text_size(px(12.))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(on_accent())
-            .bg(lean(t.accent, t.ink, h, p)),
         Look::Quiet => {
             let el = el.h(px(26.)).px(px(10.)).flex().flex_none().items_center().justify_center().gap(px(4.)).text_size(px(12.)).text_color(t.ink);
             if ascii() {
@@ -188,15 +153,6 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(if on { t.accent } else { t.ink })
             .child(icon(name, 13., if on { t.accent } else { t.ink_muted })),
-        Look::Bare(glyph) => el
-            .h(px(26.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(5.))
-            .text_size(px(12.))
-            .bg(lean(fade(t.glass, h), t.ink_muted, 0., p))
-            .when(!ascii(), |d| d.rounded(r(7.)).children(glyph.map(|g| icon(g, 13., t.ink)))),
         Look::Close(shown) => {
             let tone = mix(t.ink_muted, t.ink, h);
             el.size(px(16.))
@@ -208,16 +164,6 @@ fn draw(el: Stateful<Div>, look: Look, h: f32, p: f32, t: &Theme) -> Stateful<Di
                 .bg(fade(t.glass, h))
                 .child(icon("x", 11., if shown { tone } else { fade(tone, 0.35) }))
         }
-        Look::Tag => el
-            .h(px(22.))
-            .px(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .text_size(px(12.))
-            .when(ascii(), |d| d.border_1().border_color(surface::border()))
-            .when(!ascii(), |d| d.rounded(r(11.)).bg(lean(t.glass, t.ink_muted, h, p))),
     }
 }
 
@@ -350,27 +296,5 @@ mod tests {
         assert_eq!(lean(base, toward, 0., 0.), base);
         let (hovered, pressed) = (lean(base, toward, 1., 0.).l, lean(base, toward, 1., 1.).l);
         assert!(hovered < base.l && pressed < hovered, "{hovered} {pressed}");
-    }
-
-    struct Spinning;
-    impl gpui::Render for Spinning {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().child(spinner(16., gpui::black()))
-        }
-    }
-
-    fn frames_asked(reduce: bool, cx: &mut gpui::TestAppContext) -> usize {
-        cx.update(|cx| cx.set_reduce_motion(reduce));
-        let window = cx.add_window(|_, _| Spinning);
-        cx.run_until_parked();
-        let asked = window.update(cx, |_, window, cx| window.simulate_next_frame(cx)).unwrap();
-        cx.run_until_parked();
-        asked
-    }
-
-    #[gpui::test]
-    fn the_spinner_turns_and_holds_still_under_reduce_motion(cx: &mut gpui::TestAppContext) {
-        assert_eq!(frames_asked(false, cx), 1);
-        assert_eq!(frames_asked(true, cx), 0);
     }
 }

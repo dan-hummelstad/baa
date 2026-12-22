@@ -6,7 +6,6 @@ mod agent_panel;
 mod browser;
 mod command_bar;
 mod controls;
-mod editor;
 #[cfg(test)]
 mod tests_controls;
 #[cfg(test)]
@@ -17,7 +16,6 @@ mod input;
 mod library;
 mod markdown;
 mod lil_baa;
-mod mail;
 mod motion;
 mod pages;
 mod prompts;
@@ -49,8 +47,6 @@ mod tests_hover;
 #[cfg(test)]
 mod tests_extensions;
 #[cfg(test)]
-mod tests_mail;
-#[cfg(test)]
 mod tests_autogroup;
 #[cfg(test)]
 mod tests_bar;
@@ -65,7 +61,6 @@ pub use agent::{AgentPeer, AgentSwitch};
 pub use browser::Browser;
 pub use browser::windows::{agent_window, front_window, open_window, regular as browser_windows, window_options};
 pub use lil_baa::LilBaa;
-pub use mail::start_mail;
 pub use icons::Assets;
 pub use settings::KeymapPath;
 pub use update::{UpdateCheck, Updater};

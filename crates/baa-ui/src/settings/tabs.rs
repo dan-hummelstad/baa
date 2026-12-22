@@ -408,7 +408,7 @@ impl<H: WebHost> SettingsView<H> {
         let (space, many, lost) = {
             let b = self.browser.read(cx);
             let Some(space) = b.session.space(id).cloned() else { return Vec::new() };
-            let lost = confirming.then(|| delete_warning(&b.extensions_lost_with(id)) + &crate::mail::delete_warning(&b.mail_lost_with(id)));
+            let lost = confirming.then(|| delete_warning(&b.extensions_lost_with(id)));
             (space, b.session.spaces().len() > 1, lost)
         };
         let mut out = Vec::new();
@@ -503,8 +503,6 @@ impl<H: WebHost> SettingsView<H> {
                 .collect::<Vec<_>>()
         };
         out.extend(rows(shortcuts()));
-        out.push(self.section("Mail"));
-        out.extend(rows(super::mail::shortcuts()));
         out.push(self.section("Customise"));
         out.push(self.row(
             "keymap",

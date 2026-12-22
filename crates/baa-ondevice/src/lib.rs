@@ -1,7 +1,7 @@
-//! Apple's on-device model (`SystemLanguageModel`, never Private Cloud Compute), for mail's
-//! categories and for naming tab groups. Every call blocks for up to its timeout, so none is made
-//! on the main thread. A build without the macOS 26 SDK has no bridge: the model is then
-//! [`ModelStatus::Unavailable`] and every call fails.
+//! Apple's on-device model (`SystemLanguageModel`, never Private Cloud Compute), for naming
+//! tab groups. Every call blocks for up to its timeout, so none is made on the main thread. A
+//! build without the macOS 26 SDK has no bridge: the model is then [`ModelStatus::Unavailable`]
+//! and every call fails.
 
 use std::time::Duration;
 
@@ -17,17 +17,6 @@ pub enum ModelStatus {
     Unavailable,
 }
 
-pub const BRIDGED: bool = cfg!(baa_model);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Categorized {
-    Primary,
-    Social,
-    Promotions,
-    RateLimited,
-    Failed,
-}
-
 #[cfg(baa_model)]
 mod apple {
     use std::ffi::{c_char, CString};
@@ -35,7 +24,6 @@ mod apple {
     extern "C" {
         fn baa_model_status() -> i32;
         fn baa_should_wait() -> i32;
-        fn baa_categorize(prompt: *const c_char, timeout_ms: i32) -> i32;
         fn baa_name_group(prompt: *const c_char, timeout_ms: i32, out: *mut u8, out_len: i32) -> i32;
     }
 
@@ -51,12 +39,6 @@ mod apple {
 
     fn c(prompt: &str) -> Option<CString> {
         CString::new(prompt.replace('\0', "")).ok()
-    }
-
-    pub(super) fn categorize(prompt: &str, timeout_ms: i32) -> i32 {
-        let Some(prompt) = c(prompt) else { return -1 };
-        // SAFETY: `prompt` is a valid C string that outlives the call, which copies it.
-        unsafe { baa_categorize(prompt.as_ptr(), timeout_ms) }
     }
 
     pub(super) fn name_group(prompt: &str, timeout_ms: i32) -> Option<Vec<u8>> {
@@ -89,7 +71,7 @@ pub fn ready() -> bool {
 }
 
 /// Low Power Mode is on or the Mac is hot: work for the model can wait, or be done without it.
-pub fn should_wait() -> bool {
+fn should_wait() -> bool {
     #[cfg(baa_model)]
     return apple::should_wait();
     #[cfg(not(baa_model))]
@@ -98,24 +80,6 @@ pub fn should_wait() -> bool {
 
 fn millis(timeout: Duration) -> i32 {
     timeout.as_millis().try_into().unwrap_or(i32::MAX)
-}
-
-/// The prompt is mail's (headers and the start of the text); the instruction it is sorted under
-/// is the bridge's.
-pub fn categorize(prompt: &str, timeout: Duration) -> Categorized {
-    #[cfg(baa_model)]
-    return match apple::categorize(prompt, millis(timeout)) {
-        0 => Categorized::Primary,
-        1 => Categorized::Social,
-        2 => Categorized::Promotions,
-        -2 => Categorized::RateLimited,
-        _ => Categorized::Failed,
-    };
-    #[cfg(not(baa_model))]
-    {
-        let _ = (prompt, millis(timeout));
-        Categorized::Failed
-    }
 }
 
 /// A name for a group of tabs, each given as its host and page title, and an emoji when the model
@@ -191,7 +155,7 @@ mod tests {
 
     #[test]
     fn without_the_bridge_nothing_is_asked() {
-        if !BRIDGED {
+        if !cfg!(baa_model) {
             assert_eq!(status(), ModelStatus::Unavailable);
             assert_eq!(name_group(&[("a.example".into(), "A".into())], Duration::from_millis(10)), None);
         }

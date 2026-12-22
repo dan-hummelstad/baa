@@ -14,7 +14,7 @@ pub(crate) struct Keyed {
 
 /// Every action the keymap binds that runs at `target` (where the bar gives focus back), but
 /// those a command or Space row already offers. Later bindings win, as in the keymap: a
-/// keystroke's chip goes only to the action it runs there (in mail ⌘R is Reply, not Reload).
+/// keystroke's chip goes only to the action it runs there.
 pub(crate) fn keyed(window: &Window, target: &FocusHandle, cx: &App) -> Vec<Keyed> {
     let offered: Vec<Box<dyn Action>> = COMMANDS.iter().filter_map(|(c, _)| c.action()).collect();
     let mut out: Vec<Keyed> = Vec::new();

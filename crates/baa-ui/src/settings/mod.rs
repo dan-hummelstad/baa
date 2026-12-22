@@ -12,7 +12,6 @@ mod dark;
 mod developer;
 mod extensions;
 mod frame;
-pub(crate) mod mail;
 mod privacy;
 pub(crate) mod rows;
 pub(crate) mod tabs;
@@ -74,7 +73,6 @@ pub(crate) enum Field {
     DarkFont,
     DarkThemeSite,
     DarkSite,
-    Mail(crate::mail::setup::MailField),
 }
 
 pub(crate) struct SettingsView<H: WebHost> {
@@ -115,7 +113,6 @@ pub(crate) struct SettingsView<H: WebHost> {
     dns_pending: bool,
     /// Why the exception form could not add its rule.
     add_error: Option<String>,
-    pub(crate) mail_setup: crate::mail::setup::Setup,
     /// The site whose own Dark Reader theme the sub-page edits; `None`: the one for all sites.
     pub(crate) dark_site: Option<String>,
     pub(crate) page: Option<Page>,
@@ -264,7 +261,6 @@ impl<H: WebHost> SettingsView<H> {
             default_browser,
             dns_pending: false,
             add_error: None,
-            mail_setup: Default::default(),
             dark_site: None,
             page: None,
             sub: None,
@@ -386,7 +382,6 @@ impl<H: WebHost> SettingsView<H> {
         self.search_open = false;
         self.focus_field(Field::Search, cx);
         self.add_error = None;
-        self.mail_close_form();
         self.adding = None;
         self.site = None;
         self.reset = None;
@@ -414,19 +409,11 @@ impl<H: WebHost> SettingsView<H> {
     }
 
     pub(crate) fn back(&mut self, cx: &mut Context<Self>) {
-        if self.page == Some(Page::AddAccount) {
-            // A sign-in under way finishes on this page, with its result.
-            if self.mail_setup.busy {
-                return;
-            }
-            self.mail_close_form();
-        }
         self.focus_field(Field::Search, cx);
         self.page = None;
         self.confirm_delete = None;
         self.adding = None;
         self.add_error = None;
-        self.mail_setup.confirm_remove = None;
         self.turn_page(-1.);
         cx.notify();
     }
@@ -520,14 +507,7 @@ impl<H: WebHost> SettingsView<H> {
             return self.select_tab(Tab::ALL[i as usize], cx);
         }
         let active = self.active;
-        let key = match active {
-            Field::Mail(field) => match self.mail_key(field, ks, cx) {
-                Some(key) => key,
-                None => return,
-            },
-            _ => self.field_mut(active).handle(ks, cx),
-        };
-        match key {
+        match self.field_mut(active).handle(ks, cx) {
             // A masked field typed the key itself: the input method must not type it again.
             Key::Edited => (self.edited(active), cx.stop_propagation()).1,
             Key::Cancel => self.escape(window, cx),
@@ -554,9 +534,6 @@ impl<H: WebHost> SettingsView<H> {
             self.focus_field(Field::Search, cx);
             return;
         }
-        if self.mail_escape() {
-            return;
-        }
         if self.page.is_some() {
             return self.back(cx);
         }
@@ -570,9 +547,6 @@ impl<H: WebHost> SettingsView<H> {
             self.search_open |= !self.text(Field::Search).trim().is_empty();
         }
         self.add_error = None;
-        if field == Field::Mail(crate::mail::setup::MailField::Address) {
-            self.mail_address_edited();
-        }
     }
 
     fn submitted(&mut self, field: Field, cx: &mut Context<Self>) {
@@ -589,7 +563,6 @@ impl<H: WebHost> SettingsView<H> {
             Field::DarkThemeSite => self.add_dark_theme(cx),
             // Enter adds to the list that decides now.
             Field::DarkSite => self.add_dark_site(self.browser.read(cx).settings.dark.listed_only, cx),
-            Field::Mail(_) => self.mail_add_account(cx),
             Field::WebKitSite => self.add_webkit_site(cx),
             _ => {}
         }
@@ -610,8 +583,6 @@ impl<H: WebHost> SettingsView<H> {
             Some(Page::Dark) => return self.dark_page(&s, cx),
             Some(Page::Site(kind)) => return self.site_kind_page(kind, &s, cx),
             Some(Page::Space(id)) => return self.space_page(id, cx),
-            Some(Page::Account(id)) => return self.mail_account_page(id, &s, cx),
-            Some(Page::AddAccount) => return self.mail_form(cx),
             None => {}
         }
         match self.tab {
@@ -621,7 +592,6 @@ impl<H: WebHost> SettingsView<H> {
             Tab::Privacy => self.privacy(&s, cx),
             Tab::Sites => self.sites(&s, cx),
             Tab::Passwords => self.passwords(cx),
-            Tab::Mail => self.mail_tab(&s, cx),
             Tab::Extensions => self.extensions_tab(&s, cx),
             Tab::Spaces => self.spaces_tab(cx),
             Tab::Keyboard => self.keyboard(cx),

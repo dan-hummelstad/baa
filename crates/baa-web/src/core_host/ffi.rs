@@ -298,6 +298,7 @@ pub struct Callbacks {
     /// May come inside a `baa_*` call.
     pub extension_action: extern "C" fn(ctx: *mut c_void, profile: *mut Profile, extension_id: *const c_char, tab: TabId),
     pub extension_popup_opened: extern "C" fn(ctx: *mut c_void, profile: *mut Profile, extension_id: *const c_char, popup: TabId),
+    /// Only the `baa-chromium` harness reads it; the slot is part of the engine's `BaaCallbacks`.
     pub code_field: extern "C" fn(
         ctx: *mut c_void,
         tab: TabId,
@@ -377,6 +378,8 @@ pub struct Core {
     /// Only through `cdp::command`: the allowlist decides what reaches it.
     pub tab_cdp: extern "C" fn(TabId, u64, *const c_char),
     pub tab_media_action: extern "C" fn(TabId, u32),
+    /// Only the `baa-chromium` harness calls it.
+    #[allow(dead_code)]
     pub tab_fill_code: extern "C" fn(TabId, u64, *const c_char),
     /// Writes the site NUL-terminated into the buffer, truncated; returns its full length.
     pub site_of: extern "C" fn(*const c_char, *mut c_char, usize) -> usize,

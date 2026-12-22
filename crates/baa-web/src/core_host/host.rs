@@ -19,7 +19,7 @@ use super::{
     skin, Core, PageKind,
 };
 use crate::{
-    Account, Callback, ChromeTabs, ClearData, DocumentKind, Downloads, Extension, ExtensionAction, ExtensionActionsChanged, ExtensionChange,
+    Account, Callback, ChromeTabs, ClearData, Downloads, Extension, ExtensionAction, ExtensionActionsChanged, ExtensionChange,
     ExtensionCommand, ExtensionInfo, ExtensionPopups, MenuDone, MenuItem, PageHandle, Permission, PermissionState, ProfileId,
     SignIns, ExtensionsChanged, WebHost,
 };
@@ -260,14 +260,6 @@ impl WebHost for CoreWebHost {
             }
             page
         })
-    }
-
-    // A fresh tab at about:blank has an opaque origin and no history entry; set_document writes it.
-    fn create_document(&self, profile: ProfileId, kind: DocumentKind, window: &mut Window, cx: &mut App) -> Entity<CorePage> {
-        let handle = self.profile_handle(profile);
-        let tab = if handle.is_null() { 0 } else { (self.core.tab_create)(handle, c"about:blank".as_ptr()) };
-        let dispatch = self.dispatch;
-        cx.new(|cx| CorePage::new(dispatch, profile, handle, tab, PageKind::Document(kind), window, cx))
     }
 
     fn site_of(&self, host: &str) -> String {

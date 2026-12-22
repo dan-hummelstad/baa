@@ -33,7 +33,7 @@ impl<H: WebHost> Browser<H> {
                     .rounded(r(6.))
                     .bg(fade(theme.hover, h * (1. - sel)))
                     .on_click(
-                        cx.listener(move |this, _, window, cx| this.go_to_space(id, window, cx)),
+                        cx.listener(move |this, _, window, cx| this.activate_space(id, window, cx)),
                     )
                     .drag_over::<DraggedTab>(move |s, _, _, _| s.bg(hover))
                     .on_drop(cx.listener(move |this, d: &DraggedTab, window, cx| {

@@ -79,7 +79,7 @@ impl<H: WebHost> Browser<H> {
     /// only, as all of its session does.
     pub(crate) fn round_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(space) = self.session.active_space() else { return };
-        let panes: Vec<TabId> = self.session.space(space).into_iter().flat_map(|s| s.split.iter().flat_map(|sp| sp.tabs())).collect();
+        let panes: Vec<TabId> = self.session.space(space).into_iter().flat_map(|s| s.split.iter().flat_map(|sp| sp.tabs.iter().copied())).collect();
         let before = self.session.today_entries(space);
         let mut sites: Vec<(String, Vec<TabId>)> = Vec::new();
         for entry in &before {

@@ -4,8 +4,6 @@
 
 mod ime;
 mod view;
-/// The key an owner sees after the input method typed: its text changed before the key came.
-pub(crate) use ime::EDITED as TYPED;
 
 use std::{
     cell::{Cell, RefCell},

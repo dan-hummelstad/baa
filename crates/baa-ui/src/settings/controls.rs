@@ -171,12 +171,10 @@ impl<H: WebHost> SettingsView<H> {
     /// A one-line text box; clicking it sends the keys there.
     pub(crate) fn field(&self, field: Field, id: &'static str, placeholder: &'static str, w: f32, cx: &mut Context<Self>) -> AnyElement {
         let active = self.active == field;
-        let at_fault = matches!(field, Field::Mail(m) if self.mail_setup.fault == Some(m));
         let empty = self.text(field).is_empty();
         let accent = self.theme.accent;
         let shown: AnyElement = match self.fields.get(&field) {
             Some(f) if active => f.render(true, placeholder, surface::ink().into(), surface::muted().into(), Hsla { a: 0.25, ..accent }).into_any_element(),
-            Some(f) if !empty && f.masked => div().truncate().child("\u{2022}".repeat(f.text.chars().count())).into_any_element(),
             Some(f) if !empty => div().truncate().child(SharedString::from(f.text.clone())).into_any_element(),
             _ if active => TextField::default().render(true, placeholder, surface::ink().into(), surface::muted().into(), accent).into_any_element(),
             _ => div().truncate().text_color(surface::muted()).child(placeholder).into_any_element(),
@@ -192,7 +190,7 @@ impl<H: WebHost> SettingsView<H> {
             .overflow_hidden()
             .rounded(r(7.))
             .border_1()
-            .border_color(if at_fault { surface::warn().into() } else if active { accent } else { surface::border().into() })
+            .border_color(if active { accent } else { surface::border().into() })
             .bg(surface::key())
             .text_size(px(12.5))
             .cursor_text()
@@ -391,27 +389,6 @@ pub(crate) fn labeled(title: impl Into<SharedString>, detail: Option<AnyElement>
         .into_any_element()
 }
 
-/// A round badge: `text`'s first letter, or an icon, on `colour`.
-pub(crate) fn avatar(text: &str, icon_name: Option<&'static str>, colour: u32, size: f32) -> AnyElement {
-    let letter: String = text.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
-    div()
-        .size(px(size))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(r(size / 2.))
-        .bg(gpui::rgb(colour))
-        .text_color(gpui::white())
-        .text_size(px(size * 0.44))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .map(|d| match icon_name {
-            Some(name) => d.child(icon(name, size * 0.5, gpui::white())),
-            None => d.child(letter),
-        })
-        .into_any_element()
-}
-
 fn featured_icon(id: &str) -> Option<&'static str> {
     Some(match id {
         "default_browser" => "globe",
@@ -423,7 +400,6 @@ fn featured_icon(id: &str) -> Option<&'static str> {
         "cookies" => "cookie",
         "https" => "shield-check",
         "dns" => "server",
-        "mail_enabled" => "mail",
         _ => return None,
     })
 }

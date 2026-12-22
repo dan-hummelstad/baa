@@ -53,12 +53,6 @@ work through their Chrome extensions; Apple's iCloud Passwords cannot (macOS onl
 Edge start its helper). The UI follows the pen.dev mocks. Split view shows tabs of one Space side
 by side.
 
-Mail (experimental, off by default; Settings › Mail): iCloud, Gmail, Fastmail, Yahoo and other
-IMAP accounts in baa's own Mail view, an inbox sorted into Primary, Social and Promotions on the
-Mac (by the headers, then Apple's on-device model), a reading pane, compose, attachments saved as
-downloads, and verification codes from mail offered to a page's code field. `PLAN-mail.md` is its spec and
-`PRIVACY.md` says what it connects to.
-
 ## Known limitations
 
 - No Safe Browsing: baa shows no phishing or malware warnings, and judges downloads by file type
@@ -72,8 +66,6 @@ downloads, and verification codes from mail offered to a page's code field. `PLA
   passwords.
 - Apple silicon only, macOS 13 or later.
 - Claude is experimental and off by default.
-- Mail is experimental and off by default. Sorting the inbox into categories needs Apple
-  Intelligence (macOS 26 or later); without it, bulk mail stays in Primary.
 
 ## Build
 
@@ -325,10 +317,9 @@ When it stops:
 | Path | Owns |
 |---|---|
 | `crates/baa` | app entry: single-instance lock and URL forwarding (`ipc.sock`), engine load and command line, app menus, Sparkle, the `baa mcp` bridge |
-| `crates/baa-ui` | GPUI views, generic over `WebHost`: sidebar, Spaces, command bar, Peek, lil-baa, prompts, the settings window, theme, motion, keymap actions. `src/mail` holds the mail views, `agent.rs` Claude's tool server |
+| `crates/baa-ui` | GPUI views, generic over `WebHost`: sidebar, Spaces, command bar, Peek, lil-baa, prompts, the settings window, theme, motion, keymap actions. `agent.rs` is Claude's tool server |
 | `crates/baa-web` | the `WebHost` contract (`lib.rs`) and its BaaCore implementation (`core_host`, C ABI in `chromium/baa/baa.h`) |
 | `crates/baa-model` | Spaces, tabs, folders, settings, history, imports, live folders; `baa.db` (SQLite). No gpui |
-| `crates/baa-mail` | mail without its views: accounts, sync, `mail.db`, MIME, sending, verification codes; secrets in the Keychain. No gpui. Spec: `PLAN-mail.md` |
 | `crates/baa-privacy` | Chromium switches and prefs, the CI proxy allowlist |
 | `crates/baa-chromium` | the test harness for `//baa`: a small gpui shell (`spike`) and `tests/*.expect`, run by `ci.sh` against an engine |
 | `vendor/gpui_apple` | gpui's macOS backend with the punch-hole surface |
@@ -339,8 +330,8 @@ When it stops:
 | `xtask` | `cargo bundle`, sign the DMG, notarise |
 | `.github/workflows` | checks, engine tests, the engine build chain, release (see CI) |
 
-Crates depend downwards only: `baa` → `baa-ui` → `baa-web`, `baa-mail` → `baa-model`; `baa-web` also
-uses `baa-privacy`. `baa-model`, `baa-mail` and `baa-privacy` have no gpui and no engine, so their
+Crates depend downwards only: `baa` → `baa-ui` → `baa-web` → `baa-model`; `baa-web` also
+uses `baa-privacy`. `baa-model` and `baa-privacy` have no gpui and no engine, so their
 tests run anywhere.
 
 `crates/baa-web/src/core_host`, by file:
@@ -355,7 +346,6 @@ tests run anywhere.
 | `settings.rs`, `profiles.rs` | baa's settings as Chrome prefs; where Spaces live on disk |
 | `cdp.rs` | the one gate to a tab's DevTools protocol: an allowlist of methods behind typed `PageHandle` calls |
 | `skin.rs` | Chrome's own pages as `baa://…` in baa's colours |
-| `document.rs` | the pages baa writes itself: mail in a sandboxed frame under a content security policy |
 | `webkit.rs` | a tab shown by a `WKWebView` instead of Chrome, for streaming sites the user allowed |
 
 ## Architecture
@@ -369,15 +359,13 @@ flowchart TB
 
     subgraph rust["baa process: Rust"]
         main["crates/baa<br/>entry: lock, engine load, menus, updates"]
-        ui["crates/baa-ui<br/>GPUI views: sidebar, Spaces, command bar,<br/>prompts, settings, mail views, Claude's tools"]
+        ui["crates/baa-ui<br/>GPUI views: sidebar, Spaces, command bar,<br/>prompts, settings, Claude's tools"]
         model[("crates/baa-model<br/>Session, Settings, history<br/>baa.db")]
         host{{"WebHost · PageHandle · PageEvent<br/>the contract: crates/baa-web/src/lib.rs"}}
-        mail[("crates/baa-mail<br/>accounts, sync, MIME, send, codes<br/>mail.db, secrets in the Keychain")]
         core["crates/baa-web core_host<br/>ffi · dispatch · host · page · native<br/>switches and prefs from crates/baa-privacy"]
     end
 
     claude["Claude Code<br/>baa mcp"]:::outside
-    servers["mail servers<br/>IMAP, POP3, SMTP"]:::outside
 
     subgraph engine["BaaCore.framework: baa's Chromium build, loaded into the same process"]
         abi{{"C ABI: chromium/baa/baa.h<br/>versioned by BAA_ABI_VERSION"}}
@@ -393,9 +381,7 @@ flowchart TB
     claude -- "agent.sock" --> ui
     ui --> model
     ui -- "codes against" --> host
-    ui --> mail
     host -- "implemented by" --> core
-    mail -- "sync and send, TLS" --> servers
     core -- "baa_* calls ↓ · callbacks ↑" --> abi
     abi --> layer
     layer --> chrome
@@ -443,12 +429,10 @@ sequenceDiagram
 ```
 
 What lives where on disk (`~/Library/Application Support/baa`, or `BAA_DATA_DIR`): `baa.db`
-(Spaces, tabs, settings, history, favicons), `mail.db`, `chromium/space-<id>` (one Chrome profile a
+(Spaces, tabs, settings, history, favicons), `chromium/space-<id>` (one Chrome profile a
 Space), `keymap.json`, `instance.lock`, `ipc.sock` and `agent.sock`.
 
-Mail (`PLAN-mail.md`) never touches the engine directly: `baa-mail` syncs on its own threads and
-keeps messages in `mail.db`; the mail views ask `WebHost::create_document` for a page with no URL,
-where a message's HTML sits in a sandboxed frame. Claude's tools go the same way as the UI: through
+Claude's tools go the same way as the UI: through
 typed `PageHandle` calls, never raw DevTools protocol.
 
 ## Keys

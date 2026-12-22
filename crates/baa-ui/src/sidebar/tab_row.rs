@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use baa_model::{Pane, Split, Tab, TabId, Zone};
+use baa_model::{Split, Tab, TabId, Zone};
 use baa_web::{PageHandle, WebHost};
 use gpui::{
     div, img, prelude::*, pulsating_between, px, Animation, AnimationExt, AnyElement, Context, DragMoveEvent,
@@ -20,18 +20,18 @@ use crate::{
 impl<H: WebHost> Browser<H> {
     /// The split `tab` is a pane of.
     pub(super) fn split_of(&self, tab: &Tab) -> Option<&Split> {
-        self.session.space(tab.space)?.split.as_ref().filter(|split| split.panes.contains(&Pane::Tab(tab.id)))
+        self.session.space(tab.space)?.split.as_ref().filter(|split| split.tabs.contains(&tab.id))
     }
 
     /// A split shows as one row where its first tab is; its other tabs are left out.
     pub(super) fn split_lead(&self, tab: &Tab) -> bool {
-        self.split_of(tab).is_none_or(|split| split.tabs().next() == Some(tab.id))
+        self.split_of(tab).is_none_or(|split| split.tabs.first() == Some(&tab.id))
     }
 
     /// Dragged, a split's first pane carries the split with it and any other pane is pulled
     /// out of it. `None` for a tab in no split.
     pub(super) fn carries_split(&self, tab: &Tab) -> Option<bool> {
-        Some(self.split_of(tab)?.panes.first() == Some(&Pane::Tab(tab.id)))
+        Some(self.split_of(tab)?.tabs.first() == Some(&tab.id))
     }
 
     /// A tab's row, or its split's panes side by side in one row, as in Arc. `index`: its place
@@ -44,43 +44,10 @@ impl<H: WebHost> Browser<H> {
         };
         let pulled = self.dragged(cx);
         let mut rows = Vec::new();
-        for pane in split.panes.iter().filter(|pane| pulled.is_none() || pane.tab() != pulled) {
-            let cell = match pane {
-                Pane::Tab(id) => match self.session.tab(*id) {
-                    Some(t) => self.render_tab_row(t, index, shown, theme, cx).into_any_element(),
-                    None => continue,
-                },
-                Pane::Mail => self.render_mail_cell(theme, cx).into_any_element(),
-            };
-            rows.push(div().flex_1().min_w_0().child(cell));
+        for t in split.tabs.iter().filter(|id| pulled != Some(**id)).filter_map(|id| self.session.tab(*id)) {
+            rows.push(div().flex_1().min_w_0().child(self.render_tab_row(t, index, shown, theme, cx)));
         }
         div().relative().flex().gap(px(2.)).rounded(r(10.)).bg(theme.glass).children(rows).into_any_element()
-    }
-
-    /// A split's mail pane in its sidebar row. The Archive is open on Mail while mail is in
-    /// front, so this row only shows with one of the tabs in front.
-    fn render_mail_cell(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let key = ("mail-cell", 0);
-        let h = self.motion.get(key, Feel::Hover);
-        feel(
-            div()
-                .id("mail-cell")
-                .h(px(row_h()))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(r(10.))
-                .bg(fade(theme.hover, h))
-                .text_size(px(14.))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(theme.ink_muted)
-                .on_click(cx.listener(|this, _, window, cx| this.show_mail(true, window, cx)))
-                .child(icon("mail", 16., theme.ink_muted))
-                .child("Mail"),
-            key,
-            cx,
-        )
     }
 
     fn render_tab_row(

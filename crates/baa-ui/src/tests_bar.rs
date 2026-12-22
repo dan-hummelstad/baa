@@ -45,7 +45,7 @@ fn field(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> (String, 
 fn selected(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) -> Item {
     b.read_with(cx, |b, _| {
         let bar = b.bar.as_ref().unwrap();
-        bar.rows(&b.session, &b.settings, false)[bar.selected].item.clone()
+        bar.rows(&b.session, &b.settings)[bar.selected].item.clone()
     })
 }
 
@@ -243,13 +243,13 @@ fn return_goes_to_exactly_the_row_the_field_shows(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     let matches = vec![page("https://github.com/", "GitHub"), search("git commands"), page("http://gitea.example/a", "Gitea")];
     typed(&b, "git", matches, cx);
-    let count = b.read_with(cx, |b, _| b.bar.as_ref().unwrap().rows(&b.session, &b.settings, false).len());
+    let count = b.read_with(cx, |b, _| b.bar.as_ref().unwrap().rows(&b.session, &b.settings).len());
     cx.simulate_keystrokes("up");
     for _ in 0..count {
         let (text, _) = field(&b, cx);
         let (item, label, search) = b.read_with(cx, |b, _| {
             let bar = b.bar.as_ref().unwrap();
-            let row = bar.rows(&b.session, &b.settings, false)[bar.selected].clone();
+            let row = bar.rows(&b.session, &b.settings)[bar.selected].clone();
             (row.item, row.label, row.search)
         });
         match item {

@@ -82,12 +82,11 @@ pub enum Command {
     Archive,
     SplitView,
     ResponsiveView,
-    OpenMail,
     ClearDownloads,
 }
 
 /// In the order an empty bar lists them.
-const COMMANDS: [(Command, &str); 36] = [
+const COMMANDS: [(Command, &str); 35] = [
     (Command::NewSpace, "New Space"),
     (Command::ToggleSidebar, "Toggle Sidebar"),
     (Command::CopyUrl, "Copy URL"),
@@ -122,7 +121,6 @@ const COMMANDS: [(Command, &str); 36] = [
     (Command::Archive, "Archived Tabs"),
     (Command::SplitView, "Split View"),
     (Command::ResponsiveView, "Responsive View"),
-    (Command::OpenMail, "Open Mail"),
     (Command::ClearDownloads, "Clear Downloads List"),
 ];
 /// How many an empty bar shows, after recent tabs.
@@ -153,7 +151,6 @@ impl Command {
             Command::Archive => Box::new(actions::ShowArchive),
             Command::SplitView => Box::new(actions::SplitView),
             Command::ResponsiveView => Box::new(actions::ResponsiveView),
-            Command::OpenMail => Box::new(actions::ShowMail),
             _ => return None,
         })
     }
@@ -185,7 +182,6 @@ impl Command {
             Command::ClearToday | Command::Archive => "archive",
             Command::ClearDownloads => "arrow-down-to-line",
             Command::SplitView | Command::ResponsiveView => "columns-2",
-            Command::OpenMail => "mail",
             _ => "sliders-horizontal",
         }
     }
@@ -319,14 +315,12 @@ impl Bar {
         self.scale.set_target(1.);
     }
 
-    pub(crate) fn rows(&self, session: &Session, settings: &Settings, mail: bool) -> Vec<Row> {
+    pub(crate) fn rows(&self, session: &Session, settings: &Settings) -> Vec<Row> {
         if self.mode == Mode::History {
             return self.history.iter().take(MAX_ROWS).map(history_row).collect();
         }
         let keyed: Vec<&str> = self.keyed.iter().map(|k| k.label.as_str()).collect();
-        let mut out = rows(&self.typed, session, settings, &self.matches, &keyed);
-        out.retain(|r| mail || !matches!(r.item, Item::Command(Command::OpenMail)));
-        out
+        rows(&self.typed, session, settings, &self.matches, &keyed)
     }
 
     /// Selects row `i` and fills the field in with its address, so Return goes where the field
@@ -352,11 +346,11 @@ impl Bar {
     }
 
     /// The field's text becomes what was typed; the same row stays selected if it is still listed.
-    fn accept(&mut self, session: &Session, settings: &Settings, mail: bool) {
-        let item = self.rows(session, settings, mail).get(self.selected).map(|r| r.item.clone());
+    fn accept(&mut self, session: &Session, settings: &Settings) {
+        let item = self.rows(session, settings).get(self.selected).map(|r| r.item.clone());
         self.typed = self.field.text.clone();
         self.may_complete = false;
-        let rows = self.rows(session, settings, mail);
+        let rows = self.rows(session, settings);
         let i = item.and_then(|item| rows.iter().position(|r| r.item == item)).unwrap_or(0);
         self.select(&rows, i, session);
     }
@@ -676,13 +670,12 @@ pub(crate) fn on_key<H: WebHost>(
     window: &mut Window,
     cx: &mut Context<Browser<H>>,
 ) {
-    let mail = this.mail_here();
     let (session, settings) = (&this.session, &this.settings);
     let Some(bar) = &mut this.bar else { return };
     match key {
         // The caret moved in a row's address: that is the text now.
         Key::Edited if bar.field.text == bar.seen && bar.field.text != bar.typed => {
-            bar.accept(session, settings, mail);
+            bar.accept(session, settings);
             request_matches(this, cx);
         }
         Key::Edited if bar.field.text == bar.seen => {}
@@ -694,7 +687,7 @@ pub(crate) fn on_key<H: WebHost>(
             if bar.mode == Mode::History {
                 refresh_history(this);
             } else {
-                let rows = bar.rows(session, settings, mail);
+                let rows = bar.rows(session, settings);
                 bar.complete(&rows, session);
                 request_matches(this, cx);
             }
@@ -702,12 +695,12 @@ pub(crate) fn on_key<H: WebHost>(
         Key::Complete if bar.field.text != bar.typed => {
             let end = bar.field.text.len();
             bar.field.show(bar.field.text.clone(), end);
-            bar.accept(session, settings, mail);
+            bar.accept(session, settings);
             request_matches(this, cx);
         }
         Key::Complete => {
             // The autofill: the selected page's address replaces what was typed.
-            let rows = bar.rows(session, settings, mail);
+            let rows = bar.rows(session, settings);
             if let Some(Item::Page(page)) = rows.get(bar.selected).map(|r| &r.item) {
                 bar.field = TextField { text: page.url.into(), ..Default::default() };
                 bar.typed = page.url.into();
@@ -716,7 +709,7 @@ pub(crate) fn on_key<H: WebHost>(
             }
         }
         Key::Up | Key::Down => {
-            let rows = bar.rows(session, settings, mail);
+            let rows = bar.rows(session, settings);
             let i = match key {
                 Key::Up => bar.selected.saturating_sub(1),
                 _ => (bar.selected + 1).min(rows.len().saturating_sub(1)),
@@ -770,14 +763,13 @@ fn request_matches<H: WebHost>(this: &mut Browser<H>, cx: &mut Context<Browser<H
                 &query,
                 Box::new(move |matches, cx| {
                     let _ = weak.update(cx, |browser, cx| {
-                        let mail = browser.mail_here();
                         let (session, settings) = (&browser.session, &browser.settings);
                         let Some(bar) = browser.bar.as_mut().filter(|bar| bar.seq == seq) else { return };
                         // The selected row stays selected where the new list has it, so the
                         // field never shows one row while Return would run another.
-                        let item = bar.rows(session, settings, mail).get(bar.selected).map(|r| r.item.clone());
+                        let item = bar.rows(session, settings).get(bar.selected).map(|r| r.item.clone());
                         bar.matches = matches;
-                        let rows = bar.rows(session, settings, mail);
+                        let rows = bar.rows(session, settings);
                         match item.and_then(|item| rows.iter().position(|r| r.item == item)) {
                             Some(i) if i > 0 => bar.select(&rows, i, session),
                             _ => {
@@ -816,7 +808,7 @@ fn submit<H: WebHost>(
         this.close_overlays(window, cx);
         return go(this, &url, window, cx);
     }
-    let rows = bar.rows(&this.session, &this.settings, this.mail_here());
+    let rows = bar.rows(&this.session, &this.settings);
     let Some(row) = rows.into_iter().nth(row.unwrap_or(bar.selected)) else {
         return;
     };

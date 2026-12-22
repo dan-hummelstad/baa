@@ -279,7 +279,7 @@ impl<H: WebHost> Browser<H> {
     /// text with no fill. Under the pointer it becomes a field showing the real path, with the
     /// page's four actions at its end.
     fn render_address(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let tab = self.front_tab().and_then(|id| self.session.tab(id));
+        let tab = self.active_tab().and_then(|id| self.session.tab(id));
         let page = self.active_page().map(|p| p.read(cx));
         let url = tab.map(|t| t.url.clone()).unwrap_or_default();
         let site = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(|h| self.host.site_of(h))).unwrap_or_default();
@@ -291,8 +291,6 @@ impl<H: WebHost> Browser<H> {
         });
         let state = AddressState { hover: false, settled, prompt: self.prompt_shown() };
         let (host, title) = address_parts(&url, tab.map_or("", |t| t.title.as_str()), &site, state);
-        // Mail in front has no address: the bar names it, and says nothing of the tab behind it.
-        let host = if self.front() == Some(Pane::Mail) { "Mail".into() } else { host };
         let (_, path) = address_parts(&url, "", &site, AddressState { hover: true, ..state });
         let web = visible.is_some();
         let insecure = web && page.is_some_and(|p| !p.is_secure());
@@ -424,7 +422,7 @@ impl<H: WebHost> Browser<H> {
         feel(field, key, cx).into_any_element()
     }
 
-    /// `tab`: the tab in front, whose actions Favourite and Copy Link are; mail has Split View only.
+    /// `tab`: the tab in front, whose actions Favourite and Copy Link are.
     fn render_address_actions(&self, tab: Option<TabId>, web: bool, shown: f32, copied: f32, theme: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         let well = |key: motion::Key, name: &'static str, on: bool, tip: &'static str, action: Option<Box<dyn gpui::Action>>, cx: &mut Context<Self>| {
             let (h, p) = (self.motion.get(key, Feel::Hover), self.motion.get(key, Feel::Press));

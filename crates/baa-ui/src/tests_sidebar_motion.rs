@@ -242,7 +242,7 @@ fn over_the_page_two_dashed_cards_offer_a_split_and_the_one_under_the_pointer_li
     assert!(cx.debug_bounds("split-drop").is_none());
     b.read_with(cx, |b, _| {
         let s = b.session();
-        assert_eq!(s.shown_split(s.active_space().unwrap()).unwrap().tabs().last(), Some(tabs[1]), "on the right");
+        assert_eq!(s.shown_split(s.active_space().unwrap()).unwrap().tabs.last(), Some(&tabs[1]), "on the right");
     });
 }
 
@@ -609,7 +609,7 @@ fn a_splits_first_cell_moves_the_split_and_another_cell_pulls_its_tab_out(cx: &m
     b.update_in(cx, |b, window, cx| b.drop_in_split(c, false, window, cx));
     settle(cx);
     let split = |b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext| {
-        b.read_with(cx, |b, _| b.session().spaces()[0].split.as_ref().map(|s| s.tabs().collect::<Vec<_>>()))
+        b.read_with(cx, |b, _| b.session().spaces()[0].split.as_ref().map(|s| s.tabs.clone()))
     };
     assert_eq!(split(&b, cx), Some(vec![d, c]));
     assert_eq!(row_of(cx, d).top(), row_of(cx, c).top(), "one row, two cells");

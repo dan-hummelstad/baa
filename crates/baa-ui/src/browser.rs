@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use baa_model::{now, DevToolsDock, DownloadRecord, FolderId, PageScheme, Pane, Session, SidebarSide, Space, SpaceId, Store, Tab, TabId, Zone};
+use baa_model::{now, DevToolsDock, DownloadRecord, FolderId, PageScheme, Session, SidebarSide, Space, SpaceId, Store, Tab, TabId, Zone};
 use baa_web::{PageEvent, PageHandle, WebHost};
 use gpui::{
     anchored, deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px,
@@ -136,21 +136,6 @@ pub(crate) enum MenuKind {
     /// The chat's "Add context": the Space's other tabs.
     ChatContext,
     Chat(crate::agent_panel::ChatMenu),
-    /// The mail command row's Move: the message account's folders.
-    MailMove,
-    /// The mail nav's account select: All inboxes, each account of the Space, and Go to the other Spaces with mail.
-    MailScope,
-    /// A draft's From: the accounts it may be sent from.
-    MailFrom(baa_mail::DraftId),
-    MailReader(crate::mail::reader::ReaderMenu),
-    MailRow(baa_mail::ThreadId),
-    MailList,
-    MailAccount(baa_mail::AccountId),
-    MailFolder(baa_mail::FolderId),
-    MailTab(baa_mail::Tab),
-    MailChip(baa_mail::DraftId, crate::mail::Field, usize),
-    MailAttachment(baa_mail::DraftId, usize),
-    Editor(crate::editor::EditorId, crate::editor::EditorMenu),
 }
 
 pub struct Browser<H: WebHost> {
@@ -182,7 +167,7 @@ pub struct Browser<H: WebHost> {
     pub(crate) tab_area: std::rc::Rc<std::cell::Cell<gpui::Bounds<Pixels>>>,
     /// Split view: each shown pane's width (owned springs, in pane order), the seam
     /// being dragged, and the panes' row last frame.
-    split_w: Vec<(Pane, Spring)>,
+    split_w: Vec<(TabId, Spring)>,
     split_drag: Option<usize>,
     /// A sidebar tab is being dragged: only then does the page area offer a split.
     tab_drag: bool,
@@ -350,8 +335,6 @@ pub struct Browser<H: WebHost> {
     pub(crate) glow: Option<glow::Glow>,
     pub(crate) top_color: top_color::TopColor,
     pub(crate) actions: HashMap<String, baa_web::ExtensionAction>,
-    /// `None` in a private window or with mail off.
-    pub(crate) mail: Option<crate::mail::MailUi<H>>,
     _actions_changed: Subscription,
     _popups: Subscription,
 }
@@ -584,7 +567,6 @@ impl<H: WebHost> Browser<H> {
             glow: None,
             top_color: Default::default(),
             actions: HashMap::new(),
-            mail: None,
             _actions_changed: actions_changed,
             _popups: popups,
         };
@@ -628,17 +610,8 @@ impl<H: WebHost> Browser<H> {
         self.active_space()?.active_tab
     }
 
-    pub(crate) fn front(&self) -> Option<Pane> {
-        self.active_space()?.front()
-    }
-
-    /// The tab in front: none while mail is, so the bar and page actions leave the hidden tab alone.
-    pub(crate) fn front_tab(&self) -> Option<TabId> {
-        self.front()?.tab()
-    }
-
     pub(crate) fn active_page(&self) -> Option<&Entity<H::Page>> {
-        self.pages.get(&self.front_tab()?).map(|(p, _)| p)
+        self.pages.get(&self.active_tab()?).map(|(p, _)| p)
     }
 
     pub(crate) fn with_page(&self, cx: &mut Context<Self>, f: impl FnOnce(&H::Page)) {
@@ -665,12 +638,6 @@ impl<H: WebHost> Browser<H> {
         cx.set_reduce_motion(self.settings.reduce_motion);
         self.host.apply_settings(&self.settings);
         self.sync_dark_reader();
-        let had_mail = self.mail.is_some();
-        self.sync_mail(cx);
-        if self.mail.is_some() != had_mail {
-            self.show_pages(cx);
-            self.save();
-        }
         cx.notify();
     }
 
@@ -686,7 +653,6 @@ impl<H: WebHost> Browser<H> {
 
     /// Single place that reconciles live pages and motion with the session after any change.
     pub(crate) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.sync_mail(cx);
         let space = self.session.active_space();
         if space != self.shown_space {
             let index = |id| self.session.spaces().iter().position(|s| Some(s.id) == id);
@@ -755,8 +721,6 @@ impl<H: WebHost> Browser<H> {
         }
         self.pip_on_screen_change(&before, cx);
         self.show_pages(cx);
-        self.sync_mail_view(window, cx);
-        self.sync_library(cx);
         self.retarget_mini_player();
         if self.bar.is_none() && self.find.is_none() && self.peek.is_none() && self.renaming.is_none() && self.space_picker.is_none() {
             self.focus_page(window, cx);
@@ -809,25 +773,13 @@ impl<H: WebHost> Browser<H> {
         if self.active_dialog().is_some() || !self.agent.asks.is_empty() {
             return window.focus(&self.input_focus, cx);
         }
-        let mail = self.mail.as_ref().filter(|_| self.mail_in_front());
-        // A mail text field keeps the keyboard; the mail view holds it.
-        if mail.is_some_and(|m| m.focus.contains_focused(window, cx)) {
-            return;
-        }
         window.focus(&self.page_focus(cx), cx);
     }
 
-    /// `focus_page`'s rule for a page or field of the shell's own (the composer's body).
-    pub(crate) fn focus_unless_prompt(&self, focus: &FocusHandle, window: &mut Window, cx: &mut gpui::App) {
-        let prompt = self.active_dialog().is_some() || !self.agent.asks.is_empty();
-        window.focus(if prompt { &self.input_focus } else { focus }, cx);
-    }
-
-    /// Where `focus_page` puts the keyboard: the page in front, else mail, else the window.
+    /// Where `focus_page` puts the keyboard: the page in front, else the window.
     pub(crate) fn page_focus(&self, cx: &gpui::App) -> FocusHandle {
         self.active_page()
             .map(|p| p.read(cx).focus_handle(cx))
-            .or_else(|| self.mail.as_ref().filter(|_| self.mail_in_front()).map(|m| m.focus.clone()))
             .unwrap_or_else(|| self.focus.clone())
     }
 
@@ -871,7 +823,6 @@ impl<H: WebHost> Browser<H> {
         }
         if matches!(event, PageEvent::UrlChanged(_) | PageEvent::LoadingChanged(true)) {
             self.clear_hover_url(id, cx);
-            self.tab_left_page(id, cx);
         }
         let private = self.session.space(space).is_some_and(|s| s.ephemeral);
         let tab = self.session.tab_mut(id).expect("looked up above");
@@ -968,7 +919,6 @@ impl<H: WebHost> Browser<H> {
             | PageEvent::Dialog(_)
             | PageEvent::AudibleChanged(_) => return self.on_ask(id, event, window, cx),
             PageEvent::GroupChanged { group, title } => return self.on_group_changed(id, *group, title, window, cx),
-            PageEvent::CodeField { .. } => return self.on_code_field(id, event, cx),
             PageEvent::ExclusiveAccess { .. } |
             PageEvent::Fullscreen(_) | PageEvent::FindResult { .. } | PageEvent::Crashed(_) => {
                 return self.on_page_state_event(id, event, window, cx)
@@ -993,7 +943,7 @@ impl<H: WebHost> Browser<H> {
         if self.active_dialog().is_some() || !self.agent.asks.is_empty() {
             return self.focus_page(window, cx);
         }
-        if self.front() != Some(Pane::Tab(id)) && self.shown_panes().contains(&id) {
+        if self.active_tab() != Some(id) && self.shown_panes().contains(&id) {
             self.session.activate_tab(id, now());
             self.sync(window, cx);
         }
@@ -1116,7 +1066,7 @@ impl<H: WebHost> Browser<H> {
         if self.open_own_page(url, window, cx) {
             return;
         }
-        match self.front_tab().filter(|_| in_place) {
+        match self.active_tab().filter(|_| in_place) {
             Some(id) => {
                 if let Some(tab) = self.session.tab_mut(id) {
                     tab.url = url.into();
@@ -1142,7 +1092,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn open_bar(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let mut field = TextField::default();
         if mode == Mode::Address {
-            let url = self.front_tab().and_then(|id| self.session.tab(id)).map(|t| t.url.clone()).unwrap_or_default();
+            let url = self.active_tab().and_then(|id| self.session.tab(id)).map(|t| t.url.clone()).unwrap_or_default();
             // All of it selected with the caret at its start, so a long URL does not scroll
             // its start, which sits where the host did, out of place.
             field.show(url, 0);
@@ -1187,7 +1137,7 @@ impl<H: WebHost> Browser<H> {
 
     /// Copies the tab's URL; the header's link icon turns into a check for a moment.
     pub(crate) fn copy_url(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.front_tab().and_then(|id| self.session.tab(id)) else {
+        let Some(tab) = self.active_tab().and_then(|id| self.session.tab(id)) else {
             return;
         };
         let url = tab.url.clone();
@@ -1644,7 +1594,6 @@ impl<H: WebHost> Render for Browser<H> {
             .children(history)
             .children(self.space_picker.as_ref().map(|p| p.render()))
             .children(self.render_agent_ask(&theme, cx))
-            .children(self.render_code_offer(cx))
             .children(self.render_tosses(&theme, cx));
         let has_field = self.input_field().is_some();
         let root = input::wire(root, &self.input_focus, has_field, window, cx, Self::input_field, Self::on_input_key);

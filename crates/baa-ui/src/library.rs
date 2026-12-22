@@ -1,8 +1,7 @@
 //! The Fold (was the Archive), in the sidebar: what lives outside any Space. Opened from the
 //! archive button, ⌘⇧A, a swipe up over the bottom bar or a ⌘-swipe, on the section it was last
 //! on. Every section has the same spine: identity, segments, toolbar, list, footer. Sections:
-//! Mail (each account's folders, while the page area shows the mail view), Downloads
-//! (kept across launches, grouped by age, searchable and filtered by kind),
+//! Downloads (kept across launches, grouped by age, searchable and filtered by kind),
 //! Archived Tabs, and Chat (the Claude panel, ⌘J).
 
 use crate::theme::r;
@@ -30,7 +29,7 @@ mod archived;
 mod downloads;
 mod list;
 
-pub(crate) use downloads::{file_kind, saved_key, Kind};
+pub(crate) use downloads::{saved_key, Kind};
 pub(crate) use list::{ago, plural};
 use downloads::*;
 use list::*;
@@ -78,7 +77,6 @@ pub(crate) const LIBRARY_WIDTH: f32 = 374.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Section {
-    Mail,
     Downloads,
     Archive,
     Chat,
@@ -115,19 +113,10 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Mail is the active Space showing mail ([`Browser::show_mail`]); any other section
-    /// leaves mail for the browser. Downloads and Archived Tabs take the keyboard, so ↑/↓
+    /// Downloads and Archived Tabs take the keyboard, so ↑/↓
     /// and ↩ work at once.
     pub(crate) fn open_library(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        // library_last may be the Mail of a Space that has mail, and this one may not.
-        match section {
-            Section::Mail if self.mail_here() => return self.show_mail(true, window, cx),
-            Section::Mail => self.set_library(Section::Downloads, cx),
-            section => self.set_library(section, cx),
-        }
-        if self.mail_in_front() {
-            self.show_mail(false, window, cx);
-        }
+        self.set_library(section, cx);
         self.focus_fold_list(window, cx);
     }
 
@@ -165,17 +154,6 @@ impl<H: WebHost> Browser<H> {
         cx.notify();
     }
 
-    /// After every session change: the Fold is open on Mail exactly while the active
-    /// Space shows mail, so a Space switch, a split's focus and ⌘⇧M all move it.
-    pub(crate) fn sync_library(&mut self, cx: &mut Context<Self>) {
-        let on_mail = self.library.as_ref().is_some_and(|l| l.section == Section::Mail);
-        if self.mail_in_front() && !on_mail {
-            self.set_library(Section::Mail, cx);
-        } else if !self.mail_in_front() && on_mail {
-            self.collapse_library();
-        }
-    }
-
     pub(crate) fn open_library_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.library_last {
             // Chat also takes focus for its field.
@@ -197,29 +175,21 @@ impl<H: WebHost> Browser<H> {
         self.sidebar_open || self.library.is_some()
     }
 
-    /// Back to the Spaces; the first comes in from the right, as it lies. Closed on Mail,
-    /// the page the Space was on comes back.
+    /// Back to the Spaces; the first comes in from the right, as it lies.
     pub(crate) fn close_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(library) = self.collapse_library() else { return };
-        self.close_overlays(window, cx);
-        if library.section == Section::Mail && self.mail_in_front() {
-            self.show_mail(false, window, cx);
+        if self.library.take().is_none() {
+            return;
         }
-    }
-
-    fn collapse_library(&mut self) -> Option<Library> {
-        let library = self.library.take()?;
         self.sidebar_w.set_target(if self.sidebar_open { SIDEBAR_WIDTH } else { 0. });
         self.slide.snap(1.0);
         self.slide.set_target(0.0);
-        Some(library)
+        self.close_overlays(window, cx);
     }
 
     pub(crate) fn render_library(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(library) = &self.library else { return div().into_any_element() };
         let t = self.motion.get(("library", 0), Feel::Glide);
         let body = match library.section {
-            Section::Mail => self.render_nav(theme, window, cx),
             Section::Chat => div()
                 .size_full()
                 .px(px(13.))
@@ -314,19 +284,15 @@ impl<H: WebHost> Browser<H> {
     fn render_fold_segments(&self, library: &Library, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         // Only the open segment shows its count.
         let n = match library.section {
-            Section::Mail => self.mail_space().map_or(0, |(mail, space)| crate::mail::inbox_unread(&mail.folders(space), None) as usize),
             Section::Downloads => self.host.downloads().read(cx).items.iter().filter(|d| d.state == DownloadState::InProgress).count(),
             Section::Archive => self.session.archived().len(),
             Section::Chat => 0,
         };
-        let mut sections: Vec<(Section, &str, &str, Box<dyn gpui::Action>)> = vec![
+        let sections: [(Section, &str, &str, Box<dyn gpui::Action>); 3] = [
             (Section::Downloads, "arrow-down-to-line", "Downloads", Box::new(crate::actions::ShowDownloads)),
             (Section::Archive, "archive", "Tabs", Box::new(crate::actions::ShowArchive)),
             (Section::Chat, "sparkles", "Chat", Box::new(crate::actions::ToggleAgent)),
         ];
-        if self.mail_here() {
-            sections.insert(0, (Section::Mail, "mail", "Mail", Box::new(crate::actions::ToggleMail)));
-        }
         let mut segs = Vec::new();
         for (section, name, label, action) in sections {
             let on = library.section == section;
@@ -364,7 +330,6 @@ impl<H: WebHost> Browser<H> {
         let settings = self.tip(settings, "Settings", Some(Box::new(crate::actions::OpenSettings))).on_click(cx.listener(move |this, _, _, cx| {
             use crate::settings::Tab;
             let (tab, row) = match section {
-                Section::Mail => (Tab::Mail, None),
                 Section::Archive => (Tab::General, Some("archive")),
                 Section::Downloads => (Tab::General, None),
                 Section::Chat => (Tab::Claude, None),

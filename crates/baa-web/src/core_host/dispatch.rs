@@ -667,20 +667,17 @@ pub(super) fn callbacks() -> Callbacks {
     }
     #[allow(clippy::too_many_arguments)]
     extern "C" fn code_field(
-        ctx: *mut c_void,
-        tab: TabId,
-        id: u64,
-        origin: *const c_char,
-        top: *const c_char,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        shown: bool,
+        _ctx: *mut c_void,
+        _tab: TabId,
+        _id: u64,
+        _origin: *const c_char,
+        _top: *const c_char,
+        _x: f32,
+        _y: f32,
+        _w: f32,
+        _h: f32,
+        _shown: bool,
     ) {
-        let (origin, top) = unsafe { (from_c(origin), from_c(top)) };
-        let at = shown.then(|| gpui::Bounds::new(gpui::point(gpui::px(x), gpui::px(y)), gpui::size(gpui::px(w), gpui::px(h))));
-        unsafe { dispatch(ctx) }.on_page(tab, move |_, cx| cx.emit(PageEvent::CodeField { id, origin, top, at }));
     }
     Callbacks {
         key,

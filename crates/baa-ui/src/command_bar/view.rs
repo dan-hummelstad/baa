@@ -79,7 +79,7 @@ impl<H: WebHost> Browser<H> {
         let t = bar.scale.value();
         // Where the selection is, in rows; it slides rather than jumps.
         let pill = if live { self.motion.get(("bar-sel", 0), Feel::Firm) } else { bar.selected as f32 };
-        let rows = bar.rows(&self.session, &self.settings, self.mail_here());
+        let rows = bar.rows(&self.session, &self.settings);
         let placeholder = match bar.mode {
             Mode::NewTab => "Search or enter address…",
             Mode::Address => "Enter address…",

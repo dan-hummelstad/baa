@@ -204,7 +204,7 @@ impl<H: WebHost> Browser<H> {
         if !self.settings.page_colors || crate::theme::ascii() {
             return None;
         }
-        let tab = self.front()?.tab()?;
+        let tab = self.active_tab()?;
         let page = self.pages.get(&tab)?.0.read(cx);
         let url = page.url();
         let web = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));

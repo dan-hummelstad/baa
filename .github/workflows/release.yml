@@ -107,16 +107,12 @@ jobs:
           github-token: ${{ github.token }}
           path: engine
       - name: Unpack engine, add the Rust binary
-        # baa-mail's Swift bridge needs the macOS 26 SDK, which the image's default Xcode lacks;
-        # a release never ships without Apple's model (PLAN-mail.md §17).
+        # baa-ondevice's Swift bridge needs the macOS 26 SDK, which the image's default Xcode lacks;
+        # a release never ships without Apple's model.
         env:
           BAA_SWIFT_XCODE: /Applications/Xcode_26.3.app
           BAA_REQUIRE_MODEL: "1"
-          # Compiled into baa-mail (its build.rs): a Desktop client's secret is not secret.
-          BAA_GOOGLE_CLIENT_ID: ${{ secrets.BAA_GOOGLE_CLIENT_ID }}
-          BAA_GOOGLE_CLIENT_SECRET: ${{ secrets.BAA_GOOGLE_CLIENT_SECRET }}
         run: |
-          [ -n "$BAA_GOOGLE_CLIENT_ID" ] || echo "::warning::no BAA_GOOGLE_CLIENT_ID secret: this release has no Google sign-in"
           (cd engine && shasum -a 256 -c engine.tar.zst.sha256)
           zstd -dc engine/engine.tar.zst | tar -xf - -C engine
           cargo bundle --release --engine engine --no-sign

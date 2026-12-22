@@ -112,69 +112,7 @@
       "cmd-shift-k": "baa::ClearToday",
       "cmd-alt-k": "baa::RoundUpTabs",
       "cmd-shift-a": "baa::ToggleLibrary",
-      "cmd-,": "baa::OpenSettings",
-      "cmd-shift-m": "baa::ToggleMail"
-    }
-  },
-  {
-    "context": "Mail",
-    "bindings": {
-      "cmd-n": "baa::NewMessage",
-      "cmd-r": "baa::Reply",
-      "cmd-shift-r": "baa::ReplyAll",
-      "cmd-shift-f": "baa::ForwardMessage",
-      "cmd-enter": "baa::SendMessage",
-      "cmd-f": "baa::SearchMail",
-      "cmd-[": "baa::BackToList",
-      "cmd-shift-u": "baa::ToggleRead",
-      "cmd-shift-l": "baa::ToggleFlag",
-      "ctrl-cmd-a": "baa::ArchiveMessage"
-    }
-  },
-  {
-    "context": "Mail && !MailField && !EditorBar",
-    "bindings": {
-      "backspace": "baa::DeleteMessage"
-    }
-  },
-  {
-    "context": "Mail && !MailField && !EditorBar && !Webview",
-    "bindings": {
-      "escape": "baa::BackToList",
-      "down": "baa::NextMessage",
-      "j": "baa::NextMessage",
-      "up": "baa::PreviousMessage",
-      "k": "baa::PreviousMessage",
-      "enter": "baa::OpenMessage",
-      "e": "baa::ArchiveMessage",
-      "u": "baa::ToggleRead",
-      "/": "baa::SearchMail"
-    }
-  },
-  {
-    "context": "RichText",
-    "bindings": {
-      "cmd-b": ["baa::Format", "bold"],
-      "cmd-i": ["baa::Format", "italic"],
-      "cmd-u": ["baa::Format", "underline"],
-      "cmd-shift-x": ["baa::Format", "strike"],
-      "cmd->": ["baa::Format", "grow"],
-      "cmd-<": ["baa::Format", "shrink"],
-      "cmd-\\": ["baa::Format", "clear"],
-      "cmd-k": ["baa::Format", "link"],
-      "cmd-&": ["baa::Format", "numbers"],
-      "cmd-*": ["baa::Format", "bullets"],
-      "cmd-]": ["baa::Format", "indent"],
-      "cmd-[": ["baa::Format", "outdent"],
-      "cmd-shift-l": ["baa::Format", "left"],
-      "cmd-shift-e": ["baa::Format", "center"],
-      "cmd-shift-r": ["baa::Format", "right"],
-      "cmd-shift-j": ["baa::Format", "justify"],
-      "cmd-alt-0": ["baa::Format", "normal"],
-      "cmd-alt-1": ["baa::Format", "h1"],
-      "cmd-alt-2": ["baa::Format", "h2"],
-      "cmd-alt-3": ["baa::Format", "h3"],
-      "cmd-alt-shift-v": ["baa::Format", "paste_plain"]
+      "cmd-,": "baa::OpenSettings"
     }
   },
   {

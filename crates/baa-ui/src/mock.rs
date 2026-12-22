@@ -16,8 +16,6 @@ pub struct MockHost {
     pub created: RefCell<Vec<(ProfileId, String)>>,
     /// The URL of each `create_page` a page or extension asked for (`user_initiated: false`).
     pub supplied: RefCell<Vec<String>>,
-    /// Each `create_document`. Documents are not in `created`.
-    pub documents: RefCell<Vec<(ProfileId, baa_web::DocumentKind)>>,
     /// What `site_of` answers, by host; a host not listed is its own site.
     pub sites: RefCell<std::collections::HashMap<String, String>>,
     /// Ids passed to `download_validate` and `download_discard`.
@@ -105,12 +103,6 @@ pub struct MockPage {
     /// The other CDP-backed calls, in order: "click 1 2", "insert_text hi",
     /// "press_key Enter", "emulation Some(Phone)", "media Pause", "watch_console".
     pub cdp: RefCell<Vec<String>>,
-    /// Made by `create_document`.
-    pub document: Cell<bool>,
-    /// The html of each `set_document` on a document; the last is what it shows.
-    pub set_documents: RefCell<Vec<String>>,
-    /// (field id, code) of each `fill_code`.
-    pub filled: RefCell<Vec<(u64, String)>>,
     pub id: Cell<Option<gpui::EntityId>>,
 }
 
@@ -222,14 +214,6 @@ impl PageHandle for MockPage {
     fn watch_console(&self) {
         self.cdp.borrow_mut().push("watch_console".into());
     }
-    fn set_document(&self, html: &str) {
-        if self.document.get() && *self.url.borrow() == DOCUMENT_URL {
-            self.set_documents.borrow_mut().push(html.into());
-        }
-    }
-    fn fill_code(&self, id: u64, code: &str) {
-        self.filled.borrow_mut().push((id, code.into()));
-    }
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
@@ -252,8 +236,6 @@ impl PageHandle for MockPage {
     }
 }
 
-/// What a document's page reports as its URL, as the engine's blank page does.
-const DOCUMENT_URL: &str = "about:blank";
 
 impl MockHost {
     fn page(url: &str, cx: &mut App) -> Entity<MockPage> {
@@ -282,9 +264,6 @@ impl MockHost {
             scripts: RefCell::default(),
             screenshots: RefCell::default(),
             cdp: RefCell::default(),
-            document: Cell::default(),
-            set_documents: RefCell::default(),
-            filled: RefCell::default(),
             id: Cell::default(),
         });
         page.read(cx).id.set(Some(page.entity_id()));
@@ -309,7 +288,6 @@ impl MockHost {
         Self {
             created: RefCell::default(),
             supplied: RefCell::default(),
-            documents: RefCell::default(),
             sites: RefCell::default(),
             validated: RefCell::default(),
             discarded: RefCell::default(),
@@ -384,12 +362,6 @@ impl WebHost for MockHost {
             self.supplied.borrow_mut().push(url.into());
         }
         Self::page(url, cx)
-    }
-    fn create_document(&self, profile: ProfileId, kind: baa_web::DocumentKind, _: &mut Window, cx: &mut App) -> Entity<MockPage> {
-        self.documents.borrow_mut().push((profile, kind));
-        let page = Self::page(DOCUMENT_URL, cx);
-        page.read(cx).document.set(true);
-        page
     }
     fn site_of(&self, host: &str) -> String {
         self.sites.borrow().get(host).cloned().unwrap_or_else(|| host.into())

@@ -129,13 +129,13 @@ impl<H: WebHost> Browser<H> {
                         items.push(MenuEntry::Submenu("Move to Space".into(), targets));
                     }
                 }
-                let in_split = self.session.spaces().iter().any(|s| s.split.as_ref().is_some_and(|p| p.panes.contains(&baa_model::Pane::Tab(id))));
+                let in_split = self.session.spaces().iter().any(|s| s.split.as_ref().is_some_and(|p| p.tabs.contains(&id)));
                 if in_split {
                     items.push(MenuEntry::item(
                         "Remove from Split",
                         move |this, window, cx| {
                             if let Some(space) = this.session.tab(id).map(|t| t.space) {
-                                this.session.remove_from_split(space, baa_model::Pane::Tab(id));
+                                this.session.remove_from_split(space, id);
                             }
                             this.sync(window, cx);
                         },
@@ -231,19 +231,7 @@ impl<H: WebHost> Browser<H> {
                     |this, window, cx| this.open_bar(Mode::NewTab, window, cx),
                 ));
             }
-            MenuKind::MailMove => return self.mail_move_menu(),
-            MenuKind::MailScope => return self.mail_scope_menu(),
-            MenuKind::MailFrom(draft) => return self.mail_from_menu(draft),
-            MenuKind::MailReader(ref menu) => return self.reader_menu(menu),
             MenuKind::Chat(m) => return self.chat_menu(m),
-            MenuKind::MailRow(thread) => return self.mail_row_menu(thread),
-            MenuKind::MailList => return self.mail_list_menu(),
-            MenuKind::MailAccount(account) => return self.mail_account_menu(account),
-            MenuKind::MailFolder(folder) => return self.mail_folder_menu(folder),
-            MenuKind::MailTab(tab) => return self.mail_tab_menu(tab),
-            MenuKind::MailChip(draft, field, i) => return self.mail_chip_menu(draft, field, i),
-            MenuKind::MailAttachment(draft, i) => return self.mail_attachment_menu(draft, i),
-            MenuKind::Editor(id, menu) => return self.editor_menu(id, menu),
             MenuKind::ChatContext => {
                 let shown = self.chat_context();
                 let space = self.active_space().map(|s| s.id);

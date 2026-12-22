@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use baa_model::{now, FolderId, Pane, TabId, Zone};
+use baa_model::{now, FolderId, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, AnyElement, Bounds, Context, Div, Hsla, Pixels, Point, Stateful, Window};
 
@@ -422,7 +422,7 @@ impl<H: WebHost> Browser<H> {
         let split = action(("card-split", id.0), "columns-2", if in_split { "Remove from Split" } else { "Add to Split" }, can_split, cx)
             .on_click(cx.listener(move |this, _, window, cx| {
                 match (in_split, this.session.tab(id).map(|t| t.space), this.session.active_space()) {
-                    (true, Some(space), _) => this.session.remove_from_split(space, Pane::Tab(id)),
+                    (true, Some(space), _) => this.session.remove_from_split(space, id),
                     (false, _, Some(space)) => {
                         this.session.add_to_split(space, id, usize::MAX, now());
                     }

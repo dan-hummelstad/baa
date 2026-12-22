@@ -61,22 +61,6 @@ gpui::actions!(
         ReportProblem,
         Undo,
         Redo,
-        ToggleMail,
-        ShowMail,
-        NewMessage,
-        Reply,
-        ReplyAll,
-        ForwardMessage,
-        SendMessage,
-        DeleteMessage,
-        SearchMail,
-        BackToList,
-        ArchiveMessage,
-        ToggleRead,
-        ToggleFlag,
-        NextMessage,
-        PreviousMessage,
-        OpenMessage,
     ]
 );
 
@@ -95,13 +79,6 @@ pub struct GoToTab(pub usize);
 #[schemars(crate = "gpui::private::schemars")]
 #[action(namespace = baa)]
 pub struct GoToSpace(pub usize);
-
-#[derive(
-    Clone, PartialEq, Debug, Deserialize, gpui::private::schemars::JsonSchema, gpui::Action,
-)]
-#[schemars(crate = "gpui::private::schemars")]
-#[action(namespace = baa)]
-pub struct Format(pub crate::editor::Cmd);
 
 #[cfg(target_os = "macos")]
 pub const DEFAULT_KEYMAP: &str = include_str!("../keymaps/macos.json");

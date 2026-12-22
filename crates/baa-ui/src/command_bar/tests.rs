@@ -29,19 +29,6 @@ fn empty_query_lists_recent_tabs_then_quick_commands() {
 }
 
 #[test]
-fn mail_commands_are_offered_only_where_mail_is() {
-    let (s, ..) = session();
-    let bar = Bar::new(Mode::NewTab, TextField::selected("open mail".into()));
-    let has = |bar: &Bar, mail| {
-        bar.rows(&s, &Settings::default(), mail)
-            .iter()
-            .any(|r| r.item == Item::Command(Command::OpenMail))
-    };
-    assert!(!has(&bar, false));
-    assert!(has(&bar, true));
-}
-
-#[test]
 fn typed_search_then_suggestions_then_best_tab() {
     let (s, gh, _) = session();
     let matches = [search("gh cli"), search("gh")];

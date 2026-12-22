@@ -18,8 +18,8 @@ pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
 pub use group::Entry;
 pub use permission::{Permission, PermissionState};
 pub use settings::{
-    Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, GroupSettings, Https, MailSettings, PageScheme, Preload,
-    RemoteImages, SearchEngine, SecureDns, Settings, SidebarSide, WebPrefs, SEARCH_ENGINES,
+    Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, GroupSettings, Https, PageScheme, Preload,
+    SearchEngine, SecureDns, Settings, SidebarSide, WebPrefs, SEARCH_ENGINES,
     WEBKIT_DRM_SITES,
 };
 pub use live::{LiveItem, LiveSource};
@@ -127,37 +127,6 @@ pub struct Space {
     /// One with a pane this build does not know (a newer baa's) loads as no split.
     #[serde(default, deserialize_with = "known_or_none")]
     pub split: Option<Split>,
-    /// Left out of the JSON while it is the browser, so a session without mail is saved as
-    /// it was before mail existed.
-    #[serde(default, skip_serializing_if = "Showing::is_browser")]
-    pub showing: Showing,
-}
-
-/// What a Space has on screen (PLAN-mail.md §5). `Mail`: the Archive is open on Mail and the
-/// page area shows the mail view; closing the Archive is `Browser` again.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self")]
-pub enum Showing {
-    #[default]
-    Browser,
-    Mail,
-}
-
-impl Showing {
-    fn is_browser(&self) -> bool {
-        *self == Showing::Browser
-    }
-}
-
-impl Space {
-    /// The pane the user is on: mail while the Space shows it, else the active tab. A split
-    /// is on screen while this is one of its panes.
-    pub fn front(&self) -> Option<Pane> {
-        match self.showing {
-            Showing::Mail => Some(Pane::Mail),
-            Showing::Browser => self.active_tab.map(Pane::Tab),
-        }
-    }
 }
 
 /// How a Space's colours are shown: as picked, with light or dark ink chosen from
@@ -171,48 +140,21 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// What one pane of a split holds: a live tab of the Space, saved as its bare id so a session
-/// from before mail loads, or the Space's mail, saved as `"mail"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Pane {
-    Mail,
-    #[serde(untagged)]
-    Tab(TabId),
-}
-
-impl Pane {
-    pub fn tab(self) -> Option<TabId> {
-        match self {
-            Pane::Tab(id) => Some(id),
-            Pane::Mail => None,
-        }
-    }
-}
-
 /// Split view: 2 to [`SPLIT_MAX`] panes of one Space side by side, left to right.
 /// Never a favourite (one is copied in) and never another Space's tab.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Split {
-    /// Saved as `tabs`, its name before mail: a split of tabs is then what an older baa
-    /// wrote, and reads.
-    #[serde(rename = "tabs")]
-    pub panes: Vec<Pane>,
-    /// One per pane, summing to 1.
+    pub tabs: Vec<TabId>,
+    /// One per tab, summing to 1.
     pub widths: Vec<f32>,
 }
 
 pub const SPLIT_MAX: usize = 4;
 
 impl Split {
-    fn even(panes: Vec<Pane>) -> Self {
-        let widths = vec![1. / panes.len() as f32; panes.len()];
-        Split { panes, widths }
-    }
-
-    /// Its tab panes, left to right.
-    pub fn tabs(&self) -> impl Iterator<Item = TabId> + '_ {
-        self.panes.iter().filter_map(|p| p.tab())
+    fn even(tabs: Vec<TabId>) -> Self {
+        let widths = vec![1. / tabs.len() as f32; tabs.len()];
+        Split { tabs, widths }
     }
 }
 
@@ -357,7 +299,6 @@ impl Session {
             sidebar_side: None,
             active_tab: None,
             split: None,
-            showing: Showing::Browser,
         });
         id
     }
@@ -393,23 +334,6 @@ impl Session {
     pub fn set_active_space(&mut self, id: SpaceId) {
         if self.space(id).is_some() {
             self.active_space = Some(id);
-        }
-    }
-
-    /// Browser or mail in `space`. An incognito Space never shows mail (PLAN-mail.md §9).
-    pub fn set_showing(&mut self, space: SpaceId, showing: Showing) {
-        if let Some(s) = self.space_mut(space).filter(|s| showing == Showing::Browser || !s.ephemeral) {
-            s.showing = showing;
-        }
-    }
-
-    /// With mail off every Space shows the browser and no split holds mail, so the shell is
-    /// what it was before mail.
-    pub fn forget_mail(&mut self) {
-        let ids: Vec<SpaceId> = self.spaces.iter().map(|s| s.id).collect();
-        for id in ids {
-            self.set_showing(id, Showing::Browser);
-            self.leave_split(id, Pane::Mail);
         }
     }
 
@@ -697,7 +621,7 @@ impl Session {
         if from != space {
             self.pick_neighbour(from, id);
         } else if zone == Zone::Favorite {
-            self.leave_split(from, Pane::Tab(id));
+            self.leave_split(from, id);
         }
         self.tidy_groups();
     }
@@ -739,25 +663,20 @@ impl Session {
         }
         if let Some(s) = self.space_mut(space) {
             s.active_tab = Some(id);
-            s.showing = Showing::Browser;
         }
         self.active_space = Some(space);
     }
 
     /// If `id` (already gone from `space`) was its active tab, hand that to the tab shown
-    /// before it, favourites included. A split pane hands it to the pane beside it, and
-    /// when that is mail, mail comes to the front.
+    /// before it, favourites included. A split pane hands it to the pane beside it.
     fn pick_neighbour(&mut self, space: SpaceId, id: TabId) {
-        let pane = self.leave_split(space, Pane::Tab(id));
+        let pane = self.leave_split(space, id);
         if self.space(space).and_then(|s| s.active_tab) != Some(id) {
             return;
         }
-        let next = pane.and_then(Pane::tab).or_else(|| self.recent(space, id));
+        let next = pane.or_else(|| self.recent(space, id));
         if let Some(s) = self.space_mut(space) {
             s.active_tab = next;
-        }
-        if pane == Some(Pane::Mail) {
-            self.set_showing(space, Showing::Mail);
         }
     }
 
@@ -772,48 +691,47 @@ impl Session {
 
     /// Every Space's active tab and split panes: what auto-archive and live folders leave alone.
     fn shown_tabs(&self) -> Vec<TabId> {
-        let panes = self.spaces.iter().flat_map(|s| s.split.iter().flat_map(Split::tabs));
+        let panes = self.spaces.iter().flat_map(|s| s.split.iter().flat_map(|p| p.tabs.iter().copied()));
         self.spaces.iter().filter_map(|s| s.active_tab).chain(panes).collect()
     }
 
     /// Takes `pane` out of `space`'s split, which dissolves at one pane. Returns the pane
     /// left of it (or the new first one) to take over focus.
-    fn leave_split(&mut self, space: SpaceId, pane: Pane) -> Option<Pane> {
+    fn leave_split(&mut self, space: SpaceId, pane: TabId) -> Option<TabId> {
         let s = self.space_mut(space)?;
         let split = s.split.as_mut()?;
-        let i = split.panes.iter().position(|&p| p == pane)?;
-        split.panes.remove(i);
-        let next = split.panes.get(i.saturating_sub(1)).copied();
-        *split = Split::even(std::mem::take(&mut split.panes));
-        if split.panes.len() < 2 {
+        let i = split.tabs.iter().position(|&p| p == pane)?;
+        split.tabs.remove(i);
+        let next = split.tabs.get(i.saturating_sub(1)).copied();
+        *split = Split::even(std::mem::take(&mut split.tabs));
+        if split.tabs.len() < 2 {
             s.split = None;
         }
         next
     }
 
-    /// Puts `tab` in `space`'s split at `index` (clamped), making one with the Space's front
-    /// pane (mail, or the active tab) if none is on screen, and focuses it. A favourite or
+    /// Puts `tab` in `space`'s split at `index` (clamped), making one with the Space's active
+    /// tab if none is on screen, and focuses it. A favourite or
     /// pinned tab goes in as a copy opened in `space` (also when it is the active tab): a pane
     /// never belongs to another Space, and the pinned tab stays where it is in the sidebar.
     /// Returns the pane's tab; `None` for another Space's tab or a full split.
     pub fn add_to_split(&mut self, space: SpaceId, tab: TabId, index: usize, now: u64) -> Option<TabId> {
         let mut panes = match self.shown_split(space) {
-            Some(split) => split.panes.clone(),
-            // The old split is not on screen: the new one replaces it. A mail pane in it goes
-            // as its tabs do; mail itself stays the Space's, one ⌘⇧M away.
-            None => vec![match self.space(space)?.front()? {
-                Pane::Tab(active) => Pane::Tab(self.pane_of(space, active, now)?),
-                Pane::Mail => Pane::Mail,
-            }],
+            Some(split) => split.tabs.clone(),
+            // The old split is not on screen: the new one replaces it.
+            None => {
+                let active = self.space(space)?.active_tab?;
+                vec![self.pane_of(space, active, now)?]
+            }
         };
         let tab = self.pane_of(space, tab, now)?;
-        if panes.contains(&Pane::Tab(tab)) {
+        if panes.contains(&tab) {
             return None;
         }
         if panes.len() >= SPLIT_MAX {
             return None;
         }
-        panes.insert(index.min(panes.len()), Pane::Tab(tab));
+        panes.insert(index.min(panes.len()), tab);
         self.space_mut(space)?.split = Some(Split::even(panes));
         self.activate_tab(tab, now);
         Some(tab)
@@ -847,32 +765,24 @@ impl Session {
         Some(copy_id)
     }
 
-    /// ⌃⇧=: splits the front pane with the Space's most recently shown other tab; in mail,
-    /// that may be the active tab.
+    /// ⌃⇧=: splits the active tab with the Space's most recently shown other tab.
     pub fn split_with_recent(&mut self, space: SpaceId, now: u64) -> Option<TabId> {
         let s = self.space(space)?;
-        let panes = s.split.as_ref().map_or(&[][..], |p| &p.panes[..]);
+        let panes = s.split.as_ref().map_or(&[][..], |p| &p.tabs[..]);
         let recent = self
             .space_tabs(space)
-            .filter(|t| s.front() != Some(Pane::Tab(t.id)) && !panes.contains(&Pane::Tab(t.id)))
+            .filter(|t| s.active_tab != Some(t.id) && !panes.contains(&t.id))
             .max_by_key(|t| t.last_active)?
             .id;
         self.add_to_split(space, recent, usize::MAX, now)
     }
 
-    /// A tab pane's tab stays open, out of the split, and mail stays the Space's. Focus on the
-    /// pane goes to the one beside it.
-    pub fn remove_from_split(&mut self, space: SpaceId, pane: Pane) {
-        let Some(front) = self.space(space).map(Space::front) else { return };
-        let Some(next) = self.leave_split(space, pane).filter(|_| front == Some(pane)) else { return };
-        match next {
-            Pane::Mail => self.set_showing(space, Showing::Mail),
-            Pane::Tab(tab) => {
-                if let Some(s) = self.space_mut(space) {
-                    s.active_tab = Some(tab);
-                    s.showing = Showing::Browser;
-                }
-            }
+    /// The tab stays open, out of the split. Focus on it goes to the pane beside it.
+    pub fn remove_from_split(&mut self, space: SpaceId, pane: TabId) {
+        let Some(active) = self.space(space).map(|s| s.active_tab) else { return };
+        let Some(next) = self.leave_split(space, pane).filter(|_| active == Some(pane)) else { return };
+        if let Some(s) = self.space_mut(space) {
+            s.active_tab = Some(next);
         }
     }
 
@@ -885,11 +795,11 @@ impl Session {
         }
     }
 
-    /// The split on screen in `space`: there is one and the front pane is one of its panes.
+    /// The split on screen in `space`: there is one and the active tab is one of its panes.
     pub fn shown_split(&self, space: SpaceId) -> Option<&Split> {
         let s = self.space(space)?;
-        let front = s.front()?;
-        s.split.as_ref().filter(|p| p.panes.contains(&front))
+        let active = s.active_tab?;
+        s.split.as_ref().filter(|p| p.tabs.contains(&active))
     }
 
     /// ⌘W. Pushes onto the reopen stack and, unless incognito, the archive.
@@ -1004,7 +914,7 @@ impl Session {
     pub fn clear_today(&mut self, space: SpaceId, now: u64, keep: impl Fn(TabId) -> bool) -> Vec<TabId> {
         let Some(sp) = self.space(space).filter(|s| !s.ephemeral) else { return Vec::new() };
         // Split panes stay, whatever `keep` says: a split is put away by closing it.
-        let panes: Vec<TabId> = sp.split.iter().flat_map(Split::tabs).collect();
+        let panes: Vec<TabId> = sp.split.iter().flat_map(|p| p.tabs.iter().copied()).collect();
         let (cleared, live): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut self.tabs).into_iter().partition(|t| {
             t.zone == Zone::Today && t.space == space && t.folder.is_none() && !keep(t.id) && !panes.contains(&t.id)
         });
@@ -1076,7 +986,7 @@ mod tests {
     }
 
     fn shown_panes(s: &Session, space: SpaceId) -> Vec<TabId> {
-        s.shown_split(space).unwrap().tabs().collect()
+        s.shown_split(space).unwrap().tabs.clone()
     }
 
     #[test]
@@ -1410,7 +1320,7 @@ mod tests {
         s.set_split_widths(sp, vec![0.3, 0.7]);
         s.set_split_widths(sp, vec![1.]);
         assert_eq!(s.shown_split(sp).unwrap().widths, [0.3, 0.7]);
-        s.remove_from_split(sp, Pane::Tab(copy));
+        s.remove_from_split(sp, copy);
         assert!(s.space(sp).unwrap().split.is_none());
         assert_eq!(s.space(sp).unwrap().active_tab, Some(a));
         assert!(s.tab(copy).is_some(), "out of the split, still open");
@@ -1437,148 +1347,13 @@ mod tests {
         assert_eq!(s.tab(pin).unwrap().zone, Zone::Pinned, "the pinned tab stays pinned");
         assert_eq!(shown_panes(&s, sp), [a, copy]);
         // The active pinned tab as the split's first pane is copied too.
-        s.remove_from_split(sp, Pane::Tab(copy));
+        s.remove_from_split(sp, copy);
         s.activate_tab(pin, 3);
         assert_eq!(s.add_to_split(sp, a, usize::MAX, 4), Some(a));
         let first = shown_panes(&s, sp)[0];
         assert_ne!(first, pin);
         assert_eq!(shown_panes(&s, sp), [first, a]);
         assert_eq!(s.tab(pin).unwrap().zone, Zone::Pinned);
-    }
-
-    fn panes(s: &Session, space: SpaceId) -> Vec<Pane> {
-        s.shown_split(space).map(|p| p.panes.clone()).unwrap_or_default()
-    }
-
-    #[test]
-    fn a_split_with_mail_shows_while_mail_or_one_of_its_tabs_is_in_front() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let a = s.open_tab(sp, "a", 1);
-        let b = s.open_tab(sp, "b", 2);
-        // Opening b stamped a too; shown again, b is the most recent alone.
-        s.activate_tab(b, 3);
-        s.set_showing(sp, Showing::Mail);
-        assert_eq!(s.space(sp).unwrap().front(), Some(Pane::Mail));
-        assert_eq!(s.split_with_recent(sp, 3), Some(b), "in mail, the active tab is the most recent other one");
-        assert_eq!(panes(&s, sp), [Pane::Mail, Pane::Tab(b)]);
-        assert_eq!(s.space(sp).unwrap().front(), Some(Pane::Tab(b)), "the new pane has focus");
-        s.set_showing(sp, Showing::Mail);
-        assert_eq!(panes(&s, sp), [Pane::Mail, Pane::Tab(b)], "mail in front shows its split");
-        s.activate_tab(a, 4);
-        assert_eq!(s.space(sp).unwrap().showing, Showing::Browser, "showing a tab leaves mail");
-        assert!(s.shown_split(sp).is_none(), "a tab outside the split leaves it standing, off screen");
-        s.set_showing(sp, Showing::Mail);
-        assert_eq!(panes(&s, sp), [Pane::Mail, Pane::Tab(b)]);
-        assert_eq!(s.space(sp).unwrap().active_tab, Some(a), "mail keeps the tab to come back to");
-    }
-
-    #[test]
-    fn a_tab_leaving_a_split_beside_mail_hands_focus_to_mail() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let a = s.open_tab(sp, "a", 1);
-        let b = s.open_tab(sp, "b", 2);
-        s.set_showing(sp, Showing::Mail);
-        s.add_to_split(sp, b, usize::MAX, 3);
-        s.close_tab(b, 4);
-        assert!(s.space(sp).unwrap().split.is_none(), "mail alone is no split");
-        assert_eq!(s.space(sp).unwrap().front(), Some(Pane::Mail), "the pane beside it was mail");
-        assert_eq!(s.space(sp).unwrap().active_tab, Some(a), "a tab to come back to");
-
-        // Out of the split by its ×, with mail beside it: the tab stays open, mail has focus.
-        s.add_to_split(sp, a, usize::MAX, 5);
-        s.remove_from_split(sp, Pane::Tab(a));
-        assert_eq!((s.space(sp).unwrap().front(), s.tab(a).is_some()), (Some(Pane::Mail), true));
-        assert!(s.space(sp).unwrap().split.is_none());
-    }
-
-    #[test]
-    fn mail_counts_as_a_pane_and_is_one_at_most() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let tabs: Vec<TabId> = (1..=4).map(|i| s.open_tab(sp, "t", i)).collect();
-        s.set_showing(sp, Showing::Mail);
-        for &t in &tabs[..SPLIT_MAX - 1] {
-            assert_eq!(s.add_to_split(sp, t, usize::MAX, 5), Some(t));
-            s.set_showing(sp, Showing::Mail);
-        }
-        assert_eq!(panes(&s, sp).len(), SPLIT_MAX);
-        assert_eq!(s.add_to_split(sp, tabs[3], usize::MAX, 6), None, "mail and three tabs fill it");
-        assert_eq!(panes(&s, sp).iter().filter(|p| **p == Pane::Mail).count(), 1);
-        for &t in &tabs[..SPLIT_MAX - 2] {
-            s.remove_from_split(sp, Pane::Tab(t));
-        }
-        assert_eq!(panes(&s, sp), [Pane::Mail, Pane::Tab(tabs[2])]);
-        s.remove_from_split(sp, Pane::Tab(tabs[2]));
-        assert!(s.space(sp).unwrap().split.is_none(), "dissolves at one pane, mail too");
-    }
-
-    #[test]
-    fn a_split_off_screen_with_mail_is_replaced_and_mail_stays_the_spaces() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let a = s.open_tab(sp, "a", 1);
-        let b = s.open_tab(sp, "b", 2);
-        let c = s.open_tab(sp, "c", 3);
-        s.set_showing(sp, Showing::Mail);
-        s.add_to_split(sp, b, usize::MAX, 4);
-        s.activate_tab(a, 5);
-        assert_eq!(s.add_to_split(sp, c, usize::MAX, 6), Some(c));
-        assert_eq!(panes(&s, sp), [Pane::Tab(a), Pane::Tab(c)], "made from the tab in front");
-        s.set_showing(sp, Showing::Mail);
-        assert_eq!(s.space(sp).unwrap().front(), Some(Pane::Mail), "mail is still there, on its own");
-        assert!(s.shown_split(sp).is_none());
-    }
-
-    #[test]
-    fn taking_mail_out_of_a_split_focuses_the_pane_beside_it() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let a = s.open_tab(sp, "a", 1);
-        let b = s.open_tab(sp, "b", 2);
-        s.set_showing(sp, Showing::Mail);
-        s.add_to_split(sp, b, 0, 3);
-        s.add_to_split(sp, a, 0, 4);
-        s.set_showing(sp, Showing::Mail);
-        assert_eq!(panes(&s, sp), [Pane::Tab(a), Pane::Tab(b), Pane::Mail]);
-        s.remove_from_split(sp, Pane::Mail);
-        assert_eq!(s.space(sp).unwrap().front(), Some(Pane::Tab(b)));
-        assert_eq!(panes(&s, sp), [Pane::Tab(a), Pane::Tab(b)]);
-    }
-
-    #[test]
-    fn an_incognito_space_never_shows_mail_and_mail_off_forgets_it() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let private = s.add_ephemeral_space("Incognito", ProfileId(99));
-        s.open_tab(private, "a", 1);
-        s.set_showing(private, Showing::Mail);
-        assert_eq!(s.space(private).unwrap().showing, Showing::Browser);
-
-        s.open_tab(sp, "a", 1);
-        let b = s.open_tab(sp, "b", 2);
-        s.set_showing(sp, Showing::Mail);
-        s.add_to_split(sp, b, usize::MAX, 3);
-        s.set_showing(sp, Showing::Mail);
-        s.forget_mail();
-        assert_eq!(s.space(sp).unwrap().showing, Showing::Browser);
-        assert!(s.space(sp).unwrap().split.is_none());
-        assert_eq!(s.space(sp).unwrap().active_tab, Some(b));
-    }
-
-    #[test]
-    fn mail_in_front_and_in_a_split_survive_a_save_and_load() {
-        let mut s = Session::first_run();
-        let sp = s.active_space().unwrap();
-        let b = s.open_tab(sp, "b", 1);
-        s.set_showing(sp, Showing::Mail);
-        s.add_to_split(sp, b, usize::MAX, 2);
-        s.set_showing(sp, Showing::Mail);
-        let json = serde_json::to_string(&s).unwrap();
-        let back: Session = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.space(sp), s.space(sp));
-        assert_eq!(panes(&back, sp), [Pane::Mail, Pane::Tab(b)]);
     }
 
     #[test]

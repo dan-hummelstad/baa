@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use baa_model::{Entry, FolderId, Pane, TabId, Zone};
+use baa_model::{Entry, FolderId, TabId, Zone};
 use baa_web::WebHost;
 use gpui::{
     div, prelude::*, px, relative, Animation, AnimationExt, AnyElement, App, Context, DragMoveEvent, Entity, Hsla,
@@ -232,7 +232,7 @@ impl<H: WebHost> Browser<H> {
             self.drag.flips.borrow_mut().land(key, window.mouse_position() - grip);
         }
         if let Some(tab) = self.session.tab(id).filter(|t| self.carries_split(t) == Some(false)) {
-            self.session.remove_from_split(tab.space, Pane::Tab(id));
+            self.session.remove_from_split(tab.space, id);
         }
         match folder {
             Some(folder) => self.session.move_to_folder(id, folder, index),

@@ -232,9 +232,7 @@ extern "C" fn tab_set_group(t: TabId, group: u64, title: *const c_char) {
 extern "C" fn tab_cdp(t: TabId, id: u64, json: *const c_char) {
     log(format!("tab_cdp {t:?} {id} {}", arg(json)));
 }
-extern "C" fn tab_fill_code(t: TabId, id: u64, code: *const c_char) {
-    log(format!("tab_fill_code {t:?} {id} {}", arg(code)));
-}
+extern "C" fn tab_fill_code(_: TabId, _: u64, _: *const c_char) {}
 /// "mail.google.com" is google.com's; "long.test" has a site too long for any buffer.
 extern "C" fn site_of(host: *const c_char, out: *mut c_char, len: usize) -> usize {
     let site = match arg(host).as_str() {
@@ -565,9 +563,8 @@ mod adoption;
 mod cdp_tests;
 mod devtools_tests;
 mod dialogs;
-mod code_tests;
+mod site_tests;
 mod dark_tests;
-mod document_tests;
 mod extension_tests;
 mod m3;
 mod menus;

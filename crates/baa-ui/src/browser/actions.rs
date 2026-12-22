@@ -27,12 +27,10 @@ impl<H: WebHost> Browser<H> {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-            if let Some(id) = this.active_tab().filter(|_| !this.mail_in_front()) {
+            if let Some(id) = this.active_tab() {
                 this.close_tab_id(id, window, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &ToggleMail, window, cx| this.show_mail(!this.mail_in_front(), window, cx)))
-        .on_action(cx.listener(|this, _: &ShowMail, window, cx| this.show_mail(true, window, cx)))
         .on_action(
             cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(window, cx)),
         )
@@ -53,7 +51,7 @@ impl<H: WebHost> Browser<H> {
         .on_action(cx.listener(|this, _: &PrevSpace, window, cx| this.step_space(-1, window, cx)))
         .on_action(cx.listener(|this, GoToSpace(n): &GoToSpace, window, cx| {
             if let Some(id) = this.session.spaces().get(*n).map(|s| s.id) {
-                this.go_to_space(id, window, cx);
+                this.activate_space(id, window, cx);
             }
         }))
         .on_action(cx.listener(|this, _: &TogglePin, window, cx| {

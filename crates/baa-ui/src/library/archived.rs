@@ -10,7 +10,7 @@ impl<H: WebHost> Browser<H> {
         });
         let Some(tab) = self.session.restore_archived(id, now()) else { return };
         if !background {
-            self.collapse_library();
+            self.close_library(window, cx);
             return self.activate_tab(tab, window, cx);
         }
         if let Some(prev) = shown {

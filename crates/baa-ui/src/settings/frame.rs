@@ -286,9 +286,6 @@ impl<H: WebHost> SettingsView<H> {
             Page::Dark => rows::label("dark_reader").into(),
             Page::Site(kind) => rows::label(rows::site_row(kind)).into(),
             Page::Space(id) => self.browser.read(cx).session.space(id).map(|s| format!("{} {}", s.icon, s.name)).unwrap_or_default().into(),
-            Page::Account(id) => self.mail_account_by_id(id, cx).map(|a| a.name).unwrap_or_default().into(),
-            Page::AddAccount if self.mail_setup.again.is_some() => "Sign In Again".into(),
-            Page::AddAccount => "Add Account".into(),
         }
     }
 
@@ -298,19 +295,13 @@ impl<H: WebHost> SettingsView<H> {
             Page::Site(_) => "The default for every site, and the sites that differ from it.".into(),
             Page::Space(id) if self.browser.read(cx).session.space(id).is_some_and(|s| s.ephemeral) => "Incognito: it keeps nothing once its windows close.".into(),
             Page::Space(_) => "Its own cookies, logins and extensions.".into(),
-            Page::Account(id) => self.mail_account_by_id(id, cx).map(|a| a.address).unwrap_or_default().into(),
-            Page::AddAccount => match &self.mail_setup.again {
-                Some((account, _)) => format!("{} refused its sign-in. Sign in to keep its mail coming.", account.address).into(),
-                None => "baa talks only to your provider's mail servers.".into(),
-            },
         }
     }
 
-    /// A Space or account page whose subject was deleted meanwhile goes.
+    /// A Space page whose subject was deleted meanwhile goes.
     pub(super) fn page_exists(&self, cx: &App) -> bool {
         match self.page {
             Some(Page::Space(id)) => self.browser.read(cx).session.space(id).is_some(),
-            Some(Page::Account(id)) => self.mail_account_by_id(id, cx).is_some(),
             _ => true,
         }
     }

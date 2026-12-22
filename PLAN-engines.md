@@ -22,7 +22,7 @@ Read §2 again against the pinned commit before stage 0 starts.
 3. **The engine is chosen per Space, with no restart.** Ladybird's browser process (the Hub) is a
    process of its own and its UI is an IPC client, so the binding needs neither `NSApp` nor the
    process to itself. BaaCore stays loaded as now; a Space marked Ladybird gets its own Hub. This is
-   less work than swapping the whole app at a restart, and safer: incognito, mail, extensions,
+   less work than swapping the whole app at a restart, and safer: incognito, extensions,
    updates and Settings stay on Chromium. Restart-to-swap is §15, built from the same parts.
 4. **The engine is a separate download**, built by baa's CI from a pinned Ladybird commit, signed
    with baa's identity, named by sha256 in the app (§9). Never a Ladybird the user installed.
@@ -154,7 +154,6 @@ The bits, grouped by what the UI shows or hides. BaaCore has all of them.
 |---|---|
 | `Extensions` | no toolbar, no Extensions settings for that Space, no Web Store links, no "password manager" suggestion |
 | `Private` | the profile cannot be ephemeral: no incognito Space on this engine |
-| `Documents` | `create_document` refuses: no mail in that Space |
 | `Auth` | nothing to draw (the engine fails the request) |
 | `Permissions(kinds)` | a kind the engine cannot ask is denied and not listed in the site panel |
 | `DangerCheck` | `baa-web` applies its own dangerous-type list to every download (§6) |
@@ -202,7 +201,7 @@ Where each difference is translated. "Binding" is `ladybird/baa` (C++), "Rust" i
 | New window from a page | `tab_created`, adopted | `view_open_new_view` hands over a live view | Binding: `tab_created` with that view. The URL is never loaded again by baa (invariant) |
 | Dialogs | `dialog` with Chrome's origin | alert, confirm, prompt carry no origin; beforeunload; external URL carries the initiator's | Binding: the origin is the view's last committed top-level origin from the Hub. A frame's dialog is shown under the page's origin: weaker than Chrome's "an embedded page says". Patch candidate (§8); until then the prompt names the page only |
 | Permissions | all kinds | geolocation, microphone, notifications, with `top_level_origin` | Binding maps the three; Rust denies the rest |
-| Downloads | Chrome's, with danger types | Hub's, with quarantine, no danger check | Binding reports them. **Rust adds the dangerous-type list** (`baa-mail`'s `mime::dangerous`, moved to `baa-model` so both reach it) and holds the file as `Dangerous` until Keep. Insecure-download warning: Rust, from the URL schemes |
+| Downloads | Chrome's, with danger types | Hub's, with quarantine, no danger check | Binding reports them. **Rust adds the dangerous-type list** (baa's mail had one: `git show 507d0680:crates/baa-mail/src/mime.rs`) and holds the file as `Dangerous` until Keep. Insecure-download warning: Rust, from the URL schemes |
 | Context menu | Chrome's items | `ContextMenuRequest` | Binding builds `BaaMenuItem`s |
 | Pickers, `<select>`, tooltip, cursor | Chromium draws | the UI must | Binding, natively: `NSOpenPanel`, `NSMenu`, `NSColorPanel`, a date popover. Not in `baa.h` |
 | Find, zoom, mute, fullscreen, crash | callbacks | same shapes | Binding |
@@ -314,7 +313,7 @@ ladybird/
 - **A check Chrome makes and another engine does not is made by baa or the feature is off there**
   (downloads' dangerous types and insecure downloads first).
 - **Ephemeral Spaces run on an engine with `Private`**, which a test earned.
-- **Mail, shared accounts, verification codes and the Keychain never meet an engine without the
+- **Shared accounts and the Keychain never meet an engine without the
   capability for them.**
 - **baa runs only engine binaries it built**, found under its own data directory, owner-checked and
   signature-checked. Library validation stays on.
@@ -335,7 +334,7 @@ Each stage lands on `main` and leaves Chromium Spaces exactly as they were.
 | **1. Neutral ADK** (`baa-web`, `baa-model`, `baa-ui`, harness) | `baa_capabilities`, `WebHost::supports`, `Space.engine`, a `Core` and `Dispatch` an engine, ids kept apart per engine, UI gating, the download danger list in Rust, settings dialects, `needs:` in the harness. No Ladybird needed: `MockHost` gets a capability set. | UI tests pass with a mock that claims nothing but pages; every rule of §5 has its test; BaaCore runs unchanged. |
 | **2. Browsing** (`ladybird/baa`) | All of §6 marked Binding: Hub a Space, view, input, IME, state, new views, dialogs, permissions, downloads, menus, pickers, find, zoom, fullscreen, crash. `check.cc` and its fuzz target. | The harness subset for the claimed bits is green in CI on a Ladybird engine; the refusal test is green; a day of real use by the user in one Space. |
 | **3. Shipping** (`.github`, `xtask`, `baa`, `baa-ui`) | `ladybird.yml`, the bump, manifest, download and verification, the Engine row, the first-use sheet, error page and fallback. | A release build downloads, verifies and runs the engine on a clean Mac; a tampered archive, a wrong owner and an unsigned helper are each refused, by test. |
-| **4. Closing gaps**, by use | accessibility port; `view_run_javascript` and Claude's tools; `Private`; `Documents` (mail) once `mail-document.expect` passes on Ladybird; print; settings. | per item: its bit claimed and its test green. |
+| **4. Closing gaps**, by use | accessibility port; `view_run_javascript` and Claude's tools; `Private`; print; settings. | per item: its bit claimed and its test green. |
 
 Rough size: stage 1 is mostly gating, a few hundred lines across three crates. The binding is the
 bulk, a few thousand lines of C++ and Objective-C++, most of it `view.mm` and `bridge.cc`.
@@ -358,7 +357,7 @@ bulk, a few thousand lines of C++ and Objective-C++, most of it `view.mm` and `b
 
 1. **A compromised Ladybird reaches baa's process through the binding.** Ladybird states its
    helpers do not yet distrust WebContent. Control: `check.cc`, the fuzz target, Hub in its own
-   process, nothing sensitive in a Ladybird Space (no mail, accounts, Keychain, extensions), the
+   process, nothing sensitive in a Ladybird Space (no accounts, Keychain, extensions), the
    first-use sheet. Residual: the Hub runs as the user, unsandboxed, with that Space's cookies.
 2. **The Hub IPC changes under the pin.** It is two weeks old and has no version. Control: binding
    and Hub from one build, so a change is a compile error in the weekly bump, not a runtime fault;
@@ -394,7 +393,7 @@ bulk, a few thousand lines of C++ and Objective-C++, most of it `view.mm` and `b
 - **Whole app on Ladybird, Chromium not loaded, swapped at a restart.** Possible from the same
   parts, and what it adds is the reason it is not first: gpui must own `NSApp` and the run loop;
   Sparkle must load without BaaCore; default-browser, `site_of` and suggestions need their own
-  implementations; mail, incognito and Settings' Chromium rows go dark for the whole app; a
+  implementations; incognito and Settings' Chromium rows go dark for the whole app; a
   start-up fallback and a crash-loop guard are needed. Build it if a Chromium-free baa becomes a
   goal.
 - **A WebExtension runtime of baa's own** (§7).
