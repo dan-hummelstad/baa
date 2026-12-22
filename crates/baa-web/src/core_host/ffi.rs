@@ -595,6 +595,13 @@ mod tests {
         out
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[should_panic(expected = "chrome.dll is not loaded")]
+    fn without_the_engine_it_says_so() {
+        load();
+    }
+
     #[test]
     fn header_matches() {
         let header = include_str!("../../../../chromium/baa/baa.h");
