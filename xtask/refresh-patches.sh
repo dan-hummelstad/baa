@@ -54,6 +54,8 @@ current() {
 fetch() {
   local f d
   for f; do
+    # Upstream's text would undo what the patches before did to it.
+    [ ! -e "$R/$f" ] || continue
     d=$(dirname "$f")
     while [ ! -e "$S/$d/.git" ]; do d=$(dirname "$d"); done
     # A file of its own first: a failed `git show` must not leave an empty one in the tree.
