@@ -1,7 +1,7 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
     path::Path,
-    process::Stdio,
+    process::{Command, Stdio},
     time::SystemTime,
 };
 
@@ -153,8 +153,7 @@ fn user_line(text: &str) -> String {
 }
 
 /// Off the main thread: a login shell is slow. The absolute, existing path `command -v claude`
-/// prints, or on Windows the first one `where` does that can be run: npm also leaves a shell
-/// script with no extension there.
+/// prints; on Windows, where there is no login shell to ask, the first one on PATH.
 fn resolve_claude(configured: Option<String>, found: Option<String>) -> Option<String> {
     let exists = |p: &String| Path::new(p).is_absolute() && Path::new(p).exists();
     if let Some(p) = configured.filter(|p| !p.is_empty()) {
@@ -163,18 +162,15 @@ fn resolve_claude(configured: Option<String>, found: Option<String>) -> Option<S
     if let Some(p) = found.filter(exists) {
         return Some(p);
     }
-    let mut find = if cfg!(windows) {
-        // By its path and with `$PATH:`, so neither it nor claude is taken from the current directory.
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let mut find = hidden(format!(r"{system}\System32\where.exe"));
-        find.args(["$PATH:claude.exe", "$PATH:claude.cmd"]);
-        find
-    } else {
-        let mut find = hidden(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into()));
-        find.args(["-lc", "command -v claude"]);
-        find
-    };
-    let out = find.stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    if cfg!(windows) {
+        // The installer's own folder last: a baa started before it still has the old PATH.
+        let installed = std::env::home_dir().map(|h| h.join(r".local\bin"));
+        let dirs = std::env::split_paths(&std::env::var_os("PATH")?).chain(installed).collect::<Vec<_>>();
+        // npm leaves a shell script called just "claude" too, which Windows cannot run.
+        return dirs.iter().flat_map(|d| ["claude.exe", "claude.cmd"].map(|name| d.join(name).display().to_string())).find(exists);
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let out = Command::new(shell).args(["-lc", "command -v claude"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()).find(exists)
 }
 
