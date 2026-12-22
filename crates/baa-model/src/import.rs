@@ -32,7 +32,8 @@ pub struct Source {
 /// Browsers whose history file exists here. Only the default profile of each.
 pub fn sources() -> Vec<Source> {
     use SourceKind::*;
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) else {
+    // Git's shell sets HOME on Windows too, to wherever the user likes.
+    let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) else {
         return Vec::new();
     };
     #[cfg(not(windows))]
