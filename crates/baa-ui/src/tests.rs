@@ -454,6 +454,18 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
     assert_eq!(at, (crate::browser::INSET + 17., crate::browser::LIGHTS_TOP + 5.), "inside the card's top-left");
 }
 
+#[cfg(target_os = "windows")]
+#[gpui::test]
+fn the_caption_buttons_stay_clear_of_the_header(cx: &mut TestAppContext) {
+    let (_b, cx) = browser(cx);
+    cx.run_until_parked();
+    let first = cx.debug_bounds("caption-minimize").expect("minimize is drawn").left();
+    let (last, header) = (cx.debug_bounds("caption-close").unwrap(), cx.debug_bounds("header").unwrap());
+    assert!(last.right() >= header.right(), "in the window's corner");
+    let address = cx.debug_bounds("address-host").map_or(header.left(), |a| a.right());
+    assert!(address <= first, "{address:?} runs under {first:?}");
+}
+
 #[gpui::test]
 fn collapsed_sidebar_reveals_from_the_window_edge(cx: &mut TestAppContext) {
     use gpui::{point, px, Modifiers};

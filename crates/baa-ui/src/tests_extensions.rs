@@ -154,17 +154,17 @@ fn listed(b: &Entity<Browser<MockHost>>, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn the_activate_shortcut_opens_the_popup(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    let cmd_shift = Modifiers { platform: true, shift: true, ..Default::default() };
+    let cmd_shift = Modifiers { shift: true, ..Modifiers::secondary_key() };
     b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", cmd_shift, true), command("U", cmd_shift, false)]);
     listed(&b, cx);
-    cx.simulate_keystrokes("cmd-shift-u");
+    cx.simulate_keystrokes("secondary-shift-u");
     assert!(popups(&b, cx).is_empty(), "a named command is the engine's");
-    cx.simulate_keystrokes("cmd-shift-y");
+    cx.simulate_keystrokes("secondary-shift-y");
     assert_eq!(popups(&b, cx), [POPUP]);
     b.read_with(cx, |b, _| assert!(b.peek.as_ref().is_some_and(|p| p.popup)));
 
     no_manifest_popup(&b, cx);
-    cx.simulate_keystrokes("cmd-shift-y");
+    cx.simulate_keystrokes("secondary-shift-y");
     assert_eq!(popups(&b, cx).last().map(String::as_str), Some("chrome-extension://ubo/"), "a click, not Settings");
     b.read_with(cx, |b, _| assert!(b.settings_window.is_none()));
 }
@@ -172,19 +172,19 @@ fn the_activate_shortcut_opens_the_popup(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shifted_digit_shortcut_fires(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    let cmd_shift = Modifiers { platform: true, shift: true, ..Default::default() };
+    let cmd_shift = Modifiers { shift: true, ..Modifiers::secondary_key() };
     b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("1", cmd_shift, true)]);
     listed(&b, cx);
-    cx.simulate_keystrokes("cmd-!");
+    cx.simulate_keystrokes("secondary-!");
     assert_eq!(popups(&b, cx), [POPUP]);
 }
 
 #[gpui::test]
 fn the_activate_shortcut_ignores_key_repeat(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::command(), true)]);
+    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::secondary_key(), true)]);
     listed(&b, cx);
-    let keystroke = gpui::Keystroke::parse("cmd-y").unwrap();
+    let keystroke = gpui::Keystroke::parse("secondary-y").unwrap();
     cx.simulate_event(gpui::KeyDownEvent { keystroke, is_held: true, prefer_character_input: false });
     assert!(popups(&b, cx).is_empty());
 }
@@ -192,17 +192,17 @@ fn the_activate_shortcut_ignores_key_repeat(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_activate_shortcut_of_an_extension_without_an_action_does_nothing(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::command(), true)]);
-    cx.simulate_keystrokes("cmd-y");
+    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::secondary_key(), true)]);
+    cx.simulate_keystrokes("secondary-y");
     assert!(popups(&b, cx).is_empty(), "the engine lists no action for a disabled extension");
 }
 
 #[gpui::test]
 fn an_activate_shortcut_that_is_baas_does_nothing(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("T", Modifiers::command(), true)]);
+    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("T", Modifiers::secondary_key(), true)]);
     listed(&b, cx);
-    cx.simulate_keystrokes("cmd-t");
+    cx.simulate_keystrokes("secondary-t");
     assert!(popups(&b, cx).is_empty());
     b.read_with(cx, |b, _| assert!(b.bar.is_some(), "baa's own binding ran"));
 }
@@ -210,14 +210,14 @@ fn an_activate_shortcut_that_is_baas_does_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_activate_shortcut_waits_for_a_prompt(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
-    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::command(), true)]);
+    b.update(cx, |b, _| *b.host.commands.borrow_mut() = vec![command("Y", Modifiers::secondary_key(), true)]);
     listed(&b, cx);
     let page = b.read_with(cx, |b, _| b.active_page().unwrap().clone());
     page.update(cx, |_, cx| {
         cx.emit(PageEvent::PermissionRequested { id: 1, origin: "https://a.example".into(), kinds: vec![baa_web::Permission::Camera] })
     });
     cx.run_until_parked();
-    cx.simulate_keystrokes("cmd-y");
+    cx.simulate_keystrokes("secondary-y");
     assert!(popups(&b, cx).is_empty());
 }
 
@@ -310,8 +310,8 @@ fn a_command_is_listed_then_recorded_and_cleared(cx: &mut TestAppContext) {
     assert!(!drawn(&mut s, "cmd-clear"), "nothing to clear: Not set");
     click(&mut s, "cmd-change");
     b.read_with(&s, |b, _| assert!(b.extensions_page.recording.is_some()));
-    s.simulate_keystrokes("cmd-shift-k");
-    let cmd_shift = Modifiers { platform: true, shift: true, ..Default::default() };
+    s.simulate_keystrokes("secondary-shift-k");
+    let cmd_shift = Modifiers { shift: true, ..Modifiers::secondary_key() };
     assert_eq!(shortcuts(&b, &mut s), [("ubo".into(), "toggle".into(), "K".into(), cmd_shift)]);
     b.read_with(&s, |b, _| assert!(b.extensions_page.recording.is_none()));
     click(&mut s, "cmd-clear");
@@ -323,8 +323,8 @@ fn a_command_is_listed_then_recorded_and_cleared(cx: &mut TestAppContext) {
 fn a_shifted_digit_is_recorded_as_digit_and_shift(cx: &mut TestAppContext) {
     let (b, mut s) = settings_on_ubo(cx, vec![command("", Modifiers::none(), false)]);
     click(&mut s, "cmd-change");
-    s.simulate_keystrokes("cmd-!");
-    let cmd_shift = Modifiers { platform: true, shift: true, ..Default::default() };
+    s.simulate_keystrokes("secondary-!");
+    let cmd_shift = Modifiers { shift: true, ..Modifiers::secondary_key() };
     assert_eq!(shortcuts(&b, &mut s), [("ubo".into(), "toggle".into(), "1".into(), cmd_shift)]);
 }
 
@@ -339,12 +339,12 @@ fn escape_stops_recording_without_a_change(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_shortcut_that_is_baas_shows_in_conflict_until_rebound(cx: &mut TestAppContext) {
-    let (b, mut s) = settings_on_ubo(cx, vec![command("T", Modifiers::command(), true)]);
-    let named = s.update(|_, cx| crate::browser::ext_actions::baa_binding(&gpui::Keystroke::parse("cmd-t").unwrap(), cx));
+    let (b, mut s) = settings_on_ubo(cx, vec![command("T", Modifiers::secondary_key(), true)]);
+    let named = s.update(|_, cx| crate::browser::ext_actions::baa_binding(&gpui::Keystroke::parse("secondary-t").unwrap(), cx));
     assert_eq!(named.as_deref(), Some("New tab or search"));
     assert!(drawn(&mut s, "cmd-note"), "in conflict");
     click(&mut s, "cmd-change");
-    s.simulate_keystrokes("cmd-shift-y");
+    s.simulate_keystrokes("secondary-shift-y");
     assert_eq!(shortcuts(&b, &mut s).len(), 1);
     assert!(!drawn(&mut s, "cmd-note"), "rebound away from baa's");
 }
@@ -354,7 +354,7 @@ fn a_shortcut_the_engine_refuses_says_so(cx: &mut TestAppContext) {
     let (b, mut s) = settings_on_ubo(cx, vec![command("", Modifiers::none(), false)]);
     b.update(&mut s, |b, _| b.host.refuse_shortcuts.set(true));
     click(&mut s, "cmd-change");
-    s.simulate_keystrokes("cmd-alt-k");
+    s.simulate_keystrokes("secondary-alt-k");
     b.read_with(&s, |b, _| assert_eq!(b.extensions_page.refused, Some(("ubo".into(), "toggle".into()))));
     assert!(drawn(&mut s, "cmd-note"));
 }

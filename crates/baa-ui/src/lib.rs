@@ -18,6 +18,7 @@ mod markdown;
 mod lil_baa;
 mod motion;
 mod onboarding;
+mod os;
 mod pages;
 mod prompts;
 mod settings;
@@ -28,6 +29,13 @@ mod start;
 mod theme;
 mod tools;
 mod update;
+
+/// What agent.sock and ipc.sock are made of. std has no Unix sockets on Windows, which has them
+/// (AF_UNIX, since Windows 10 1809); `uds_windows` is the same calls over those.
+#[cfg(unix)]
+pub use std::os::unix::net as uds;
+#[cfg(windows)]
+pub use uds_windows as uds;
 
 #[cfg(test)]
 mod mock;

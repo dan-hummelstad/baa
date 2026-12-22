@@ -77,14 +77,14 @@ impl<H: WebHost> Browser<H> {
             return;
         };
         match event.touch_phase {
-            gpui::TouchPhase::Started => self.swipe = Some((0.0, event.modifiers.platform)),
+            gpui::TouchPhase::Started => self.swipe = Some((0.0, event.modifiers.secondary())),
             gpui::TouchPhase::Moved => {
                 let Some((swipe, cmd)) = &mut self.swipe else { return };
                 let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
                 if dx.abs() <= dy.abs() {
                     return;
                 }
-                *cmd |= event.modifiers.platform;
+                *cmd |= event.modifiers.secondary();
                 *swipe = (*swipe + dx / SIDEBAR_WIDTH).clamp(-1.0, 1.0);
                 // With one Space there is nowhere to go, so the content stays put.
                 let follows = !*cmd && self.session.spaces().len() > 1;

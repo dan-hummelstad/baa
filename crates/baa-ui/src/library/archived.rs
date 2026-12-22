@@ -80,7 +80,7 @@ impl<H: WebHost> Browser<H> {
             let shown = self.lit(key).max(sel);
             let row = self
                 .library_row(key, thumb, (div().truncate().child(title), host_of(&url)), sel, theme, cx)
-                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.restore_archived_tab(id, e.modifiers().platform, window, cx)))
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.restore_archived_tab(id, e.modifiers().secondary(), window, cx)))
                 .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.restore_archived_tab(id, true, window, cx)))
                 .child(self.more_button(("library-tab-more", id.0), key, MenuKind::ArchivedTab(id), theme, cx).opacity(shown));
             let row = self.with_menu(row, key, MenuKind::ArchivedTab(id), cx);

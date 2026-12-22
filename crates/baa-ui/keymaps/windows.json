@@ -23,6 +23,7 @@
       "ctrl-0": "baa::ZoomReset",
       "ctrl-n": "baa::NewWindow",
       "ctrl-shift-w": "baa::CloseWindow",
+      "alt-shift-i": "baa::ReportProblem",
       "ctrl-shift-n": "baa::NewIncognitoWindow",
       "ctrl-1": [
         "baa::GoToTab",

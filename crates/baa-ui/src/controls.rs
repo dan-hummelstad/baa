@@ -47,7 +47,7 @@ pub(crate) fn keys_for(action: &dyn Action, cx: &gpui::App) -> Option<SharedStri
     let map = cx.key_bindings();
     let map = map.borrow();
     let chips = crate::command_bar::chips(map.bindings_for_action(action).last()?);
-    Some(SharedString::from(chips.iter().map(|c| c.as_ref()).collect::<Vec<&str>>().join(if cfg!(target_os = "macos") { "" } else { "+" })))
+    Some(SharedString::from(chips.iter().map(|c| c.as_ref()).collect::<Vec<&str>>().join(crate::os::per_os("", "+"))))
 }
 
 pub(crate) fn view_state(state: State, text: impl Into<SharedString>, action: Option<AnyElement>, theme: &Theme) -> Div {

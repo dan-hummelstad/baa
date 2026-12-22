@@ -148,7 +148,7 @@ pub(crate) static ROWS: &[Row] = &[
     row(General, "on_launch", "On launch", "startup restore tabs pinned"),
     row(General, "external_links", "Links from other apps", "little baa lil-baa external open"),
     row(General, "peek_links", "Links that open a new tab", "peek preview"),
-    row(General, "link_groups", "⌘-clicking a link groups the new tab with this one", "tab group command cmd click link automatic"),
+    row(General, "link_groups", crate::os::per_os("⌘-clicking a link groups the new tab with this one", "Ctrl-clicking a link groups the new tab with this one"), "tab group command cmd click link automatic"),
     row(General, "group_names", "Name new groups on this Mac", "tab group name apple intelligence on-device model ai automatic"),
     row(General, "group_emoji", "Give new groups an emoji", "tab group emoji icon"),
     row(General, "auto_pip", "Picture in Picture when switching away", "pip video float automatic"),
@@ -270,9 +270,15 @@ pub(crate) fn score(query: &str, row: &Row) -> Option<u32> {
     by_label.max(by_word)
 }
 
+/// Whether this system has what the row sets: Apple's WebKit, Passwords app and on-device
+/// model, and `lsof` for the dev servers.
+pub(crate) fn here(id: &str) -> bool {
+    crate::os::MAC || !matches!(id, "webkit_drm" | "pw_apple" | "group_names" | "dev_servers")
+}
+
 /// Best matches for `query` in label and keywords, label hits first.
 pub(crate) fn search(query: &str) -> Vec<&'static Row> {
-    let mut hits: Vec<(u32, &Row)> = ROWS.iter().filter_map(|r| score(query, r).map(|s| (s, r))).collect();
+    let mut hits: Vec<(u32, &Row)> = ROWS.iter().filter(|r| here(r.id)).filter_map(|r| score(query, r).map(|s| (s, r))).collect();
     hits.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
     hits.into_iter().map(|(_, r)| r).collect()
 }

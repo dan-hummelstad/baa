@@ -13,7 +13,6 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::{BufRead as _, Write as _},
-    os::unix::net::UnixStream,
     sync::mpsc as std_mpsc,
     time::{Duration, Instant},
 };
@@ -27,6 +26,7 @@ use serde_json::{json, Value};
 use crate::{
     browser::{cut_left, drop_in, host_of, shadow, Browser, HEADER_H},
     prompts::{button, ACTIVATION_DELAY},
+    uds::UnixStream,
     theme::{fade, r, surface, Theme},
 };
 
@@ -46,7 +46,7 @@ pub(crate) const NONCE_FOR: Duration = Duration::from_secs(60);
 const PENDING_CAP: usize = 16;
 const BAD_HELLO: &str = "A process tried to connect to Claude with a bad token";
 
-/// A client accepted on agent.sock (uid already checked by the app shell) and the process
+/// A client accepted on agent.sock (its user already checked by the app shell) and the process
 /// the connect sheet names: the peer, or the peer's parent when the peer is our own `baa mcp`.
 pub struct AgentPeer {
     pub stream: UnixStream,
@@ -76,9 +76,8 @@ pub(crate) enum Hello {
 
 /// Hex of 32 bytes from the kernel's CSPRNG; "" if it cannot be read, which pairs nothing.
 pub(crate) fn secret() -> String {
-    use std::io::Read as _;
     let mut b = [0u8; 32];
-    match std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)) {
+    match crate::os::random(&mut b) {
         Ok(()) => b.iter().map(|x| format!("{x:02x}")).collect(),
         Err(e) => {
             log::error!("agent: no randomness for the pairing secret: {e}");
@@ -1345,7 +1344,7 @@ impl<H: WebHost> Browser<H> {
                             .flex()
                             .gap(px(4.))
                             .text_size(px(12.5))
-                            .font_family("Menlo")
+                            .font_family(crate::theme::CODE)
                             .text_color(surface::ink())
                             .child(cut_left(div().min_w_0()).child(SharedString::from(path.clone())))
                             .child(div().flex_none().child(SharedString::from(format!("({pid})")))),

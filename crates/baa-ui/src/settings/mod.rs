@@ -129,7 +129,7 @@ pub(crate) fn window_options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1000.), px(720.)), cx))),
         titlebar: Some(TitlebarOptions {
             title: Some("Settings".into()),
-            appears_transparent: true,
+            appears_transparent: crate::os::MAC,
             traffic_light_position: Some(gpui::point(px(16.), px(16.))),
         }),
         is_resizable: false,

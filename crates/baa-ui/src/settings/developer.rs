@@ -4,6 +4,8 @@ use baa_model::{DevToolsDock, Env, Project, Settings};
 use baa_web::WebHost;
 use gpui::{div, prelude::*, px, Context, SharedString};
 
+use crate::os::per_os;
+
 use super::{Field, Item, SettingsView};
 
 impl<H: WebHost> SettingsView<H> {
@@ -26,7 +28,7 @@ impl<H: WebHost> SettingsView<H> {
             self.section("Tools"),
             self.row(
                 "devtools",
-                "Where Inspect and ⌥⌘I open DevTools.",
+                per_os("Where Inspect and ⌥⌘I open DevTools.", "Where Inspect and F12 open DevTools."),
                 self.segments("pref-devtools", docks, s.devtools_dock, |v, s| s.devtools_dock = v, cx),
             ),
             self.row("chrome_pages", "Chrome's own pages open in a tab.", pages.into_any_element()),
@@ -47,7 +49,10 @@ impl<H: WebHost> SettingsView<H> {
         out.push(self.heading("ADD AN ENV".into(), None));
         out.push(self.row(
             "environments",
-            error.as_deref().unwrap_or("The header names the env a tab is on; ⌥⌘E moves it to the next, keeping the path."),
+            error.as_deref().unwrap_or(per_os(
+                "The header names the env a tab is on; ⌥⌘E moves it to the next, keeping the path.",
+                "The header names the env a tab is on; Ctrl+Alt+E moves it to the next, keeping the path.",
+            )),
             self.button_with("env-add", "Add Env", true, ready, cx).on_click(cx.listener(|this, _, _, cx| this.add_env(cx))).into_any_element(),
         ));
         for (field, id, label, placeholder) in [

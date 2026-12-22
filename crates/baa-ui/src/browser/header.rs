@@ -136,10 +136,11 @@ impl Render for Tip {
 
 impl<H: WebHost> Browser<H> {
     /// The row above the page: `controls` (with that much room for the traffic lights) at the
-    /// left, then the address, extensions at the right. Empty space drags the window.
+    /// left, then the address, extensions at the right, and `caption` left empty beyond them for
+    /// Windows' caption buttons. Empty space drags the window.
     /// With a page colour the bar is the top of the page's card: its fill, the card's corners
     /// above, a hairline below. Nothing in it moves when the colour comes or goes.
-    pub(super) fn render_header(&self, theme: &Theme, controls: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_header(&self, theme: &Theme, controls: Option<f32>, caption: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = self.page_bar(theme, cx);
         let card = bar.map(|bar| {
             div()
@@ -156,7 +157,7 @@ impl<H: WebHost> Browser<H> {
                 .shadow(vec![shadow(Hsla { a: 0.12 * bar.fill.a, ..theme.ink }, 1., 4.)])
         });
         let theme = &bar.map_or(*theme, |bar| bar.theme);
-        div()
+        crate::sidebar::drag_strip(div())
             .id("header").debug_selector(|| "header".into())
             .relative()
             .flex_none()
@@ -166,11 +167,10 @@ impl<H: WebHost> Browser<H> {
             // The page column starts INSET in: the controls start 16 from the window edge.
             // Without them the field sits as far inside the card's edge as at the right (Dia).
             .pl(px(if controls.is_some() { 16. - INSET } else { FIELD_INSET }))
-            .pr(px(FIELD_INSET))
+            .pr(px(FIELD_INSET + caption))
             .flex()
             .items_center()
             .gap(px(FIELD_INSET))
-            .on_mouse_down(gpui::MouseButton::Left, crate::sidebar::drag_or_zoom)
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_chrome_scroll(e, window, cx)))
             .children(controls.map(|room| self.render_window_controls(theme, false, room, cx)))
             .child(self.render_address(theme, cx))
@@ -190,14 +190,13 @@ impl<H: WebHost> Browser<H> {
             .flex_col()
             .on_scroll_wheel(cx.listener(|this, e, window, cx| this.on_chrome_scroll(e, window, cx)))
             .child(
-                div()
+                crate::sidebar::drag_strip(div())
                     .id("toolbar").debug_selector(|| "toolbar".into())
                     // Its row lines up with the bar on the page's card; in the revealed card, 4 lower.
                     .when(!card, |d| d.h(px(HEADER_H)).pt(px(INSET)))
                     .when(card, |d| d.h(px(BAR_H)).mt(px(4.)))
                     .flex()
                     .items_center()
-                    .on_mouse_down(gpui::MouseButton::Left, crate::sidebar::drag_or_zoom)
                     // Arc: the toggle's icon 12 past the lights (16 in, 59 wide on this macOS);
                     // with the 8 padding and gap, its button starts 83 in.
                     .child(self.render_window_controls(theme, true, 67., cx)),
@@ -417,7 +416,7 @@ impl<H: WebHost> Browser<H> {
             .children(not_secure)
             .children(env)
             .child(div().flex_1().min_w_0().h_full().flex().items_center().child(host_el).child(rest))
-            .when(crate::theme::ascii() && shown < 1., |d| d.child(div().flex_none().opacity(1. - shown).text_color(theme.ink_faint).child("⌘L")))
+            .when(crate::theme::ascii() && shown < 1., |d| d.child(div().flex_none().opacity(1. - shown).text_color(theme.ink_faint).child(crate::os::per_os("⌘L", "Ctrl+L"))))
             .children(actions);
         feel(field, key, cx).into_any_element()
     }

@@ -122,7 +122,7 @@ fn a_moved_files_menu_cannot_open_or_show_it(cx: &mut TestAppContext) {
     menu(&b, cx, MenuKind::Download { path: here, url: String::new() }, None);
     let present = labels(&b, cx);
     assert_eq!(present[0], ("Open".into(), true, false));
-    assert_eq!(present[1], ("Show in Finder".into(), true, false));
+    assert_eq!(present[1], (crate::os::per_os("Show in Finder", "Show in Explorer").into(), true, false));
     menu(&b, cx, MenuKind::Download { path: "/tmp/baa-gone/x.zip".into(), url: String::new() }, None);
     let gone = labels(&b, cx);
     assert!(!gone[0].1 && !gone[1].1, "{gone:?}");
@@ -248,7 +248,7 @@ fn the_row_after_a_removed_one_keeps_its_own_highlight(cx: &mut TestAppContext) 
 #[gpui::test]
 fn cmd_f_goes_to_the_folds_search(cx: &mut TestAppContext) {
     let (b, cx) = downloads(cx, &["/tmp/a.zip"]);
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     b.update_in(cx, |b, window, _| assert!(b.library_focus.is_focused(window)));
 }
 

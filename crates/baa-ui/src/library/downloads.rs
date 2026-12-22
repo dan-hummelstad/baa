@@ -300,7 +300,7 @@ impl<H: WebHost> Browser<H> {
                     cx.reveal_path(&reveal);
                 },
             ));
-            row.child(self.tip(finder, "Show in Finder", None))
+            row.child(self.tip(finder, crate::os::per_os("Show in Finder", "Show in Explorer"), None))
                 .on_drag(DraggedFile { path: path.clone(), theme: *theme }, |d, _, _, cx| cx.new(|_| d.clone()))
                 .external_drag_payload(|d: &DraggedFile, _, _| Some(ExternalDragPayload::Files(FileDragPaths::new([(d.path.clone(), false)]))))
         } else {
@@ -320,7 +320,7 @@ impl<H: WebHost> Browser<H> {
         let (open, reveal, forget) = (path.to_string(), path.to_string(), path.to_string());
         vec![
             MenuEntry::item("Open", move |_, _, cx| cx.open_with_system(Path::new(&open))).enabled(present),
-            MenuEntry::item("Show in Finder", move |_, _, cx| cx.reveal_path(Path::new(&reveal))).enabled(present),
+            MenuEntry::item(crate::os::per_os("Show in Finder", "Show in Explorer"), move |_, _, cx| cx.reveal_path(Path::new(&reveal))).enabled(present),
             MenuEntry::Separator,
             MenuEntry::copy("Copy Download Link", url.to_string()),
             MenuEntry::Separator,
