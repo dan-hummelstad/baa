@@ -1,0 +1,224 @@
+# One phase of chromium-win.yml: compile for up to ~4.5 h, then hand the tree to the next phase as
+# an artifact of the run. The same promise as chromium-phase.yml: compiled hours are never thrown
+# away. Once the Build step has said how it ended (running, finished or failed), the tree is
+# packed and uploaded whatever else in the job goes wrong, and under a name of its own while the
+# chain is unfinished, so the tree of the last phase that ended is always there to go on from:
+# "Re-run failed jobs" on a phase that died, or a new run with base_run=<this run> after a fix.
+# The guards that end a chain (build.py: no siso state, whole-second mtimes, no progress kept)
+# never stop an upload: verify looks at a tree that is already uploaded, and compile only names
+# its verdict, which the last step turns into a red job.
+name: chromium-win-phase
+
+on:
+  workflow_call:
+    inputs:
+      phase:
+        type: number
+        required: true
+      last:
+        type: boolean
+        default: false
+      mode:
+        type: string
+        required: true
+      budget_minutes:
+        type: string
+        default: ""
+      base_run:
+        type: string
+        default: ""
+      base_name:
+        type: string
+        default: ""
+    outputs:
+      status:
+        value: ${{ jobs.phase.outputs.status }}
+
+permissions: {}
+
+env:
+  TREE: chromium-win-tree-${{ inputs.mode }}
+  BAA_MODE: ${{ inputs.mode }}
+  BAA_PHASE: ${{ inputs.phase }}
+  BAA_LAST: ${{ inputs.last }}
+  BAA_BUDGET: ${{ inputs.budget_minutes }}
+  # Where prepare.py keeps the tree: siso's records hold absolute paths, so every phase has it
+  # here. D: is the runner's empty 150 GB disk.
+  BAA_WIN_ROOT: D:/bw
+  PYTHONUTF8: "1"
+
+jobs:
+  phase:
+    # 2022 and not 2025: it has the empty D:, and its Visual Studio 2022 no longer changes toolset
+    # between two phases. Chromium 160 prefers Visual Studio 2026 and takes 2022.
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    defaults:
+      run:
+        # Git Bash.
+        shell: bash
+    steps:
+      # Before the checkout: Git for Windows would rewrite the patches' line ends, and Chromium's.
+      - name: Prepare Git and Windows
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          echo "PREV_TREE=$TREE-phase$(( BAA_PHASE - 1 ))" >> "$GITHUB_ENV"
+          git config --system core.autocrlf false
+          git config --system core.longpaths true
+          reg add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 1 //f
+          df -h
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner (disk, Windows SDK)
+        run: python chromium/windows/build.py setup
+
+      # base_run was checked by .github/win-base-tree.sh; any other tree is this run's own.
+      - name: Restore tree
+        if: inputs.phase != 1 || inputs.base_run != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.base_name || env.PREV_TREE }}
+          run-id: ${{ inputs.base_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: D:/
+
+      - name: Restore tree checksum
+        if: inputs.phase != 1 || inputs.base_run != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ inputs.base_name || env.PREV_TREE }}.sha256
+          run-id: ${{ inputs.base_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: D:/
+
+      - name: Unpack tree
+        if: inputs.phase != 1 || inputs.base_run != ''
+        run: |
+          cd /d
+          t=$(date +%s)
+          sha256sum -c tree.zip.sha256
+          7z x -y -bso0 -bsp0 tree.zip
+          rm tree.zip tree.zip.sha256
+          echo "- unpack: $(( ($(date +%s) - t) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+          cd "$GITHUB_WORKSPACE"
+          if [ "$BAA_PHASE" = 1 ]; then set -- --new-chain; else set --; fi
+          python chromium/windows/build.py verify "$@"
+
+      - name: Prepare Chromium's sources (phase 1)
+        if: inputs.phase == 1
+        run: |
+          t=$(date +%s)
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r chromium/windows/requirements.txt
+          python chromium/windows/prepare.py tree
+          echo "- sources: $(( ($(date +%s) - t) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+          df -h /d
+
+      - name: Build
+        id: build
+        run: |
+          # Leave 75 min of the 6 h limit to stop siso, and to pack and upload the tree.
+          left=$(( 360*60 - 75*60 - $(date +%s) + JOB_START ))
+          [ -z "$BAA_BUDGET" ] || left=$(( BAA_BUDGET * 60 ))
+          set -- "$BAA_MODE" --seconds "$left"
+          [ "$BAA_PHASE" != 1 ] || set -- "$@" --first
+          [ "$BAA_LAST" != true ] || set -- "$@" --last
+          python chromium/windows/build.py compile "$@"
+
+      - name: Pack engine
+        id: engine
+        if: steps.build.outputs.status == 'finished' && inputs.mode != 'check'
+        run: |
+          BAA_ENGINE_KEY=$(.github/engine-key-win.sh)
+          export BAA_ENGINE_KEY
+          name=baa-win-engine-$BAA_ENGINE_KEY
+          [ "$BAA_MODE" = release ] || name=baa-win-engine-dev-$BAA_ENGINE_KEY
+          python chromium/windows/build.py package "$BAA_MODE" D:/engine
+          cd /d/engine
+          7z a -tzip -mx=5 -bso0 -bsp0 ../engine.zip .
+          cd ..
+          # Consumers check the zip against this, taken from the same run.
+          sha256sum engine.zip | tee engine.zip.sha256
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "- $name sha256: \`$(cut -d' ' -f1 engine.zip.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload engine
+        if: steps.engine.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.engine.outputs.name }}
+          path: D:/engine.zip
+          overwrite: true
+          retention-days: 90
+          compression-level: 0
+
+      - name: Upload engine checksum
+        if: steps.engine.outputs.name != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.engine.outputs.name }}.sha256
+          path: D:/engine.zip.sha256
+          overwrite: true
+          retention-days: 90
+
+      # !cancelled(), not always(): a cancelled job is killed five minutes later, mid-archive.
+      - name: Pack tree
+        id: pack
+        if: ${{ !cancelled() && steps.build.outputs.status != '' }}
+        env:
+          NAME: ${{ steps.build.outputs.name }}
+        run: |
+          t=$(date +%s)
+          cd /d
+          "$GITHUB_WORKSPACE/.github/pack-tree-win.sh" bw
+          ls -lh tree.zip
+          df -h /d
+          name=$TREE; [ "$NAME" = plain ] || name=$TREE-phase$BAA_PHASE
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "- $name: $(du -h tree.zip | cut -f1), packed in $(( ($(date +%s) - t) / 60 )) min" >> "$GITHUB_STEP_SUMMARY"
+
+      # overwrite only ever meets this phase's own earlier attempt ("Re-run failed jobs").
+      - name: Upload tree
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: D:/tree.zip
+          overwrite: true
+          retention-days: ${{ steps.build.outputs.status == 'finished' && 30 || 7 }}
+          compression-level: 0
+
+      - name: Upload tree checksum
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.pack.outputs.name }}.sha256
+          path: D:/tree.zip.sha256
+          overwrite: true
+          retention-days: ${{ steps.build.outputs.status == 'finished' && 30 || 7 }}
+
+      # Without baa_shell.dll the exe is stock Chromium: a page drawn by a sandboxed child, and
+      # out again. Last, so that a red smoke test costs nothing that was built.
+      - name: Smoke test
+        if: steps.engine.outputs.name != ''
+        timeout-minutes: 5
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          powershell -NoProfile -Command "(Get-Item D:/engine/chrome.exe).VersionInfo | Format-List ProductName, ProductVersion"
+          timeout 120 /d/engine/chrome.exe --headless --no-first-run --user-data-dir=D:/smoke \
+            --dump-dom 'data:text/html,<p id=smoke></p><script>smoke.textContent=6*7</script>' > smoke.html || echo "exit $?"
+          cat smoke.html
+          grep -q '<p id="smoke">42</p>' smoke.html
+
+      - name: Fail the build
+        if: ${{ !cancelled() && steps.build.outputs.status == 'failed' }}
+        run: |
+          echo "::error::$BAA_MODE failed (errors in the summary) and its tree is uploaded: a new run goes on from it, with base_run=$GITHUB_RUN_ID (dispatch) or the branch engine-win/$BAA_MODE-<name>-base$GITHUB_RUN_ID"
+          exit 1

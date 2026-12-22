@@ -1,0 +1,231 @@
+# baa's Chromium for Windows x64: chromium/windows builds it natively, in one run of chained
+# phases (chromium-win-phase.yml), as chromium.yml does for macOS. A phase only runs if the one
+# before it is still compiling, so the rest show as skipped.
+# mode=check compiles only //baa and the C++ files the patches touch: the first thing to run, its
+# errors are listed by file in the run's summary. dev is the component build, release the official
+# one; both end in an engine artifact.
+# One run stays on its commit. Each phase uploads its tree under its own name
+# (chromium-win-tree-<mode>-phase<N>, 7 days) and a finished tree takes the plain name (30 days):
+# nothing compiled is dropped, and a run that stopped is gone on from with base_run=<its id>.
+# Do not cancel a chain to push a fix: a cancelled phase cannot pack.
+name: chromium-win
+run-name: chromium-win ${{ inputs.mode || github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, dev, release]
+        default: check
+      base_run:
+        description: "go on from this run's tree (finished or not). Empty: the newest finished tree of this mode and Chromium milestone. none: from scratch"
+        default: ""
+      budget_minutes:
+        description: "test the phase hand-off: compile only this long per phase"
+        default: ""
+  # TEMPORARY, to be removed when this file is on main: GitHub offers workflow_dispatch only for a
+  # workflow on the default branch, and the port stays off main until it is approved. The branch
+  # name is the inputs (.github/win-inputs.sh). Nothing but a push to engine-win/** matches.
+  # With it goes the push case in .github/win-base-tree.sh.
+  push:
+    branches: ["engine-win/**"]
+
+permissions: {}
+
+# One chain per mode, or per engine-win branch, at a time. A waiting run is replaced by a newer
+# one, never a running one cancelled. chromium.yml's group is chromium-<mode>.
+concurrency:
+  group: chromium-win-${{ inputs.mode || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # What fails without a Windows machine fails here, in minutes.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.inputs.outputs.mode }}
+      budget_minutes: ${{ steps.inputs.outputs.budget_minutes }}
+      base_run: ${{ steps.base.outputs.run }}
+      base_name: ${{ steps.base.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the inputs
+        id: inputs
+        env:
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          MODE: ${{ inputs.mode }}
+          BASE_RUN: ${{ inputs.base_run }}
+          BUDGET: ${{ inputs.budget_minutes }}
+        run: |
+          if [ "$EVENT" = push ]; then set -- push "$BRANCH"; else set -- "$EVENT" "$MODE" "$BASE_RUN" "$BUDGET"; fi
+          .github/win-inputs.sh "$@" | tee -a "$GITHUB_OUTPUT"
+      - name: Pick the base tree
+        id: base
+        if: steps.inputs.outputs.base_run != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: chromium-win-tree-${{ steps.inputs.outputs.mode }}
+          BASE_RUN: ${{ steps.inputs.outputs.base_run }}
+        run: |
+          .github/win-base-tree.sh "$GITHUB_REPOSITORY" "$BASE_RUN" "$(cat chromium/helium/chromium_version.txt)" > base.txt
+          cat base.txt >> "$GITHUB_OUTPUT"
+          { echo '- base tree (empty: from scratch):'; cat base.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check that every patch applies
+        run: chromium/windows/check-patches.sh
+
+  phase_01:
+    needs: plan
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 1
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+      base_run: ${{ needs.plan.outputs.base_run }}
+      base_name: ${{ needs.plan.outputs.base_name }}
+
+  phase_02:
+    needs: [plan, phase_01]
+    if: needs.phase_01.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 2
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_03:
+    needs: [plan, phase_02]
+    if: needs.phase_02.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 3
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_04:
+    needs: [plan, phase_03]
+    if: needs.phase_03.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 4
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_05:
+    needs: [plan, phase_04]
+    if: needs.phase_04.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 5
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_06:
+    needs: [plan, phase_05]
+    if: needs.phase_05.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 6
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_07:
+    needs: [plan, phase_06]
+    if: needs.phase_06.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 7
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_08:
+    needs: [plan, phase_07]
+    if: needs.phase_07.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 8
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_09:
+    needs: [plan, phase_08]
+    if: needs.phase_08.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 9
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_10:
+    needs: [plan, phase_09]
+    if: needs.phase_09.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 10
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_11:
+    needs: [plan, phase_10]
+    if: needs.phase_10.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 11
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  phase_12:
+    needs: [plan, phase_11]
+    if: needs.phase_11.outputs.status == 'running'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/chromium-win-phase.yml
+    with:
+      phase: 12
+      last: true
+      mode: ${{ needs.plan.outputs.mode }}
+      budget_minutes: ${{ needs.plan.outputs.budget_minutes }}
+
+  # Room for chromium.yml's privacy job: it needs `xtask bundle` and the privacy test on Windows.
+  # needs: every phase; if: always() && contains(needs.*.outputs.status, 'finished') for release.
