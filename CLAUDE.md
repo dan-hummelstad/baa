@@ -23,7 +23,7 @@ Read PLAN.md first; it is the spec. Sections are referenced as §N.
 - `crates/baa-privacy` switches, prefs, proxy allowlist
 - `crates/baa-web`     BaaCore host (`WebHost` in lib.rs is the contract; UI codes against it)
 - `crates/baa-chromium` the `//baa` test harness: a gpui shell (`spike`) plus `tests/*.expect`, run by `ci.sh` against an engine; engine orchestrator
-- `chromium/baa`, `chromium/patches`: engine orchestrator; `chromium/helium*`: baa's own patch set since 2026-12-07 (Helium's UI patches dropped, no more Helium releases taken); engine orchestrator. `chromium-bump.yml` changes only `chromium_version.txt` and follows every Chrome stable, new milestones included; refreshing the patches it cannot apply is the engine orchestrator's (`.claude/skills/chromium-milestone`)
+- `chromium/baa`, `chromium/patches`, `chromium/helium*`: engine orchestrator. `chromium/helium*` is baa's own patch set (ungoogled-chromium's patches, Helium's privacy core); the name is history, and no Helium release is taken. `chromium-bump.yml` follows every Chrome stable build, new milestones included, and builds it by itself; it changes only `chromium_version.txt`. When it is red, the fix is the engine orchestrator's (`.claude/skills/chromium-patches`)
 - `chromium/vendor`: archives the engine build takes from the repository instead of downloading (uBlock Origin); engine orchestrator. A file here must match its `sha256` in `chromium/helium/deps.ini`
 - `vendor/gpui_apple`  baa-web orchestrator
 - `crates/baa-ui`      GPUI views, theme, motion
