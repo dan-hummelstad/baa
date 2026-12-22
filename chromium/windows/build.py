@@ -198,9 +198,23 @@ def objects(out):
     return found
 
 
-def check_targets(built, files):
-    """The objects of //baa and of the files, and the C++ files Windows does not compile. A header
-    stands for the source beside it."""
+def chrome_labels():
+    """The targets chrome is built from. A patch also changes files of unit tests and of
+    features the patch set turns off, which no build of the browser compiles."""
+    listing = subprocess.run([SRC / "buildtools/win/gn.exe", "desc", "out/Default", "//chrome:chrome",
+                              "deps", "--all"], cwd=SRC, check=True, capture_output=True, text=True)
+    return set(listing.stdout.split())
+
+
+def label(obj):
+    """obj/<the BUILD.gn's folder>/<target>/<file>.obj -> //<folder>:<target>."""
+    parts = obj.split("/")
+    return f"//{'/'.join(parts[1:-2])}:{parts[-2]}"
+
+
+def check_targets(built, files, linked):
+    """The objects of //baa and those the files have in the targets `linked`, and the C++ files
+    Windows does not compile. A header stands for the source beside it."""
     wanted, missing = [], []
     for source, objs in built.items():
         if source.startswith("baa/"):
@@ -210,7 +224,7 @@ def check_targets(built, files):
         if suffix not in (".cc", ".cpp", ".c", ".h"):
             continue
         sources = [stem + s for s in (".cc", ".cpp", ".c")] if suffix == ".h" else [file]
-        objs = [o for s in sources for o in built.get(s, [])]
+        objs = [o for s in sources for o in built.get(s, []) if label(o) in linked]
         wanted += objs
         if not objs:
             missing.append(file)
@@ -325,8 +339,8 @@ def report(errors, outputs, lines):
         text += [f"- {line}: `{message}`" for line, message in found[:8]]
         text += [f"- and {len(found) - 8} more"] if len(found) > 8 else []
         text.append("")
-    if outputs and not errors:
-        first = next(i for i, line in enumerate(lines) if FAILED.match(line))
+    first = next((i for i, line in enumerate(lines) if FAILED.match(line)), None)
+    if first is not None and not errors:
         text += ["```", *(line[:500] for line in lines[first:first + 40]), "```"]
     text.append("<details><summary>failed outputs</summary>\n")
     text += [f"- `{name}`" for name in outputs[:300]]
@@ -339,9 +353,9 @@ def targets_of_check():
     windows_patches(ROOT / "patches")
     patches = [ROOT / "patches" / p for p in series(ROOT / "patches/series")]
     patches += [HELIUM / "patches" / p for p in series(HELIUM / "patches/series")]
-    wanted, missing = check_targets(objects(OUT), touched(patches))
+    wanted, missing = check_targets(objects(OUT), touched(patches), chrome_labels())
     summary(f"check: {len(wanted)} objects, {sum(o.startswith('obj/baa/') for o in wanted)} of "
-            f"them //baa's own. {len(missing)} patched C++ files have none on Windows.")
+            f"them //baa's own. {len(missing)} patched C++ files have none in chrome on Windows.")
     print("\n".join(["not compiled on Windows:", *missing]), flush=True)
     if not wanted:
         fail("nothing to check: no object of //baa or of a patched file in the ninja files")
@@ -388,8 +402,14 @@ def compile_(mode, seconds, first, last):
     code, interrupted, seen, steps = run_batches(targets, "1" if mode == "release" else "0", seconds)
 
     errors, outputs = failures(seen)
+    # siso ended run 51176696429 with "0 remaining" and none of //baa's objects compiled.
+    absent = [] if mode != "check" or interrupted else [
+        t for t in targets if t not in outputs and not (OUT / t).exists()]
+    outputs += absent
     previous = int(REMAINING.read_text()) if REMAINING.exists() else None
-    status, why, remaining = verdict(code, interrupted, outputs, steps, previous, last)
+    status, why, remaining = verdict(code or bool(absent), interrupted, outputs, steps, previous, last)
+    if absent:
+        why = f"{len(absent)} objects were asked for and are not there (first: {absent[0]})"
     # The plain name is what the next run picks by itself: a finished tree, and for check one with
     # errors too. First of all, so that nothing below can lose it.
     done = status == "finished" or (mode == "check" and status == "failed")

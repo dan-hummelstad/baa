@@ -97,14 +97,16 @@ class Check(Temp):
             "obj/chrome/app.ninja":
                 "build obj/chrome/app/main.obj: cxx ../../chrome/app/main_win.cc || y\n"
                 "build obj/chrome/a/hooked.obj: cxx ../../chrome/a/hooked.cc || y\n"
+                "build obj/chrome/unit_tests/hooked_unittest.obj: cxx ../../chrome/a/hooked_unittest.cc || y\n"
                 "build obj/chrome/a/gen.obj: cxx gen/chrome/a/gen.cc || y\n",
             "obj/gone.ninja": "build obj/baa/gone.obj: cxx ../../baa/gone.cc\n",
             "p.patch": "--- a/chrome/app/main_win.cc\n+++ b/chrome/app/main_win.cc\t2026\n+x\n"
-                       "+++ b/chrome/a/hooked.h\n+++ b/chrome/a/mac.cc\n+++ b/chrome/BUILD.gn\n+++ /dev/null\n"})
+                       "+++ b/chrome/a/hooked.h\n+++ b/chrome/a/mac.cc\n+++ b/chrome/BUILD.gn\n+++ /dev/null\n"
+                       "+++ b/chrome/a/hooked_unittest.cc\n"})
         files = build.touched([self.dir / "p.patch"])
-        wanted, missing = build.check_targets(build.objects(self.dir), files)
+        wanted, missing = build.check_targets(build.objects(self.dir), files, {"//chrome:a", "//chrome:app"})
         self.assertEqual(wanted, ["obj/baa/baa/app.obj", "obj/chrome/a/hooked.obj", "obj/chrome/app/main.obj"])
-        self.assertEqual(missing, ["chrome/a/mac.cc"])
+        self.assertEqual(missing, ["chrome/a/hooked_unittest.cc", "chrome/a/mac.cc"])
 
     def test_batches_fit_a_windows_command_line(self):
         targets = [f"obj/{'x' * 90}/{i}.obj" for i in range(1000)]
@@ -224,6 +226,14 @@ class Compile(Temp):
             self.assertEqual(self.compile([stopped], "check"), ["status=running", "name=phase"])
         # The second batch counts too.
         self.assertEqual((self.dir / "remaining.txt").read_text(), "8")
+
+    def test_a_check_wants_every_object_it_asked_for(self):
+        with mock.patch.object(build, "targets_of_check", return_value=["obj/baa/a.obj", "obj/b.obj"]):
+            write(self.dir / "src/out/Default", {"obj/b.obj": ""})
+            self.assertEqual(self.compile([(0, False, ["ok"], 1)], "check"), ["status=failed", "name=plain"])
+            self.assertIn("1 objects were asked for and are not there (first: obj/baa/a.obj)", self.summary.read_text())
+            write(self.dir / "src/out/Default", {"obj/baa/a.obj": ""})
+            self.assertEqual(self.compile([(0, False, ["ok"], 1)], "check"), ["status=finished", "name=plain"])
 
     def test_no_time_left_hands_the_tree_on(self):
         self.assertEqual(self.compile([], seconds=5), ["status=running", "name=phase"])
