@@ -22,21 +22,22 @@ pub struct MainLoop {
 }
 
 thread_local! {
-    static MAIN_LOOP: OnceCell<MainLoop> = const { OnceCell::new() };
+    static MAIN_LOOP: OnceCell<&'static MainLoop> = const { OnceCell::new() };
 }
 
 /// Gives this thread's message loop to `main_loop`. Call it before `Application::run`.
 pub fn set_main_loop(main_loop: MainLoop) {
-    MAIN_LOOP.with(|l| assert!(l.set(main_loop).is_ok(), "the main loop is already set"));
+    MAIN_LOOP.with(|l| assert!(l.set(Box::leak(Box::new(main_loop))).is_ok(), "the main loop is already set"));
 }
 
-pub(crate) fn with_main_loop<R>(f: impl FnOnce(&MainLoop) -> R) -> Option<R> {
-    MAIN_LOOP.with(|l| l.get().map(f))
+pub(crate) fn main_loop() -> Option<&'static MainLoop> {
+    MAIN_LOOP.with(|l| l.get().copied())
 }
 
 pub(crate) fn quit_main_loop() {
-    if with_main_loop(|l| (l.quit)()).is_none() {
-        unsafe { PostQuitMessage(0) };
+    match main_loop() {
+        Some(main_loop) => (main_loop.quit)(),
+        None => unsafe { PostQuitMessage(0) },
     }
 }
 

@@ -8,11 +8,11 @@ use windows::{
     Win32::{
         Foundation::{HWND, POINT},
         Graphics::Gdi::ClientToScreen,
-        UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+        UI::WindowsAndMessaging::*,
     },
 };
 
-use super::native::View;
+use super::native::{scale_of, View};
 use crate::MenuItem;
 
 thread_local! {
@@ -70,7 +70,7 @@ pub(super) fn popup(view: *mut View, x: f32, y: f32, items: &[MenuItem]) -> Opti
     let mut tags = Vec::new();
     let menu = build(items, &mut tags).inspect_err(|error| log::error!("menu: {error}")).ok()?;
     let picked = unsafe {
-        let scale = GetDpiForWindow(view) as f32 / USER_DEFAULT_SCREEN_DPI as f32;
+        let scale = scale_of(view);
         let mut at = POINT { x: (x * scale).round() as i32, y: (y * scale).round() as i32 };
         let _ = ClientToScreen(view, &mut at);
         // The top-level window owns it: a page's own may be destroyed while the menu is open.

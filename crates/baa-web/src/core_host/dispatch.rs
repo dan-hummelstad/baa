@@ -293,9 +293,8 @@ impl Dispatch {
         let live = self.tabs.borrow().get(&tab).map(|l| (l.shared.clone(), l.page.clone()));
         let Some((shared, page)) = live else { return };
         let view_changed = shared.container.swap_page(snapshot.view);
-        #[cfg(target_os = "macos")]
         if view_changed {
-            shared.drag.take();
+            shared.mouse.forget_drag();
         }
         if let Some(page) = page {
             self.queue(move |cx| {

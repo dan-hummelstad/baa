@@ -230,19 +230,19 @@ fn a_held_drag_keeps_its_target_until_the_release(cx: &mut TestAppContext) {
     let (_, vcx) = cx.add_window_view(|_, _| Shows(page.clone()));
     vcx.run_until_parked();
     let at = gpui::point(gpui::px(20.), gpui::px(20.));
-    shared.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
+    shared.mouse.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
 
     vcx.simulate_mouse_move(at, Some(gpui::MouseButton::Left), gpui::Modifiers::none());
-    let held = shared.drag.take();
+    let held = shared.mouse.drag.take();
     assert!(held.is_some(), "a drag tick with nothing to forward keeps the target");
-    shared.drag.set(held);
+    shared.mouse.drag.set(held);
     vcx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
-    assert!(shared.drag.take().is_none(), "the release ends the drag");
+    assert!(shared.mouse.drag.take().is_none(), "the release ends the drag");
 
     // No button down: the release was missed, and the next move ends it.
-    shared.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
+    shared.mouse.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
     vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
-    assert!(shared.drag.take().is_none());
+    assert!(shared.mouse.drag.take().is_none());
 }
 
 #[cfg(target_os = "macos")]
@@ -256,10 +256,10 @@ fn a_drag_target_is_dropped_with_its_view(cx: &mut TestAppContext) {
     let page = env.page_with_view(old, cx);
     let shared = page.read_with(cx, |page, _| page.shared.clone());
     assert!(native::is_inside(shared.container.page(), unsafe { &*widget }));
-    shared.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
+    shared.mouse.drag.set(unsafe { objc2::rc::Retained::retain(widget) });
 
     env.state(env.tab_of(&page, cx), &State { view: new as usize, ..Default::default() });
-    assert!(shared.drag.take().is_none(), "the swap forgets it");
+    assert!(shared.mouse.drag.take().is_none(), "the swap forgets it");
     assert!(!native::is_inside(shared.container.page(), unsafe { &*widget }));
     // A widget Chromium replaces inside the same page view (no swap) fails the check too.
     unsafe {
