@@ -66,6 +66,7 @@ grep -nE '##\[error\]' <scratch>/failed.log | cut -c1-300
 | `phase_01`, "Prepare Helium sources" | source prep or `gn gen`: a file a script or a patch expects is gone, or a GN arg Chromium removed | the last lines of that step. No tree was uploaded, and little was lost | 4 |
 | `phase_NN`, "Build" | compile or link | the first `FAILED:`. The `##[error]` lines stop 12 lines after it, often before the compiler's message: read on in the log (`grep -n -A60 'FAILED:'`) | 4 |
 | `phase_NN`, another step, or "The runner has lost communication" | the runner died | nothing to fix: `gh run rerun <run> --failed` goes on from the phase before | done |
+| a phase is `cancelled` and no job failed ("The job was not acquired by Runner") | GitHub had no macOS runner | nothing to fix: the bot's next run builds the branch again by itself, on that run's tree. Sooner: `gh workflow run chromium-bump.yml --ref main` | done |
 | `phase_01`, "Pick base tree" or "Unpack tree" | the base run's tree expired or is damaged | start it by hand on another base (6) | 6 |
 | `privacy` | the engine works, and contacts a host outside `baa_privacy::PROXY_ALLOWLIST` | the hosts in the job's log | 4 |
 | `land` | the engine is good and could not be put on `main` | the `::error::` line | 6 |
