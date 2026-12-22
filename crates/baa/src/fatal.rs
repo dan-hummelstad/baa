@@ -87,7 +87,6 @@ fn alert(message: &str, data_dir: &Path) {
     }
 }
 
-/// Blocks until the user dismisses it.
 #[cfg(target_os = "windows")]
 fn alert(message: &str, data_dir: &Path) {
     use windows::{
