@@ -33,7 +33,7 @@ class BuildPropsCodeSignConfig(CodeSignConfig):
 
     @property
     def version(self):
-        return '156.0.8078.79'
+        return '160.0.8195.45'
 
     @property
     def base_bundle_id(self):
