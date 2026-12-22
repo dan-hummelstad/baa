@@ -10,7 +10,7 @@ This prevents trk:148 (phishing) and trk:149 (malware).
 Also disables Safe Browsing incident reporting and its opt-in UI.
 --- a/chrome/browser/safe_browsing/incident_reporting/incident_report_uploader_impl.cc
 +++ b/chrome/browser/safe_browsing/incident_reporting/incident_report_uploader_impl.cc
-@@ -29,7 +29,7 @@
+@@ -29,7 +29,7 @@ namespace safe_browsing {
  namespace {
  
  const char kSbIncidentReportUrl[] =
@@ -21,7 +21,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
      kSafeBrowsingIncidentTrafficAnnotation =
 --- a/chrome/browser/safe_browsing/incident_reporting/incident_reporting_service.cc
 +++ b/chrome/browser/safe_browsing/incident_reporting/incident_reporting_service.cc
-@@ -301,12 +301,8 @@
+@@ -301,12 +301,8 @@ IncidentReportingService::UploadContext:
  IncidentReportingService::UploadContext::~UploadContext() = default;
  
  // static
@@ -38,7 +38,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  IncidentReportingService::IncidentReportingService(
 --- a/chrome/browser/safe_browsing/safe_browsing_service.cc
 +++ b/chrome/browser/safe_browsing/safe_browsing_service.cc
-@@ -421,11 +421,7 @@
+@@ -424,11 +424,7 @@ SafeBrowsingUIManager* SafeBrowsingServi
        chrome::ChromeUINewTabURLAsGURL());
  }
  
@@ -53,7 +53,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
    return safe_browsing::GetSBProtocolConfig();
 --- a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
 +++ b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
-@@ -27,11 +27,11 @@
+@@ -27,11 +27,11 @@ namespace {
  // For malware interstitial pages, we link the problematic URL to Google's
  // diagnostic page.
  const char kSbDiagnosticUrl[] =
@@ -69,7 +69,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
    UMA_HISTOGRAM_BOOLEAN("SafeBrowsing.Pref.Extended.SecurityInterstitial",
 --- a/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
 +++ b/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
-@@ -63,8 +63,7 @@
+@@ -63,8 +63,7 @@ ChromeSafeBrowsingBlockingPageFactory::C
        Profile::FromBrowserContext(web_contents->GetBrowserContext());
    // Create appropriate display options for this blocking page.
    PrefService* prefs = profile->GetPrefs();

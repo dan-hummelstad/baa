@@ -1,6 +1,6 @@
 --- a/components/crash/core/app/crash_reporter_client.cc
 +++ b/components/crash/core/app/crash_reporter_client.cc
-@@ -145,19 +145,10 @@
+@@ -147,19 +147,10 @@ void CrashReporterClient::GetSanitizatio
  }
  #endif
  
@@ -24,7 +24,7 @@
  bool CrashReporterClient::ShouldRateLimitUploads() {
 --- a/components/crash/core/app/crashpad.cc
 +++ b/components/crash/core/app/crashpad.cc
-@@ -249,19 +249,11 @@
+@@ -251,19 +251,11 @@ void DestroyCrashpadClient() {
  #if !BUILDFLAG(IS_CHROMEOS)
  namespace {
  

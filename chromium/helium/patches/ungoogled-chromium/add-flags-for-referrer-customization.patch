@@ -1,6 +1,6 @@
 --- a/chrome/browser/ungoogled_flag_entries.h
 +++ b/chrome/browser/ungoogled_flag_entries.h
-@@ -108,4 +108,16 @@
+@@ -100,4 +100,16 @@
       "Enable themes in Incognito mode",
       "Allows themes to override Google's built-in Incognito theming. ungoogled-chromium flag.",
       kOsDesktop, SINGLE_VALUE_TYPE("enable-incognito-themes")},
@@ -52,7 +52,7 @@
  #include "services/network/public/cpp/weak_wrapper_shared_url_loader_factory.h"
  #include "services/network/public/cpp/web_sandbox_flags.h"
  #include "services/network/public/mojom/fetch_api.mojom.h"
-@@ -4470,10 +4471,13 @@ void RenderFrameImpl::FinalizeRequestInt
+@@ -4472,10 +4473,13 @@ void RenderFrameImpl::FinalizeRequestInt
  
    request.SetHasUserGesture(frame_->HasTransientUserActivation());
  

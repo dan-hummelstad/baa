@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/tabs/tab_dialog_manager.cc
 +++ b/chrome/browser/ui/tabs/tab_dialog_manager.cc
-@@ -118,6 +118,11 @@
+@@ -120,6 +120,11 @@ gfx::Rect GetModalDialogBounds(views::Wi
      views::Widget* const host_widget =
          BrowserElementsViews::From(host_browser_window)
              ->GetPrimaryWindowWidget();
@@ -12,7 +12,7 @@
      gfx::Rect dialog_screen_bounds =
          dialog_bounds +
          host_widget->GetClientAreaBoundsInScreen().OffsetFromOrigin();
-@@ -306,14 +311,28 @@
+@@ -315,14 +320,28 @@ std::unique_ptr<views::Widget> TabDialog
    CHECK_EQ(ui::mojom::ModalType::kChild, delegate->GetModalType(),
             base::NotFatalUntil::M162);
    views::Widget* host = GetHostWidget();
@@ -43,7 +43,7 @@
  }
  
  void TabDialogManager::ShowDialog(views::Widget* widget,
-@@ -360,8 +379,18 @@
+@@ -369,8 +388,18 @@ void TabDialogManager::ShowDialog(views:
    // window) is painted as active. This prevents a background browser window
    // from becoming foreground on showing the dialog.
    views::Widget* const host_widget = GetHostWidget();
@@ -64,7 +64,7 @@
      widget_->Show();
    } else {
      widget->ShowInactive();
-@@ -463,13 +492,15 @@
+@@ -472,13 +501,15 @@ void TabDialogManager::UpdateModalDialog
    auto* host_widget = GetHostWidget();
    const gfx::Size size = widget_->GetRootView()->GetPreferredSize({});
  

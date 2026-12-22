@@ -1,6 +1,6 @@
 --- a/chrome/installer/mac/signing/parts.py
 +++ b/chrome/installer/mac/signing/parts.py
-@@ -258,6 +258,22 @@ async def sign_chrome(paths, config, sig
+@@ -212,6 +212,22 @@ async def sign_chrome(paths, config, sig
      _sanity_check_version_keys(paths, parts)
  
      if sign_framework:
@@ -25,7 +25,7 @@
          # signed below. Note that unless a framework has multiple versions
 --- a/chrome/installer/mac/signing/pipeline.py
 +++ b/chrome/installer/mac/signing/pipeline.py
-@@ -775,6 +775,17 @@ async def sign_all(
+@@ -897,6 +897,17 @@ async def sign_all(
                  )
                  _staple_chrome(notary_paths.replace_work(dest_dir), dist_config)
  
@@ -45,7 +45,7 @@
              await asyncio.wait_for(
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -72,7 +72,7 @@ declare_args() {
+@@ -73,7 +73,7 @@ declare_args() {
    # launch because certain entitlements are tied to the official Google code
    # signing identity. If `include_branded_entitlements` is set to false, these
    # entitlements will be skipped.
@@ -54,7 +54,7 @@
  }
  
  assert(!is_ios, "Chromium/iOS shouldn't use anything in //chrome")
-@@ -790,9 +790,7 @@ if (is_win) {
+@@ -809,9 +809,7 @@ if (is_win) {
  
    compile_entitlements("entitlements") {
      entitlements_templates = [ "app/app-entitlements.plist" ]
@@ -103,7 +103,7 @@
          return None
 --- a/chrome/installer/mac/signing/model.py
 +++ b/chrome/installer/mac/signing/model.py
-@@ -421,7 +421,8 @@ class Distribution(object):
+@@ -459,7 +459,8 @@ class Distribution(object):
                      profile_basename = '{}_{}'.format(
                          profile_basename, this.app_name_fragment
                      )
