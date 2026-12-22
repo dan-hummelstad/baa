@@ -1,9 +1,9 @@
 // chrome.tabGroups <-> baa folders (PLAN-m3.md 2.4). A group's key is the app's
 // folder key, or NextId() | 1<<63 for a group something else made.
-// The app's groups are ephemeral: Chrome's saved-tab-group service skips them,
-// so nothing piles up in the profile across launches and no BrowserView is
-// reached for. A group an extension makes is marked ephemeral when first seen
-// here, which is before the service's own OnTabGroupAdded runs.
+// The app's groups are never announced to Chrome's saved-tab-group service, so
+// nothing piles up in the profile across launches and no BrowserView is reached
+// for. A group an extension makes is marked ephemeral when first seen here,
+// which is before the service's own OnTabGroupAdded runs.
 
 #include <algorithm>
 #include <optional>
@@ -88,8 +88,7 @@ void GroupsTabGrouped(TabStripModel* model,
     return;
   }
   if (g_applying) {
-    // Chrome 159 dropped AddToNewGroup's is_ephemeral; the app's own group is
-    // marked here instead, before the saved-tab-group service sees it.
+    // Ephemeral keeps the group out of session and tab restore.
     if (new_group) {
       model->group_model()->GetTabGroup(*new_group)->SetIsEphemeral(true);
     }
@@ -173,7 +172,9 @@ void baa_tab_set_group(BaaTabId tab_id, uint64_t key, const char* title_c) {
         model->AddToExistingGroup({index}, id);
       }
     } else {
-      id = model->AddToNewGroup({index});
+      // Not AddToNewGroup: since Chrome 159 it announces the group to the
+      // saved-tab-group service, which no longer skips ephemeral ones.
+      model->AddToGroupForRestore({index}, id);
       baa::Entries().push_back({key, id});
     }
     const tab_groups::TabGroupVisualData* old =
