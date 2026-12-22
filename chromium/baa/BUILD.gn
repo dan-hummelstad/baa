@@ -61,6 +61,18 @@ source_set("baa") {
     "//skia",
     "//url",
   ]
+  if (is_win) {
+    sources += [ "platform_win.cc" ]
+    deps += [
+      "//chrome/browser/lifetime",
+      "//components/keep_alive_registry",
+      "//components/startup_metric_utils/common:constants",
+      "//ui/aura",
+      "//ui/display",
+      "//ui/views",
+      "//ui/views/controls/webview",
+    ]
+  }
   if (is_mac) {
     sources += [
       "app_mac.mm",

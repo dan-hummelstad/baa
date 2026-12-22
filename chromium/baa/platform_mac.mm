@@ -10,6 +10,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/sys_string_conversions.h"
 #import "chrome/browser/chrome_browser_application_mac.h"
+#include "chrome/browser/shell_integration.h"
 #include "components/input/native_web_keyboard_event.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/l10n/l10n_util_mac.h"
@@ -24,6 +25,10 @@ void* HostViewOf(content::WebContents* contents) {
   return (__bridge void*)contents->GetNativeView().GetNativeNSView();
 }
 
+void FocusPage(content::WebContents* contents) {
+  contents->Focus();
+}
+
 void* OsEventOf(const input::NativeWebKeyboardEvent& event) {
   return (__bridge void*)event.os_event.Get();
 }
@@ -34,6 +39,10 @@ std::string MenuLabel(const std::u16string& label) {
 
 void CancelQuit() {
   chrome_browser_application_mac::CancelTerminate();
+}
+
+void AskToBeDefaultBrowser() {
+  shell_integration::SetAsDefaultBrowser();
 }
 
 gfx::NativeWindow WindowOf(gfx::NativeView view) {

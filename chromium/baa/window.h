@@ -1,5 +1,5 @@
-// baa::Window, the BrowserWindow of every baa Browser. Only window.cc and
-// app_mac.mm (the hook) include this.
+// baa::Window, the BrowserWindow of every baa Browser. Only window.cc,
+// app.cc (the hook) and the platform files include this.
 #ifndef BAA_WINDOW_H_
 #define BAA_WINDOW_H_
 
@@ -31,6 +31,8 @@
 #include "components/user_education/common/new_badge/new_badge_controller.h"
 #include "components/web_modal/web_contents_modal_dialog_host.h"
 #include "ui/base/mojom/window_show_state.mojom-forward.h"
+#include "ui/gfx/geometry/rect.h"
+#include "url/gurl.h"
 
 class ExtensionsContainer;
 class LocationBarTesting;

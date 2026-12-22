@@ -141,7 +141,7 @@ BaaProfile* AliveProfile(BaaProfile* profile) {
 BaaProfile* baa_profile_open(const char* dir_name) {
   std::string name = dir_name ? dir_name : "";
   if (!g_browser_process || !g_browser_process->profile_manager() ||
-      baa_is_quitting() || name.empty() || name.find('/') != std::string::npos ||
+      baa_is_quitting() || name.empty() || name.find_first_of("/\\:") != std::string::npos ||
       name.find("..") != std::string::npos) {
     return nullptr;
   }

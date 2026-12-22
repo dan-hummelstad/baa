@@ -162,19 +162,19 @@ void baa_tab_set_group(BaaTabId tab_id, uint64_t key, const char* title_c) {
   baa::g_applying = true;
   if (key == 0) {
     if (current) {
-      model->RemoveFromGroup({index});
+      model->RemoveFromGroup(std::vector<int>{index});
     }
   } else {
     std::optional<baa::Entry> known = baa::ByKey(key, model);
     tab_groups::TabGroupId id = known ? known->id : tab_groups::TabGroupId::GenerateNew();
     if (known) {
       if (current != id) {
-        model->AddToExistingGroup({index}, id);
+        model->AddToExistingGroup(std::vector<int>{index}, id);
       }
     } else {
       // Not AddToNewGroup: since Chrome 159 it announces the group to the
       // saved-tab-group service, which no longer skips ephemeral ones.
-      model->AddToGroupForRestore({index}, id);
+      model->AddToGroupForRestore(std::vector<int>{index}, id);
       baa::Entries().push_back({key, id});
     }
     const tab_groups::TabGroupVisualData* old =
