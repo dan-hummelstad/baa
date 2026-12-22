@@ -13,6 +13,7 @@
 #include "base/strings/sys_string_conversions.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ui/views/tab_contents/baa_context_menu_hook.h"
+#include "components/lens/lens_features.h"
 #include "components/renderer_context_menu/render_view_context_menu_base.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/context_menu_params.h"
@@ -64,6 +65,14 @@ void Flatten(ui::MenuModel* model, int depth, std::vector<Row>& rows) {
     int command = model->GetCommandIdAt(i);
     // The emoji panel needs a window of ours that does not exist.
     if (command == IDC_CONTENT_CONTEXT_EMOJI) {
+      continue;
+    }
+    // The Lens overlay CHECKs for a side panel, which our window does not have.
+    if (lens::features::IsLensOverlayEnabled() &&
+        (command == IDC_CONTENT_CONTEXT_LENS_REGION_SEARCH ||
+         command == IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE ||
+         command == IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE ||
+         command == IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME)) {
       continue;
     }
     if (type == ui::MenuModel::TYPE_SEPARATOR) {
