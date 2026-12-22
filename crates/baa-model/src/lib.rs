@@ -9,6 +9,7 @@ mod group;
 pub mod group_name;
 pub mod import;
 pub mod live;
+mod os;
 mod permission;
 mod settings;
 mod store;
@@ -16,6 +17,7 @@ mod tolerant;
 
 pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
 pub use group::Entry;
+pub use os::{data_dir, hidden};
 pub use permission::{Permission, PermissionState};
 pub use settings::{
     Account, ChromeStyle, Claude, Cookies, DevToolsDock, ExternalLinks, GroupSettings, Https, PageScheme, Preload,

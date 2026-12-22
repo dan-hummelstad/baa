@@ -89,7 +89,8 @@ const GECKO: &[(&str, &str, &str)] =
 /// from baa is listed with its default profile, [`Source::denied`]. Reads files, so not for
 /// the main thread: macOS may ask the user before it answers.
 pub fn sources() -> Vec<Source> {
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) else {
+    // Git's shell sets HOME on Windows too, to wherever the user likes.
+    let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) else {
         return Vec::new();
     };
     sources_in(&home.join(if cfg!(windows) { "AppData" } else { "Library/Application Support" }))
