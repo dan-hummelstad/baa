@@ -47,6 +47,10 @@ jobs:
     permissions:
       contents: read
       actions: read
+    defaults:
+      run:
+        # Named, so that it runs with pipefail.
+        shell: bash
     outputs:
       mode: ${{ steps.inputs.outputs.mode }}
       budget_minutes: ${{ steps.inputs.outputs.budget_minutes }}

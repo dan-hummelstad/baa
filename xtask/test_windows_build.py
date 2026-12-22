@@ -210,6 +210,17 @@ class Compile(Temp):
         self.assertEqual(self.compile([(1, False, lines, 2)]), ["status=failed", "name=phase"])
         self.assertIn("**a.cc** (1)\n- 1: `bad`", self.summary.read_text())
 
+    def test_check_goes_on_after_a_batch_with_errors_and_stops_when_the_time_is_up(self):
+        lines = ['FAILED: 1 "./obj/baa/a.obj" CXX //baa', "../../baa/a.cc(1,1): error: bad"]
+        two = [f"obj/baa/{'x' * 20_000}{i}.obj" for i in range(2)]
+        with mock.patch.object(build, "targets_of_check", return_value=two):
+            self.assertEqual(self.compile([(1, False, lines, 2), (0, False, [], 0)], "check"),
+                             ["status=failed", "name=plain"])
+            stopped = 1, True, ["9s Build Failure: 5 done, 0 failed, 7 remaining - 1/s"], 0
+            self.assertEqual(self.compile([stopped], "check"), ["status=running", "name=phase"])
+        # The second batch counts too.
+        self.assertEqual((self.dir / "remaining.txt").read_text(), "8")
+
     def test_no_time_left_hands_the_tree_on(self):
         self.assertEqual(self.compile([], seconds=5), ["status=running", "name=phase"])
 
