@@ -22,7 +22,11 @@ pub(crate) fn profile_dir(root: &Path, id: ProfileId) -> PathBuf {
 /// registrations are copied there and the extensions work as in Chrome.
 /// (Apple's iCloud Passwords host cannot: macOS only lets Chrome and Edge
 /// start it.)
+/// On Windows they are in the registry, and Chromium reads Google Chrome's keys itself.
 pub fn share_native_messaging_hosts(root: &Path) {
+    if cfg!(target_os = "windows") {
+        return;
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let support = home.join("Library/Application Support");
     let sources: Vec<PathBuf> = [

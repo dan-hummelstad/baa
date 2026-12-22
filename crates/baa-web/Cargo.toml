@@ -24,5 +24,21 @@ block2 = "0.6"
 # dlopen/dlsym for BaaCore.
 libc = "0.2"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+# Holes for the pages, and gpui in Chromium's message loop.
+gpui_windows.workspace = true
+raw-window-handle = "0.6"
+# The version gpui uses.
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_Controls",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

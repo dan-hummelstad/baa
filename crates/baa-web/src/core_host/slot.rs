@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 use gpui::{
     relative, App, Bounds, DispatchPhase, Element, ElementId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior,
-    InspectorElementId, IntoElement, LayoutId, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollWheelEvent,
-    Style, Window,
+    InspectorElementId, IntoElement, LayoutId, MouseDownEvent, Pixels, Style, Window,
 };
+#[cfg(target_os = "macos")]
+use gpui::{MouseMoveEvent, MouseUpEvent, ScrollWheelEvent};
 
 use super::{native, Shared};
 
@@ -81,22 +82,31 @@ impl Element for PageSlot {
         window: &mut Window,
         _: &mut App,
     ) {
-        let radius = (self.corner_radius * window.scale_factor()).round() as usize;
-        if let Some(hole) = native::punch_buffer(radius, self.square_corners) {
-            window.paint_surface(bounds, hole);
-        }
+        native::punch(window, bounds, self.corner_radius, self.square_corners);
 
-        // gpui hit-tests (overlays drawn over the page keep the mouse); the
-        // page gets the original NSEvent, so Chromium sees real clicks,
-        // trackpad phases and momentum. A drag stays with the view it started on.
         let (shared, hit, focus) = (self.shared.clone(), hitbox.clone(), self.focus_handle.clone());
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hit.is_hovered(window) {
+                #[cfg(target_os = "macos")]
                 shared.drag.set(native::forward_current_event(shared.container.page(), None));
                 window.focus(&focus, cx);
                 shared.run(|core, tab| (core.tab_focus)(tab));
             }
         });
+        #[cfg(target_os = "macos")]
+        self.forward_mouse(hitbox, window);
+        // Windows gives the page its mouse; the container only learns what is over it.
+        #[cfg(target_os = "windows")]
+        self.shared.container.follow(hitbox, &self.focus_handle, window);
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl PageSlot {
+    /// gpui hit-tests (overlays drawn over the page keep the mouse); the
+    /// page gets the original NSEvent, so Chromium sees real clicks,
+    /// trackpad phases and momentum. A drag stays with the view it started on.
+    fn forward_mouse(&self, hitbox: &Hitbox, window: &mut Window) {
         let (shared, hit) = (self.shared.clone(), hitbox.clone());
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
             if phase != DispatchPhase::Bubble {

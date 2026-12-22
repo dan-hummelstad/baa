@@ -1,7 +1,7 @@
-//! BaaCore's C ABI (`chromium/baa/baa.h`), loaded with dlopen like Chrome's
+//! BaaCore's C ABI (`chromium/baa/baa.h`), looked up at run time like Chrome's
 //! own launcher does, so cargo never links against the Chromium build.
 
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr};
 
 pub const ABI_VERSION: c_int = 18;
 
@@ -314,9 +314,25 @@ pub struct Callbacks {
     ),
 }
 
+/// `BaaWinLoop`.
+#[cfg(target_os = "windows")]
+#[repr(C)]
+pub struct WinLoop {
+    /// Gets each `MSG*` the loop takes; true: it is not translated or dispatched.
+    pub pre_translate: extern "C" fn(*mut c_void, *mut c_void) -> bool,
+    /// Once, when Chrome is up and before the first message.
+    pub started: extern "C" fn(*mut c_void),
+}
+
 /// Every function of `baa.h`. Plain data, so tests build one from fakes.
 pub struct Core {
     pub install_app: extern "C" fn(c_int, *const *const c_char, *const Callbacks, *mut c_void),
+    /// Runs Chrome's main, and the message loop, on this thread.
+    #[cfg(target_os = "windows")]
+    pub run: extern "C" fn(*const WinLoop, *mut c_void) -> c_int,
+    /// Asks Chrome to quit; `run` returns once it has. Chromium's loop ignores `WM_QUIT`.
+    #[cfg(target_os = "windows")]
+    pub quit: extern "C" fn(),
     pub exit_code: extern "C" fn() -> c_int,
     /// ⌘Q is closing every tab: a leave-site question would wait on nobody.
     pub is_quitting: extern "C" fn() -> bool,
@@ -409,32 +425,55 @@ unsafe fn fn_ptr<F: Copy>(ptr: *mut c_void) -> F {
 /// Loads `../Frameworks/BaaCore.framework` next to the executable. Call it
 /// first in `main`: PartitionAlloc installs its malloc zone when the framework
 /// loads, which is only safe while the process has one thread.
-pub fn load() -> &'static Core {
+#[cfg(target_os = "macos")]
+fn engine() -> impl Fn(&CStr) -> *mut c_void {
     let exe = std::env::current_exe().expect("executable path");
     let path = exe.parent().expect("executable directory").join("../Frameworks/BaaCore.framework/BaaCore");
-    let c_path = CString::new(path.to_str().expect("UTF-8 path")).unwrap();
+    let c_path = std::ffi::CString::new(path.to_str().expect("UTF-8 path")).unwrap();
+    let handle = unsafe { libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    if handle.is_null() {
+        let error = unsafe { CStr::from_ptr(libc::dlerror()) }.to_string_lossy();
+        panic!("dlopen {}: {error}", path.display());
+    }
+    move |name| unsafe { libc::dlsym(handle, name.as_ptr()) }
+}
+
+/// The `chrome.dll` that baa's exe has already loaded: a name without a path loads nothing here.
+#[cfg(target_os = "windows")]
+fn engine() -> impl Fn(&CStr) -> *mut c_void {
+    use windows::{
+        core::{w, PCSTR},
+        Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
+    };
+    let module = unsafe { GetModuleHandleW(w!("chrome.dll")) }
+        .unwrap_or_else(|error| panic!("chrome.dll is not loaded: baa_shell.dll must be started by baa's own exe ({error})"));
+    move |name| unsafe { GetProcAddress(module, PCSTR(name.as_ptr().cast())) }.map_or(std::ptr::null_mut(), |f| f as *mut c_void)
+}
+
+/// The engine's functions. Panics, with what to tell the user, when it is missing or another version.
+pub fn load() -> &'static Core {
+    let engine = engine();
     unsafe {
-        let handle = libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
-        if handle.is_null() {
-            let error = CStr::from_ptr(libc::dlerror()).to_string_lossy();
-            panic!("dlopen {}: {error}", path.display());
-        }
         let sym = |name: &CStr| -> *mut c_void {
-            let f = libc::dlsym(handle, name.as_ptr());
+            let f = engine(name);
             assert!(!f.is_null(), "BaaCore lacks {name:?}");
             f
         };
         let version: extern "C" fn() -> c_int = fn_ptr(sym(c"baa_abi_version"));
         assert_eq!(version(), ABI_VERSION, "BaaCore ABI mismatch");
         macro_rules! core {
-            ($($field:ident),* $(,)?) => {
-                Core { $($field: fn_ptr(sym(
+            ($($(#[$cfg:meta])? $field:ident),* $(,)?) => {
+                Core { $($(#[$cfg])? $field: fn_ptr(sym(
                     CStr::from_bytes_with_nul(concat!("baa_", stringify!($field), "\0").as_bytes()).unwrap()
                 ))),* }
             };
         }
         Box::leak(Box::new(core!(
             install_app,
+            #[cfg(target_os = "windows")]
+            run,
+            #[cfg(target_os = "windows")]
+            quit,
             exit_code,
             is_quitting,
             profile_open,

@@ -12,7 +12,6 @@ use std::{
 };
 
 use gpui::{AsyncApp, Context, WeakEntity};
-use objc2::runtime::AnyObject;
 
 use super::{
     ffi::{self, Callbacks, Core, Profile, TabId, TabState},
@@ -294,6 +293,7 @@ impl Dispatch {
         let live = self.tabs.borrow().get(&tab).map(|l| (l.shared.clone(), l.page.clone()));
         let Some((shared, page)) = live else { return };
         let view_changed = shared.container.swap_page(snapshot.view);
+        #[cfg(target_os = "macos")]
         if view_changed {
             shared.drag.take();
         }
@@ -440,13 +440,11 @@ pub(super) fn callbacks() -> Callbacks {
         unsafe { &*(ctx as *const Dispatch) }
     }
     extern "C" fn key(_: *mut c_void, event: *mut c_void, after_page: bool) -> bool {
-        let event = event.cast::<AnyObject>();
+        let event = event.cast::<native::View>();
         if !after_page {
             return native::offer_key_equivalent(event);
         }
-        // Editing shortcuts the page left alone go to the page's view as edit
-        // actions: no Chrome window or menu behind it would run them.
-        native::edit_action(event).is_some_and(native::send_edit_action)
+        native::run_edit_action(event)
     }
     extern "C" fn tab_created(
         ctx: *mut c_void,

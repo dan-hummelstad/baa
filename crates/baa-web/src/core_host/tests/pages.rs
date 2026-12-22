@@ -158,6 +158,16 @@ fn chrome_gets_user_flags_our_switches_and_no_urls() {
     assert_eq!(own.iter().filter(|a| a.starts_with("--user-data-dir=")).collect::<Vec<_>>(), ["--user-data-dir=/mine"]);
 }
 
+/// Chrome would take our own switches, which come later, for URLs.
+#[cfg(target_os = "windows")]
+#[test]
+fn an_argument_that_ends_the_switches_is_dropped() {
+    let args: Vec<String> = ["baa", "--", "--Single-Argument", "--proxy-server=p"].map(Into::into).into();
+    let argv = chrome_argv(&args, Path::new("C:\\data"));
+    assert_eq!(argv[1..3], ["--proxy-server=p", "--no-startup-window"]);
+}
+
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn a_replaced_view_is_swapped_in_inside_the_callback(cx: &mut TestAppContext) {
     let env = Env::new(cx);
@@ -173,6 +183,31 @@ fn a_replaced_view_is_swapped_in_inside_the_callback(cx: &mut TestAppContext) {
     page.read_with(cx, |page, _| assert_eq!(page.shared.container.page(), new));
 }
 
+/// The page's window must not take a click meant for a prompt drawn over it.
+#[cfg(target_os = "windows")]
+#[gpui::test]
+fn the_mouse_is_the_pages_only_where_nothing_is_over_it(cx: &mut TestAppContext) {
+    struct Shows(Entity<CorePage>);
+    impl Render for Shows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use gpui::{InteractiveElement, ParentElement, Styled};
+            let prompt = div().absolute().top_0().left_0().size(gpui::px(50.)).occlude();
+            div().size_full().relative().child(self.0.clone()).child(prompt)
+        }
+    }
+    let env = Env::new(cx);
+    let page = env.page(1, "https://a.test", cx);
+    let shared = page.read_with(cx, |page, _| page.shared.clone());
+    assert!(shared.container.is_covered(), "before the page is laid out");
+    let (_, vcx) = cx.add_window_view(|_, _| Shows(page.clone()));
+    vcx.run_until_parked();
+    for (at, covered) in [(80., false), (20., true), (80., false)] {
+        vcx.simulate_mouse_move(gpui::point(gpui::px(at), gpui::px(at)), None, gpui::Modifiers::none());
+        assert_eq!(shared.container.is_covered(), covered, "at {at}");
+    }
+}
+
+#[cfg(target_os = "macos")]
 /// gpui re-sends a held drag every 16 ms from a timer, with no NSEvent behind it (as every
 /// simulated event here). The drag's target must outlive those, or the page never hears the
 /// release: a dragged map stays held, and a click that moved a pixel never clicks.
@@ -210,6 +245,7 @@ fn a_held_drag_keeps_its_target_until_the_release(cx: &mut TestAppContext) {
     assert!(shared.drag.take().is_none());
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn a_drag_target_is_dropped_with_its_view(cx: &mut TestAppContext) {
     let env = Env::new(cx);
@@ -241,6 +277,7 @@ fn a_tab_chrome_closed_lets_go_of_its_view_at_once(cx: &mut TestAppContext) {
     let seen = events(&page, cx);
 
     (env.callbacks.tab_closed)(env.ctx(), tab, ffi::CLOSED_BY_CHROME);
+    #[cfg(target_os = "macos")]
     assert!(superview(view).is_null());
     page.read_with(cx, |page, _| assert!(page.shared.container.page().is_null()));
     cx.run_until_parked();
@@ -260,7 +297,9 @@ fn a_quit_or_the_apps_own_close_releases_the_view_without_a_closed_event(cx: &mu
         QUITTING.with(|q| q.set(reason == ffi::CLOSED_BY_QUIT));
         (env.callbacks.tab_closed)(env.ctx(), env.tab_of(&page, cx), reason);
         cx.run_until_parked();
+        #[cfg(target_os = "macos")]
         assert!(superview(view).is_null());
+        page.read_with(cx, |page, _| assert!(page.shared.container.page().is_null()));
         assert!(seen.borrow().is_empty(), "no Closed: a quit keeps the tab in the session, and the UI knows what it closed");
         assert_eq!(env.tab_of(&page, cx), 0);
     }

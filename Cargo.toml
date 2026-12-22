@@ -22,6 +22,7 @@ repository = "https://github.com/dan-hummelstad/baa"
 # workspace; bump it in one place.
 gpui = { git = "https://github.com/zed-industries/zed", rev = "ef075910c99ce2c8fd07da4174e7c3bb71513f35" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "ef075910c99ce2c8fd07da4174e7c3bb71513f35", features = ["font-kit", "runtime_shaders"] }
+gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "ef075910c99ce2c8fd07da4174e7c3bb71513f35", default-features = false }
 baa-ui = { path = "crates/baa-ui" }
 baa-web = { path = "crates/baa-web" }
 baa-model = { path = "crates/baa-model" }

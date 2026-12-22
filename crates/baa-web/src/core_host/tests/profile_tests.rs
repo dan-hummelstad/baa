@@ -32,6 +32,8 @@ fn deleting_a_profile_leaves_every_tab_to_chromes_report(cx: &mut TestAppContext
     for tab in [tab, other_tab, 0x9000] {
         (env.callbacks.tab_closed)(env.ctx(), tab, ffi::CLOSED_BY_APP);
     }
+    page.read_with(cx, |page, _| assert!(page.shared.container.page().is_null()));
+    #[cfg(target_os = "macos")]
     assert!(superview(view).is_null());
     assert!(env.dispatch.tabs.borrow().is_empty());
     cx.run_until_parked();
