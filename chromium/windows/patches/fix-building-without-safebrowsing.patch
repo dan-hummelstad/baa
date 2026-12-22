@@ -1,0 +1,40 @@
+# chrome/browser/safe_browsing has no sources left, and a Windows static library needs one.
+# The pref read here is gone with ungoogled-chromium's remove-unused-preferences-fields.patch.
+# Not taken from the original: what only makes up for pruned message tables (build.py keeps those)
+# and safe_browsing_mode (flags.gn sets it).
+# From ungoogled-chromium's Windows patches (BSD-3-Clause, chromium/helium/LICENSE.ungoogled_chromium),
+# as Helium carries them for Chromium 159.
+
+--- a/chrome/browser/safe_browsing/BUILD.gn
++++ b/chrome/browser/safe_browsing/BUILD.gn
+@@ -7,6 +7,9 @@ import("//components/safe_browsing/build
+ import("//extensions/buildflags/buildflags.gni")
+ 
+ static_library("safe_browsing") {
++  if (is_win) {
++    sources = [ "safe_browsing_dummy.cc" ]
++  }
+   if (false) {
+   public = [
+     "interstitials/chrome_controller_client.h",
+--- /dev/null
++++ b/chrome/browser/safe_browsing/safe_browsing_dummy.cc
+@@ -0,0 +1,3 @@
++#ifndef __safe_browsing_dummy__
++#define __safe_browsing_dummy__
++#endif
+--- a/chrome/browser/signin/signin_util_win.cc
++++ b/chrome/browser/signin/signin_util_win.cc
+@@ -286,12 +286,6 @@ bool IsGCPWUsedInOtherProfile(Profile* p
+ }
+ 
+ void SigninWithCredentialProviderIfPossible(Profile* profile) {
+-  // This flow is used for first time signin through credential provider. Any
+-  // subsequent signin for the credential provider user needs to go through
+-  // reauth flow.
+-  if (profile->GetPrefs()->GetBoolean(prefs::kSignedInWithCredentialProvider))
+-    return;
+-
+   std::wstring cred_provider_gaia_id;
+   std::wstring cred_provider_email;
+ 

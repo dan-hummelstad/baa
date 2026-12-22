@@ -1,0 +1,2 @@
+# generate_resources.py scales the icons with it. The runner's Python is 3.12 on x64.
+pillow==11.3.0 --hash=sha256:a6444696fce635783440b7f7a9fc24b3ad10a9ea3f0ab66c5905be1c19ccf17d
