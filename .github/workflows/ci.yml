@@ -90,6 +90,8 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # Patched in from vendor/, so not a workspace member.
+      - run: cargo test -p gpui_windows
       - run: cargo rustc -p baa --lib --crate-type cdylib --release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
