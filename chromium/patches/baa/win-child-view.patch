@@ -1,0 +1,92 @@
+--- a/ui/views/widget/desktop_aura/desktop_window_tree_host_win.cc
++++ b/ui/views/widget/desktop_aura/desktop_window_tree_host_win.cc
+@@ -301,6 +301,11 @@
+     // menus, bubbles) to inherit display affinity and proper z-order stacking.
+     parent_hwnd = params.context->GetHost()->GetAcceleratedWidget();
+   }
++  // baa: a page's view (//baa, platform_win.cc) has no aura parent. A child window needs a parent
++  // at birth; the embedding app gives it the real one.
++  if (!parent_hwnd && params.child) {
++    parent_hwnd = HWND_MESSAGE;
++  }
+ 
+   remove_standard_frame_ = params.remove_standard_frame;
+   has_non_client_view_ = Widget::RequiresNonClientView(params.type);
+--- a/ui/views/win/hwnd_message_handler.cc
++++ b/ui/views/win/hwnd_message_handler.cc
+@@ -954,7 +954,23 @@
+   }
+ }
+ 
++// baa: a page is a child window in the embedding app's own. Windows never activates a child, so for
++// one of these having the keyboard is being active: focus in and out is reported as activation,
++// which is what gives and takes the page's focus.
++static bool BaaIsChild(HWND hwnd) {
++  return ::GetWindowLong(hwnd, GWL_STYLE) & WS_CHILD;
++}
++
++static bool BaaHoldsWindow(HWND hwnd, HWND other) {
++  return other && (other == hwnd || ::IsChild(hwnd, other));
++}
++
+ void HWNDMessageHandler::Activate() {
++  if (BaaIsChild(hwnd())) {
++    // Also activates the window it is in.
++    ::SetFocus(hwnd());
++    return;
++  }
+   if (IsMinimized()) {
+     notify_restore_on_activate_ = true;
+     ::ShowWindow(hwnd(), SW_RESTORE);
+@@ -1000,6 +1016,9 @@
+ }
+ 
+ bool HWNDMessageHandler::IsActive() const {
++  if (BaaIsChild(hwnd())) {
++    return BaaHoldsWindow(hwnd(), ::GetFocus());
++  }
+   return ::GetActiveWindow() == hwnd();
+ }
+ 
+@@ -2478,6 +2497,13 @@
+   if (!IsHeadless()) {
+     delegate_->HandleNativeBlur(focused_window);
+   }
++  if (BaaIsChild(hwnd()) && delegate_->CanActivate() &&
++      !BaaHoldsWindow(hwnd(), focused_window)) {
++    delegate_->HandleActivationChanged(false);
++    if (IsDestroyed()) {
++      return;
++    }
++  }
+   SetMsgHandled(FALSE);
+ }
+ 
+@@ -2512,6 +2538,13 @@
+   }
+   if (::GetWindowLong(hwnd(), GWL_EXSTYLE) & WS_EX_NOACTIVATE) {
+     return MA_NOACTIVATE;
++  }
++  if (BaaIsChild(hwnd()) && !IsActive()) {
++    // baa: a click gives the keyboard to a top-level window only.
++    ::SetFocus(hwnd());
++    if (IsDestroyed()) {
++      return MA_ACTIVATE;
++    }
+   }
+   SetMsgHandled(FALSE);
+   return MA_ACTIVATE;
+@@ -3115,6 +3148,13 @@
+   if (!IsHeadless()) {
+     delegate_->HandleNativeFocus(last_focused_window);
+   }
++  if (BaaIsChild(hwnd()) && delegate_->CanActivate() &&
++      !BaaHoldsWindow(hwnd(), last_focused_window)) {
++    delegate_->HandleActivationChanged(true);
++    if (IsDestroyed()) {
++      return;
++    }
++  }
+   SetMsgHandled(FALSE);
+ }
+ 
