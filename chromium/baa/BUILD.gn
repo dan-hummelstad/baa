@@ -44,6 +44,7 @@ source_set("baa") {
     "//components/input",
     "//components/omnibox/browser",
     "//components/javascript_dialogs",
+    "//components/lens:features",
     "//components/permissions",
     "//components/renderer_context_menu",
     "//components/web_modal",
