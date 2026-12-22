@@ -17,6 +17,7 @@ baa/widevine-opt-in.patch
 baa/no-helium-onboarding.patch
 baa/target-url-hook.patch
 baa/open-popup-hook.patch
+baa/ephemeral-groups-not-saved.patch
 baa/win-shell-loader.patch
 baa/win-exe-name.patch
 baa/win-user-data-dir.patch
