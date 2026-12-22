@@ -53,7 +53,8 @@ pub fn pid(stream: &UnixStream) -> Option<i32> {
             None,
         )
     };
-    (failed == 0 && written == size_of::<u32>() as u32 && pid != 0).then_some(pid as i32)
+    // `written` is not checked: Windows leaves it 0 for this ioctl (microsoft/WSL#4676).
+    (failed == 0 && pid != 0).then_some(pid as i32)
 }
 
 pub fn exe(pid: i32) -> Option<PathBuf> {

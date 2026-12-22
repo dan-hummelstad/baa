@@ -39,18 +39,21 @@ pub fn single_instance(dir: &Path, urls: &[String]) -> Option<File> {
 // front". On macOS, LaunchServices (`open`, default-browser clicks) goes through on_open_urls
 // instead; this covers launching the binary directly. On Windows it is the only way in.
 fn forward(dir: &Path, urls: &[String]) {
-    match connect(&dir.join("ipc.sock")).and_then(|stream| {
-        #[cfg(windows)]
-        if let Some(pid) = peer::pid(&stream) {
-            // SAFETY: no preconditions. The user started this process, so Windows lets it, and
-            // not the baa that runs, say who may come to the front.
-            unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid as u32) }.ok();
-        }
-        hand_over(&stream, urls)
-    }) {
+    match try_forward(dir, urls) {
         Ok(()) => eprintln!("baa is already running on {}; handed over {} URL(s). Quit it to start this copy.", dir.display(), urls.len()),
         Err(e) => eprintln!("baa is already running but did not answer: {e}"),
     }
+}
+
+fn try_forward(dir: &Path, urls: &[String]) -> io::Result<()> {
+    let stream = connect(&dir.join("ipc.sock"))?;
+    #[cfg(windows)]
+    if let Some(pid) = peer::pid(&stream) {
+        // SAFETY: no preconditions. The user started this process, so Windows lets it, and
+        // not the baa that runs, say who may come to the front.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid as u32) }.ok();
+    }
+    hand_over(&stream, urls)
 }
 
 fn hand_over(mut to: impl io::Write, urls: &[String]) -> io::Result<()> {
@@ -243,7 +246,8 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded();
         listen(&dir, tx);
         let mut next = |urls: &[String]| {
-            forward(&dir, urls);
+            // Not `forward`: a hand-over that failed would leave the wait below without an end.
+            try_forward(&dir, urls).unwrap();
             // The accept thread has them a moment after `forward` returns.
             (0..urls.len().max(1)).map(|_| gpui::block_on(rx.next()).unwrap()).collect::<Vec<_>>()
         };
