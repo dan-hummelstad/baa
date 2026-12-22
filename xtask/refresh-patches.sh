@@ -67,17 +67,18 @@ fetch() {
 
 # 0: applied as written. 1: applied, at other line numbers. 2: rejects or fuzz.
 apply() {
-  local f flags=(-p1 --forward --no-backup-if-mismatch -d "$R" -i "$PWD/$1")
+  # --verbose: without it this Mac's patch says nothing of an offset or of fuzz.
+  local f flags=(-p1 --verbose --forward --no-backup-if-mismatch -d "$R" -i "$PWD/$1")
   sed -n 's|^--- a/||p' "$1" | while read -r f; do
     [ -e "$R/$f" ] || fetch "$f" 2> /dev/null || echo "  not in this Chromium: $f"
   done
-  if patch "${flags[@]}" --fuzz=0 --dry-run > "$T/out" 2>&1 && ! grep -q offset "$T/out"; then
+  if patch "${flags[@]}" --fuzz=0 --dry-run > "$T/out" 2>&1 && ! grep -q '(offset' "$T/out"; then
     patch "${flags[@]}" --fuzz=0 > /dev/null
     return 0
   fi
   # The build's own flags (utils/patches.py), so nothing it accepts is called a reject here.
   patch "${flags[@]}" --ignore-whitespace > "$T/out" 2>&1 < /dev/null || return 2
-  ! grep -q fuzz "$T/out" || return 2
+  ! grep -q 'with fuzz' "$T/out" || return 2
   return 1
 }
 
@@ -111,7 +112,7 @@ go() {
     apply "$p" || rc=$?
     if [ $rc = 2 ]; then
       echo "STOPPED at $p"
-      cat "$T/out"
+      grep -E '^(Patching|Hunk|[0-9]+ out of)|^No such' "$T/out" | grep -v 'succeeded at [0-9]*\.$'
       echo "Fix it in $R, delete the .rej files, then: xtask/refresh-patches.sh save"
       exit 1
     fi
@@ -148,14 +149,14 @@ case "${1:-}" in
     p=${2:?a patch}
     before=$(entry "$p" -1)
     if [ -n "$before" ]; then
-      to=$(tree log --format='%H %s' | awk -v s="patch $before" 'substr($0, 42) == s { print $1; exit }')
+      to=$(tree log --format='%H %s' | awk -v s="patch $before" 'substr($0, 42) == s && !n++ { print $1 }')
       [ -n "$to" ] || die "the tree is not that far yet: go"
     else
       to=$(tree rev-list --max-parents=0 HEAD)
     fi
     tree reset -q --hard "$to"
     tree clean -qfdx
-    [ ! -e "$p" ] || apply "$p" || cat "$T/out"
+    [ ! -e "$p" ] || apply "$p" || grep -E '^(Patching|Hunk|[0-9]+ out of)' "$T/out"
     echo "at $p: edit $R, then: xtask/refresh-patches.sh save" ;;
   fetch) shift; fetch "$@" ;;
   *) sed -nE '2,/^set /{/^#/s/^# ?//p;}' "$0" ;;
