@@ -31,6 +31,10 @@ Read first: `CLAUDE.md` (security invariants), the header of `.github/workflows/
 - Never force-push, no merge commits, and nothing under
   `chromium/{helium,helium-macos,patches,baa,vendor}` goes to `main` by hand: without its engine it
   breaks `main`. The land job puts it there.
+- A bot branch carries no commit that changes `.github/workflows`: the land job pushes with the
+  workflow token, which GitHub does not let change workflow files, so the engine would build and
+  then not land. Such a change goes to `main` first, by hand (it is outside the engine's key), as
+  the same commit: the land job's rebase then drops the branch's copy.
 - Do not run `crates/baa-chromium/ci.sh`, the app, or any GUI check.
 - Nothing from this work is sent upstream: no pull request, no issue.
 
@@ -260,7 +264,24 @@ so run what can find the fault here:
 4. `autoninja -k 0` on the targets that failed, on their neighbours (every WebUI `build_ts`) and on
    `//baa`, in that tree. `-k 0` goes on after an error, so one run shows them all.
 
-<!-- local prep commands: filled in by the integrator -->
+```sh
+chromium/local-check.sh                          # 3: source prep, gn gen with the dev and the release args
+chromium/local-check.sh baa:baa chrome/browser/resources/settings:build_ts     # 4: and these targets
+chromium/local-check.sh chrome                   # everything that compiles: two to three hours on an M4
+```
+
+It works in its own tree, `/Users/Shared/hb-check`, and leaves the dev tree alone. The first run of a
+Chromium version downloads it (30 GB, most of an hour). Every run starts with about ten silent
+minutes (the copy of that download), then source prep. After a fix, run it again: only what the
+fix changed compiles. Read the result with
+`grep -n -A30 '^FAILED:' <log>`; the last line of a clean run is siso's summary with no `failed`.
+
+- `chrome:packed_resources` is nearly the whole build (V8's snapshot is a resource). For WebUI
+  only, name the page's `build_ts` and `lint_ts` targets.
+- ANGLE's Metal shaders need Xcode's Metal Toolchain. Without it that one step fails
+  (`cannot execute tool 'metal'`) and what links against ANGLE is skipped: not a fault of the
+  sources. The user installs it (`xcodebuild -downloadComponent MetalToolchain`), not you.
+- Delete `/Users/Shared/hb-check` when the bump has landed: it is 60 GB and nothing else uses it.
 
 This is a component build. It proves that sources compile, not that the official build links.
 
