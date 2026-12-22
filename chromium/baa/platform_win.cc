@@ -152,10 +152,8 @@ class PageHost : public content::WebContentsObserver, public views::WidgetObserv
     }
   }
 
-  // content::WebContentsObserver:
   void WebContentsDestroyed() override;
 
-  // views::WidgetObserver:
   void OnWidgetVisibilityChanged(views::Widget*, bool) override { FollowVisibility(); }
   void OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) override {
     PlaceWatchers().Notify(web_contents()->GetNativeView());
