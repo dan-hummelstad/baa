@@ -85,22 +85,34 @@ const CHROMIUM_VERSION: &str = include_str!("../../../chromium/helium/chromium_v
 
 /// Help → Report a Problem's issue text: versions and where the log is, nothing from the
 /// user's browsing; they read and send it themselves.
-pub(crate) fn problem_body(macos: &str) -> String {
+const OS: &str = if cfg!(target_os = "macos") { "macOS" } else { "Windows" };
+const LOG: &str = if cfg!(target_os = "macos") { "~/Library/Logs/baa/baa.log" } else { r"%LOCALAPPDATA%\baa\baa.log" };
+
+pub(crate) fn problem_body(os_version: &str) -> String {
     format!(
-        "Describe what happened and what you expected:\n\n\n---\nbaa {}\nChromium {}\nmacOS {}\n\nbaa's log is at ~/Library/Logs/baa/baa.log. Read it before attaching it: it can name sites you visited.\n",
+        "Describe what happened and what you expected:\n\n\n---\nbaa {}\nChromium {}\n{OS} {}\n\nbaa's log is at {LOG}. Read it before attaching it: it can name sites you visited.\n",
         env!("CARGO_PKG_VERSION"),
         CHROMIUM_VERSION.trim(),
-        macos.trim(),
+        os_version.trim(),
     )
 }
 
-pub(crate) fn problem_url(macos: &str) -> String {
-    format!("https://github.com/dan-hummelstad/baa/issues/new?title=&body={}", encode(&problem_body(macos)))
+pub(crate) fn problem_url(os_version: &str) -> String {
+    format!("https://github.com/dan-hummelstad/baa/issues/new?title=&body={}", encode(&problem_body(os_version)))
 }
 
-fn macos_version() -> String {
-    std::process::Command::new("/usr/bin/sw_vers")
-        .arg("-productVersion")
+fn os_version() -> String {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut sw_vers = std::process::Command::new("/usr/bin/sw_vers");
+        sw_vers.arg("-productVersion");
+        sw_vers
+    } else {
+        // `ver` is built into cmd and prints "Microsoft Windows [Version 10.0.26100.1]".
+        let mut ver = baa_model::hidden("cmd");
+        ver.args(["/c", "ver"]);
+        ver
+    };
+    command
         .output()
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -112,7 +124,7 @@ impl<H: WebHost> Browser<H> {
     /// Opens the prefilled issue in a tab of the front normal window, where the user is signed
     /// in to GitHub; baa wrote the URL, so it is the user's own load.
     pub(crate) fn report_problem(&mut self, cx: &mut Context<Self>) {
-        let url = problem_url(&macos_version());
+        let url = problem_url(&os_version());
         cx.defer(move |cx| {
             let Some(w) = crate::front_window::<H>(cx).or_else(|| crate::open_window::<H>(false, cx)) else { return };
             w.update(cx, |b, window, cx| {
@@ -374,7 +386,7 @@ mod tests {
         assert!(body.contains(&format!("baa {}\n", env!("CARGO_PKG_VERSION"))));
         assert!(body.contains(&format!("Chromium {}\n", CHROMIUM_VERSION.trim())));
         assert!(!CHROMIUM_VERSION.trim().is_empty());
-        assert!(body.contains("macOS 15.1\n") && body.contains("~/Library/Logs/baa/baa.log") && body.contains("Read it before attaching"));
+        assert!(body.contains(&format!("{OS} 15.1\n")) && body.contains(LOG) && body.contains("Read it before attaching"));
         let url = problem_url("15.1");
         let (base, body) = url.split_once("&body=").unwrap();
         assert_eq!(base, "https://github.com/dan-hummelstad/baa/issues/new?title=");
