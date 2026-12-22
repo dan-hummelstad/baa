@@ -1,8 +1,6 @@
 // Downloads: one observer per profile, one per in-progress item.
 // PLAN-chromium-phase4.md step 4.
 
-#import <Cocoa/Cocoa.h>
-
 #include <map>
 #include <memory>
 #include <string>

@@ -64,7 +64,7 @@ void Keep(base::WeakPtr<content::WebContents> contents,
 }
 
 void OnSwipe(void* view, int phase, bool forward, double amount) {
-  BaaTab* tab = TabForWidgetView(view);
+  BaaTab* tab = TabForWidgetView(gfx::NativeView((__bridge NSView*)view));
   content::WebContents* contents = ContentsOf(tab);
   if (!contents || !TabAnnounced(tab)) {
     return;

@@ -1,8 +1,6 @@
 // BaaTab: the registry, its lifecycle and every baa_tab_* call.
 // PLAN-chromium-phase3.md "baa::Tab".
 
-#import <Cocoa/Cocoa.h>
-
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -125,7 +123,7 @@ struct BaaTab : content::WebContentsObserver,
     state.url = url.c_str();
     state.title = title.c_str();
     state.favicon_url = icon.c_str();
-    state.view = (__bridge void*)wc->GetNativeView().GetNativeNSView();
+    state.view = baa::HostViewOf(wc);
     state.loading = wc->IsLoading();
     state.can_go_back = wc->GetController().CanGoBack();
     state.can_go_forward = wc->GetController().CanGoForward();
@@ -355,11 +353,11 @@ BaaTab* TabFor(content::WebContents* contents) {
   return nullptr;
 }
 
-BaaTab* TabForWidgetView(void* ns_view) {
+BaaTab* TabForWidgetView(gfx::NativeView view) {
   for (auto& value : Registry()) {
     content::WebContents* wc = value->web_contents();
     content::RenderWidgetHostView* rwhv = wc ? wc->GetRenderWidgetHostView() : nullptr;
-    if (rwhv && (__bridge void*)rwhv->GetNativeView().GetNativeNSView() == ns_view) {
+    if (rwhv && rwhv->GetNativeView() == view) {
       return value.get();
     }
   }
@@ -466,7 +464,7 @@ void BaaTab::TryReport(const GURL& url, bool force) {
   baa::ShowPendingDialogsOf(this);
 }
 
-// ---- window.mm entry points ----------------------------------------------------
+// ---- window.cc entry points ----------------------------------------------------
 
 namespace baa {
 

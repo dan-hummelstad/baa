@@ -15,6 +15,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/gfx/native_ui_types.h"
 
 class ExtensionsContainer;
 class Profile;
@@ -30,22 +31,23 @@ namespace baa {
 const BaaCallbacks& Callbacks();
 void* CallbackContext();
 
-// app_mac.mm: the one-time installs (termination watch, window hook, context
+// app.cc: the one-time installs (termination watch, window hook, context
 // menu hook, app-modal factory). Idempotent; called once Chrome is up.
 void EnsureStarted();
-void InstallContextMenuHook();  // menu.mm
-void InstallPipHook();          // media.mm
+int RunChrome();  // app.cc: Chrome's main with baa_install_app's argv; returns at shutdown
+void InstallContextMenuHook();  // menu.cc
+void InstallPipHook();          // media.cc
 void InstallAppModalFactory();  // dialogs: after Chrome installed its own
 void InstallSwipeHook();        // swipe.mm: patches/baa/history-swipe-hook.patch
-void InstallTargetUrlHook();    // window.mm: patches/baa/target-url-hook.patch
-void InstallOpenPopupHook();    // extensions.mm: patches/baa/open-popup-hook.patch
+void InstallTargetUrlHook();    // window.cc: patches/baa/target-url-hook.patch
+void InstallOpenPopupHook();    // extensions.cc: patches/baa/open-popup-hook.patch
 // swipe.mm: a picture of what `contents` shows now, for a later swipe back or
 // forward to it; and dropping a closing page's pictures.
 void KeepPicture(content::WebContents* contents);
 void ForgetPictures(content::WebContents* contents);
-BaaTab* TabForWidgetView(void* ns_view);  // tab.mm: null if not a baa page
+BaaTab* TabForWidgetView(gfx::NativeView view);  // tab.cc: null if not a baa page
 
-// ---- tab.mm and profile.mm: handles and lookups the other files share. A BaaTab is any page
+// ---- tab.cc and profile.cc: handles and lookups the other files share. A BaaTab is any page
 // the app shows: a tab in a Browser, a popup, a DevTools front-end.
 // Tab ids, asks, downloads and tab-group keys share one counter; ids are never reused.
 uint64_t NextId();
@@ -81,42 +83,42 @@ bool DevtoolsDocking();  // a kDevtoolsFront insertion is in progress
 
 // A page that is not in a tab strip. `close` destroys what holds the contents.
 BaaTab* CreateBareTab(content::WebContents* contents, base::OnceClosure close);
-void ReapplyColorSchemes(Profile* profile);  // tab.mm: after the profile's choice changed
+void ReapplyColorSchemes(Profile* profile);  // tab.cc: after the profile's choice changed
 void CloseTabsOf(Profile* profile);  // baa_profile_close: every page of it, now
 void BareTabClosedByChrome(BaaTab* tab);
 void CloseBareTabsForQuit();
-void DestroyAllPopups();  // extensions.mm: now, with their WebContents
+void DestroyAllPopups();  // extensions.cc: now, with their WebContents
 void SendTabState(BaaTab* tab);
 
-// ---- dialogs.mm
+// ---- dialogs.cc
 void AttachDialogs(content::WebContents* wc);
 // A tab that left our windows: pending dialogs answer "no", Chrome's come back.
 void ReturnDialogsToChrome(BaaTab* tab, content::WebContents* wc);
 void ShowPendingDialogsOf(BaaTab* tab);  // asked before the app knew the tab
 
-// ---- asks.mm: Chrome's own dialogs drawn by the app
+// ---- asks.cc: Chrome's own dialogs drawn by the app
 void InstallDialogHooks();  // the g_baa_* hooks of patches/baa/dialog-hooks.patch
 void AttachTabDialogs(content::WebContents* wc);  // the hung-page prompt
 void RestoreTabDialogs(content::WebContents* wc);
 
-// ---- permissions.mm / menu.mm / devtools.mm
+// ---- permissions.cc / menu.cc / devtools.cc
 void AttachPermissions(content::WebContents* wc);
 // Back to Chrome's own prompt (a tab that left our windows).
 void RestoreChromePermissions(content::WebContents* wc);
 void ForgetDevtoolsOf(BaaTab* tab);
 
-// cdp.mm: the tab's DevTools session leaves its host (the tab closes, or its
+// cdp.cc: the tab's DevTools session leaves its host (the tab closes, or its
 // contents are swapped). With `tell`, waiting commands get error replies and
 // the app gets Baa.detached.
 void DetachCdp(uint64_t tab, bool tell);
-// media.mm: the tab's media session is reported by `media` from Watch to Unwatch.
+// media.cc: the tab's media session is reported by `media` from Watch to Unwatch.
 void WatchMedia(uint64_t tab, content::WebContents* wc);
 void UnwatchMedia(uint64_t tab);
-// codes.mm: the tab's one-time-code fields are reported by `code_field` from Watch to Unwatch.
+// codes.cc: the tab's one-time-code fields are reported by `code_field` from Watch to Unwatch.
 void WatchCodes(uint64_t tab, content::WebContents* wc);
 void UnwatchCodes(uint64_t tab);
 
-// downloads.mm: observes a profile's DownloadManager for as long as it lives
+// downloads.cc: observes a profile's DownloadManager for as long as it lives
 // (BaaProfile owns one).
 class DownloadWatch : public content::DownloadManager::Observer {
  public:
@@ -129,17 +131,17 @@ class DownloadWatch : public content::DownloadManager::Observer {
   raw_ptr<content::DownloadManager> manager_;
 };
 
-// accounts.mm: a regular profile's cookies, for shared accounts, from open
+// accounts.cc: a regular profile's cookies, for shared accounts, from open
 // until close (an incognito one is never watched).
 void WatchAccounts(BaaProfile* owner, Profile* profile);
 void UnwatchAccounts(BaaProfile* owner);
 
-// extensions.mm: `extensions_changed` for a profile, from open until close. Unwatch also drops
+// extensions.cc: `extensions_changed` for a profile, from open until close. Unwatch also drops
 // the profile's pending re-enable prompts.
 void WatchExtensions(BaaProfile* owner, Profile* profile);
 void UnwatchExtensions(BaaProfile* owner);
 
-// window.mm -> tab.mm: what the window's tab strip observer found.
+// window.cc -> tab.cc: what the window's tab strip observer found.
 void OnTabInserted(TabStripModel* model,
                    tabs::TabInterface* tab,
                    int index,
@@ -149,7 +151,7 @@ void OnTabReplaced(tabs::TabInterface* tab, content::WebContents* new_contents);
 // Reports a key to the app. Synchronous.
 bool OfferKey(const input::NativeWebKeyboardEvent& event, bool after_page);
 
-// window.mm: Browser queries and teardown.
+// window.cc: Browser queries and teardown.
 bool IsOurBrowser(BrowserWindowInterface* browser);
 // A Browser whose window was asked to close (it is on its way out).
 bool BrowserIsClosing(BrowserWindowInterface* browser);
@@ -160,11 +162,11 @@ void DestroyBrowsersOf(Profile* profile);
 // would skip baa's destructor and free with the wrong size (a PartitionAlloc trap
 // in official builds, at every window close).
 struct DeleteExtensionsContainer {
-  void operator()(ExtensionsContainer* container) const;  // extensions.mm
+  void operator()(ExtensionsContainer* container) const;  // extensions.cc
 };
 using ExtensionsContainerPtr = std::unique_ptr<ExtensionsContainer, DeleteExtensionsContainer>;
-ExtensionsContainerPtr MakeExtensionsContainer(BrowserWindowInterface* browser);  // extensions.mm
-// ---- requests.mm: what the app answers later by id. Asks (dialogs, permissions) and context
+ExtensionsContainerPtr MakeExtensionsContainer(BrowserWindowInterface* browser);  // extensions.cc
+// ---- requests.cc: what the app answers later by id. Asks (dialogs, permissions) and context
 // menus register themselves here; baa_answer and baa_context_menu_done look the id up, and
 // request_closed leaves from WithdrawRequest and DropRequestsOf only. Not owning: each subclass
 // has its own lifetime and is unregistered silently by ~Request.
@@ -211,9 +213,9 @@ void AnswerPendingOf(Profile* profile);  // baa_profile_close
 // An off-the-record profile has no defaults of its own (content settings, search engines,
 // zoom): they live on its parent.
 Profile* DefaultsProfile(Profile* profile);
-// profile.mm: installs the colour scheme hook of patches/baa/color-scheme-hook.patch.
+// profile.cc: installs the colour scheme hook of patches/baa/color-scheme-hook.patch.
 void InstallColorSchemeHook();
-// profile.mm: what the page area shows before the page paints. Chrome's ContentsWebView sets
+// profile.cc: what the page area shows before the page paints. Chrome's ContentsWebView sets
 // it, and baa has none.
 void PaintPageBackground(content::WebContents* contents);
 // 0 follows the system, 1 light, 2 dark (anything else is the system's).
@@ -222,7 +224,7 @@ inline ColorScheme ColorSchemeOf(int value) {
   return value == 1 ? ColorScheme::kLight : value == 2 ? ColorScheme::kDark : ColorScheme::kSystem;
 }
 
-// autocomplete.mm: a profile's omnibox controller (BaaProfile owns one, made on first use).
+// autocomplete.cc: a profile's omnibox controller (BaaProfile owns one, made on first use).
 class Autocomplete {
  public:
   explicit Autocomplete(Profile* profile);
@@ -234,16 +236,30 @@ class Autocomplete {
   std::unique_ptr<Impl> impl_;
 };
 
-// profile.mm: sets a bool pref if the profile registers it and the user may change it.
+// profile.cc: sets a bool pref if the profile registers it and the user may change it.
 bool SetPrefBool(Profile* profile, const char* name, bool value);
 
 // Makes `browser`'s window the one Chrome treats as active.
 void ActivateBrowser(BrowserWindowInterface* browser);
 
-// window.mm: runs an extension's named command as its shortcut would, on `browser`'s active tab.
+// window.cc: runs an extension's named command as its shortcut would, on `browser`'s active tab.
 // False when `browser` has no baa window.
 bool RunExtensionCommand(BrowserWindowInterface* browser, const std::string& extension_id,
                          const std::string& command);
+
+// ---- The platform: app_mac.mm and platform_mac.mm, platform_win.cc. More, for the window, in
+// window.h.
+// The end of baa_install_app: what must exist before the UI toolkit starts.
+void InstallPlatformApp(const std::vector<const char*>& argv);
+int ChromeMainWith(std::vector<const char*>& argv);
+// A page's view as baa.h's `void*`.
+void* HostViewOf(content::WebContents* contents);
+// The OS event behind a key as baa.h's `void*`; null for one that Chrome made up.
+void* OsEventOf(const input::NativeWebKeyboardEvent& event);
+// A Chrome menu label without its mnemonic, as the platform's menus show it.
+std::string MenuLabel(const std::u16string& label);
+// The user stayed on a page ("Leave site?"): stops a quit that was waiting on it.
+void CancelQuit();
 
 }  // namespace baa
 

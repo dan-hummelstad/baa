@@ -69,7 +69,7 @@ std::u16string FromAnswer(const char* s) {
 // Chrome owns it (the network request's login delegate); the app draws the fields. The password
 // manager never sees the view (LoginModelData is dropped), so its HttpAuthManager makes no form
 // manager: SetAuth's OnPasswordFormSubmitted saves nothing and no save bubble (a BrowserView
-// feature) can follow. credentials_enable_service is off as well (profile.mm).
+// feature) can follow. credentials_enable_service is off as well (profile.cc).
 class LoginPrompt : public LoginHandler, public Request {
  public:
   LoginPrompt(const net::AuthChallengeInfo& info,
