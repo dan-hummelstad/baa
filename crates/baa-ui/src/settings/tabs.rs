@@ -71,7 +71,8 @@ impl<H: WebHost> SettingsView<H> {
                 .child("Default")
                 .into_any_element()
         } else {
-            self.button("make-default", "Make Default", true, cx)
+            // Windows lets no app take this itself: the engine opens the system's settings.
+            self.button("make-default", crate::os::per_os("Make Default", "Open Windows Settings"), true, cx)
                 // macOS asks; the answer is read when this window is next in front.
                 .on_click(cx.listener(|this, _, _, cx| this.browser.read(cx).host.make_default_browser()))
                 .into_any_element()

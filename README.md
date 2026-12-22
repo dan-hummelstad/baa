@@ -227,12 +227,18 @@ cargo bundle --release --engine C:\path\to\engine
 cargo rustc -p baa --lib --crate-type cdylib --release  # only the DLL
 ```
 
-App data lives in `%LOCALAPPDATA%\baa` (`baa Dev` for a debug build), with the log, `baa.log`. The
+The exe must be called `baa.exe` or `chrome.exe`: under another name the engine drops a protection of
+its child processes. It changes the working directory to its own folder before baa sees the command
+line, so give files as full paths.
+
+App data lives in `%LOCALAPPDATA%\baa` (`baa Dev` for a debug build), with the log, `baa.log`. Crash
+dumps are apart from it, in `%LOCALAPPDATA%\baa\User Data\Crashpad`, and are never uploaded. The
 default keys are in `crates/baa-ui/keymaps/windows.json`; Ctrl+Shift+Q quits.
 
 What does not exist on Windows yet: an installer, code signing, updates (Settings offers none),
 Apple's on-device model for group names, Apple Passwords, streaming sites in WebKit, the Dev
-servers folder, the import of Arc's Spaces, and a jump list.
+servers folder, the import of Arc's Spaces, and a jump list. baa is not yet among the browsers Windows
+offers as the default, which takes an installer.
 
 ## CI
 
