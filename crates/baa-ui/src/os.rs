@@ -7,7 +7,6 @@ pub(crate) const fn per_os(mac: &'static str, windows: &'static str) -> &'static
     if MAC { mac } else { windows }
 }
 
-/// Fills `buf` from the system's CSPRNG.
 #[cfg(unix)]
 pub(crate) fn random(buf: &mut [u8]) -> std::io::Result<()> {
     std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, buf)
