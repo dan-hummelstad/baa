@@ -30,7 +30,7 @@ page element punches a rounded transparent hole in GPUI's frame and moves the vi
 still draws chrome, popovers and the command bar over it, while Chromium renders and scrolls natively at
 the display's refresh rate. Each Space is one Chrome `Profile` under `--user-data-dir`, which gives
 per-space cookies / localStorage / IndexedDB / service workers and a real extension system. A daily
-bot takes Chromium builds of the current milestone (Helium's patches are frozen, `PLAN-chromium.md`); a release chain builds the engine in CI. No baa.me backend exists in v1.
+bot takes every Chrome stable build, new milestones included (the patch set is baa's own; no Helium release is taken); a release chain builds the engine in CI. No baa.me backend exists in v1.
 
 ```
 ┌───────────────────────────── baa (GPUI, Rust) ─────────────────────────────┐
@@ -40,7 +40,7 @@ bot takes Chromium builds of the current milestone (Helium's patches are frozen,
 │   mouse/keys/IME/scroll: native to Chromium  ──►  one Chrome Profile/Space │
 └────────────────────────────────────────────────────────────────────────────┘
   baa.app/Contents/MacOS/baa  +  Frameworks/BaaCore.framework (Helium + //baa)
-                              ← Helium releases: weekly bump PR
+                              ← Chrome stable: bump bot, every six hours
 ```
 
 ---
@@ -54,7 +54,7 @@ bot takes Chromium builds of the current milestone (Helium's patches are frozen,
 | Frame path | Native: Chromium presents its own layer; nothing is copied. | — | See `PLAN-chromium.md`. |
 | De-Googling | Helium's patch set in the build, plus baa's switches | Runtime stripping of stock CEF | See `PLAN-chromium.md`. |
 | Storage isolation | One Chrome `Profile` per Space (`space-<id>`) | — | See `PLAN-chromium.md` and §6. |
-| Updates | Daily Chromium bump inside the milestone (Helium frozen), release chain builds the engine, `release.yml` ships a signed DMG; Sparkle updates in the app from the appcast on GitHub Releases | Sparkle / own update server | See `PLAN-chromium.md`. |
+| Updates | Bump bot follows every Chrome stable build, release chain builds the engine, `release.yml` ships a signed DMG; Sparkle updates in the app from the appcast on GitHub Releases | Sparkle / own update server | See `PLAN-chromium.md`. |
 | Extensions | Chrome Web Store extensions on real Chrome profiles; baa draws the toolbar and popups | — | See `PLAN-chromium.md`. Per Space by default; "Add to All Spaces" (Settings → Extensions, or the install prompt's Space picker) installs one into every Space's profile through `baa_profile_copy_extension` (ABI 8, no second prompt). Each Space keeps its own copy's data and on/off; removing a shared one removes it everywhere. Deleting a Space names the extensions that go with it. |
 
 ---
@@ -301,7 +301,7 @@ The shape, its rules and what is still open: `PLAN-ci-testing.md`.
 - `ci.yml` (push/PR, manual, and run by `release.yml`): the checks, four jobs side by side, about 5 minutes but for `windows`. `lint` (ubuntu: the scripts' own tests, `security-lint.sh`, actionlint and zizmor on the workflow files), `test` (`macos-15`: `cargo clippy ... -D warnings` and `cargo test --workspace`), `windows` (`windows-2022`: the same two, then a release `baa_shell.dll` as an artifact, unsigned and without an engine; skipped on a release tag, since a release is macOS only), `privacy` (the privacy test (§5.3) on the release engine for this commit's `chromium/` tree, if one exists, else a notice). No Chromium tree is needed: `baa-web` loads BaaCore at run time.
 - `harness.yml` (manual, started by `chromium.yml` for a finished engine, and on a push that changes `chromium/`, `crates/baa-chromium` or the harness's own workflow files): the `//baa` harness tests on the release engine. Nothing waits for it.
 - `chromium.yml` (manual; `mode=dev` component build, `mode=release` official build): chained phases (`chromium-phase.yml`), each compiling up to about 4.75 h and uploading its tree under its own name (7 days; the finished tree 30), so a run that stopped is gone on from with `base_run=<its id>`. A chain builds on the newest finished tree of its mode and Chromium milestone unless `base_run=none`. A release run uploads `baa-engine-<key>` (the key is `.github/engine-key.sh`: a hash of the five `chromium/` directories the build takes; `baa.app`, `baa Packaging`, `engine.json`, 90 days) and runs the `privacy` job on it.
-- `chromium-bump.yml` (daily): a newer Chrome stable build of the vendored milestone goes onto a bot branch as a one-line `chromium_version.txt` change, and `chromium.yml` (release) and `ci.yml` start on it; the `land` job releases it. Helium's patches are frozen (`PLAN-chromium.md`); a new milestone needs a Helium release taken by hand.
+- `chromium-bump.yml` (every six hours): the newest Chrome stable build, of any milestone, goes onto a bot branch as a one-line `chromium_version.txt` change. When the patches apply, `chromium.yml` (release) and `ci.yml` start on it and the `land` job releases it. When they do not, or the build fails, the run is red and says which patch or run; the fix goes onto the same branch by hand (`.claude/skills/chromium-patches`) and the bot builds the new head by itself, going on from the failed run's tree.
 - `release.yml` (tag `vX.Y.Z` = `Cargo.toml` version): runs `ci.yml`'s checks on the tagged commit, takes `baa-engine-<tree>` of the tagged commit (fails with the command to run if none), and after the owner approves the run adds the Rust binary, signs with Chromium's signer, runs the privacy test on the signed app, builds and notarises `baa-<ver>-macos-arm64.dmg`, writes `rust-credits.html` with `cargo about`, publishes a GitHub Release. Engine versions go in the release notes, not in the version.
 
 ---
@@ -317,7 +317,7 @@ The shape, its rules and what is still open: `PLAN-ci-testing.md`.
 7. **Binary size**: the app is about 350 MB (an official build; Helium is 342 MB, Arc 871 MB). Accepted.
 8. **Licensing**: GPL-3.0-only (Helium is GPL-3.0). Chromium and Helium notices ship as `chrome://credits`, Rust crates' as `rust-credits.html` (`cargo about`); GPUI is Apache-2.0.
 9. **Release chain length**: an official build on the free runners takes days across chained phases; it is not measured yet. Control: record it per run; paid runners if it matters.
-10. **Security-fix latency**: Helium lag + weekly bump + one to two days of build. Control: dispatch `chromium.yml` on the bump branch at once.
+10. **Security-fix latency**: up to six hours for the bump bot + one to two days of build, longer when a patch needs a hand fix (the bot's run is red until then).
 
 ---
 
