@@ -1,6 +1,6 @@
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -486,7 +486,7 @@
+@@ -506,7 +506,7 @@ if (is_win) {
    }
  } else if (is_mac) {
    chrome_helper_name = chrome_product_full_name + " Helper"
@@ -11,7 +11,7 @@
    verify_dynamic_libraries = !is_component_build && !is_asan && !is_ubsan_any
 --- a/chrome/common/chrome_constants.cc
 +++ b/chrome/common/chrome_constants.cc
-@@ -81,9 +81,8 @@
+@@ -81,9 +81,8 @@ const base::FilePath::CharType kHelperPr
  
  #if BUILDFLAG(IS_MAC)
  const base::FilePath::CharType kFrameworkName[] =
@@ -23,29 +23,9 @@
  const char kMacHelperSuffixAlerts[] = " (Alerts)";
  #endif  // BUILDFLAG(IS_MAC)
  
---- a/chrome/app/chrome_exe_main_mac.cc
-+++ b/chrome/app/chrome_exe_main_mac.cc
-@@ -182,14 +182,12 @@
-   // The helper lives within the versioned framework directory, so simply
-   // go up to find the main dylib.
-   static constexpr char entry_symbol[] = "ChromeMain";
--  static constexpr char rel_path[] =
--      "../../../../" PRODUCT_FULLNAME_STRING " Framework";
-+  static constexpr char rel_path[] = "../../../../BaaCore";
- #else                             // defined(HELPER_EXECUTABLE)
-   static constexpr char entry_symbol[] = "ChromeMain";
-   static constexpr char rel_path[] =
--      "../Frameworks/" PRODUCT_FULLNAME_STRING
--      " Framework.framework/Versions/" CHROME_VERSION_STRING
--      "/" PRODUCT_FULLNAME_STRING " Framework";
-+      "../Frameworks/BaaCore.framework/Versions/" CHROME_VERSION_STRING
-+      "/BaaCore";
- #endif                            // defined(RENDERER_HELPER_EXECUTABLE)
- 
-   // Slice off the last part of the main executable path, and append the
 --- a/chrome/browser/web_applications/os_integration/mac/BUILD.gn
 +++ b/chrome/browser/web_applications/os_integration/mac/BUILD.gn
-@@ -42,7 +42,7 @@
+@@ -42,7 +42,7 @@ executable("web_app_shortcut_copier") {
        # The helper is a standalone tool rather than a bundled app so the
        # framework's install name does not work as-is. Rewrite it so the
        # relative path is correct given the executable's location.
@@ -56,7 +36,7 @@
      if (is_asan || is_ubsan_any) {
 --- a/chrome/installer/mac/signing/config.py
 +++ b/chrome/installer/mac/signing/config.py
-@@ -230,7 +230,7 @@
+@@ -230,7 +230,7 @@ class CodeSignConfig(object):
      @property
      def framework_dir(self):
          """Returns the path to the app's framework directory."""
@@ -64,15 +44,15 @@
 +        return '{0.app_dir}/Contents/Frameworks/BaaCore.framework'.format(
              self
          )
-
+ 
 --- a/content/public/app/BUILD.gn
 +++ b/content/public/app/BUILD.gn
-@@ -123,7 +123,7 @@
+@@ -123,7 +123,7 @@ if (is_mac) {
          "-Wl,-rpath,@loader_path/../../../../../../..",
        ]
      } else {
 -      ldflags += [ "-Wl,-install_name,@executable_path/../Frameworks/$chrome_product_full_name Framework.framework/Versions/$chrome_version_full/Libraries/libaperitif.dylib" ]
 +      ldflags += [ "-Wl,-install_name,@executable_path/../Frameworks/BaaCore.framework/Versions/$chrome_version_full/Libraries/libaperitif.dylib" ]
      }
-
+ 
      allow_circular_includes_from = [

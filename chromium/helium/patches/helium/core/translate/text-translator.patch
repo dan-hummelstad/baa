@@ -1,14 +1,14 @@
 --- a/chrome/browser/chrome_browser_interface_binders.cc
 +++ b/chrome/browser/chrome_browser_interface_binders.cc
-@@ -57,6 +57,7 @@
+@@ -53,6 +53,7 @@
  #include "components/security_state/core/security_state.h"
  #include "components/signin/public/identity_manager/identity_manager.h"
  #include "components/spellcheck/spellcheck_buildflags.h"
 +#include "components/translate/content/browser/text_translator_host.h"
  #include "components/translate/content/common/translate.mojom.h"
- #include "content/public/browser/browser_context.h"
- #include "content/public/browser/render_frame_host.h"
-@@ -479,6 +480,8 @@ void PopulateChromeFrameBinders(
+ #include "components/web_distiller/content/browser/distillability_driver.h"
+ #include "components/web_distiller/content/browser/distiller_javascript_service_impl.h"
+@@ -565,6 +566,8 @@ void PopulateChromeFrameBinders(
  
    map->Add<translate::mojom::ContentTranslateDriver>(
        &translate::BindContentTranslateDriver);
@@ -346,7 +346,7 @@
  // The current CLD model version.
  constexpr char kCLDModelVersion[] = "CLD3";
  
-@@ -217,6 +268,7 @@ void TranslateAgent::PdfPageCaptured(con
+@@ -215,6 +266,7 @@ void TranslateAgent::PdfPageCaptured(con
  
  void TranslateAgent::CancelPendingTranslation() {
    weak_method_factory_.InvalidateWeakPtrs();
@@ -354,7 +354,7 @@
    // Make sure to send the cancelled response back.
    if (translate_callback_pending_) {
      std::move(translate_callback_pending_)
-@@ -686,6 +738,8 @@ void TranslateAgent::TranslatePageImpl(i
+@@ -688,6 +740,8 @@ void TranslateAgent::TranslatePageImpl(i
    if (!weak_this) {
      return;
    }
@@ -363,7 +363,7 @@
    // Check the status of the translation.
    translate_task_runner_->PostDelayedTask(
        FROM_HERE,
-@@ -718,6 +772,156 @@ TranslateAgent::GetTranslateHandler() {
+@@ -720,6 +774,156 @@ TranslateAgent::GetTranslateHandler() {
    return translate_handler_;
  }
  
@@ -530,7 +530,7 @@
  
  #include "base/gtest_prod_util.h"
  #include "base/memory/ref_counted_memory.h"
-@@ -138,6 +139,24 @@ class TranslateAgent : public content::R
+@@ -138,6 +139,24 @@ class TranslateAgent : public blink::Web
  
    const mojo::Remote<mojom::ContentTranslateDriver>& GetTranslateHandler();
  
@@ -555,7 +555,7 @@
    // Helper to send the page registration Mojo call to the browser.
    void RegisterPageInternal(LanguageDetectionDetails details,
                              bool page_level_translation_criteria_met);
-@@ -199,6 +218,10 @@ class TranslateAgent : public content::R
+@@ -199,6 +218,10 @@ class TranslateAgent : public blink::Web
    // Mojo interface).
    mojo::Remote<mojom::ContentTranslateDriver> translate_handler_;
  

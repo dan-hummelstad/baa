@@ -1,8 +1,8 @@
 --- a/extensions/common/extension_features.cc
 +++ b/extensions/common/extension_features.cc
-@@ -87,6 +87,8 @@ BASE_FEATURE(kApiProxyOverrideRulesPriva
- BASE_FEATURE(kApiRuntimeGetPlatformInfoNaClArch,
-              base::FEATURE_ENABLED_BY_DEFAULT);
+@@ -89,6 +89,8 @@ BASE_FEATURE(kApiRuntimeGetPlatformInfoN
+ 
+ BASE_FEATURE(kApiRuntimeGetDocumentId, base::FEATURE_DISABLED_BY_DEFAULT);
  
 +BASE_FEATURE(kApiSyncVaultProvider, base::FEATURE_DISABLED_BY_DEFAULT);
 +
@@ -11,9 +11,9 @@
  BASE_FEATURE(kWebRequestPerContextEventDispatch,
 --- a/extensions/common/extension_features.h
 +++ b/extensions/common/extension_features.h
-@@ -128,6 +128,9 @@ BASE_DECLARE_FEATURE(kApiDesktopAndroidN
- // messaging extension IDs.
- BASE_DECLARE_FEATURE(kApiDesktopAndroidNativeMessagingBypassExtensionAllowlist);
+@@ -140,6 +140,9 @@ BASE_DECLARE_FEATURE(kApiDesktopAndroidN
+ // `chrome.sidebar` API.
+ BASE_DECLARE_FEATURE(kApiSidebar);
  
 +// Controls the availability of the experimental syncVaultProvider API.
 +BASE_DECLARE_FEATURE(kApiSyncVaultProvider);
@@ -29,8 +29,8 @@
      &extensions_features::kApiGlicPrivate,
 +    &extensions_features::kApiSyncVaultProvider,
      &extensions_features::kApiContextualTasksPrivate,
+     &extensions_features::kApiContextualTasksPrivateAba,
      &extensions_features::kApiOdfsConfigPrivate,
-     &extensions_features::kApiProxyOverrideRulesPrivate,
 --- a/extensions/common/mojom/api_permission_id.mojom
 +++ b/extensions/common/mojom/api_permission_id.mojom
 @@ -305,4 +305,5 @@ enum APIPermissionID {
@@ -41,7 +41,7 @@
  };
 --- a/chrome/common/extensions/api/_api_features.json
 +++ b/chrome/common/extensions/api/_api_features.json
-@@ -925,6 +925,11 @@
+@@ -859,6 +859,11 @@
      "dependencies": ["permission:virtualKeyboardPrivate"],
      "contexts": ["privileged_extension"]
    },
@@ -55,7 +55,7 @@
      "contexts": ["privileged_extension"]
 --- a/chrome/common/extensions/api/_permission_features.json
 +++ b/chrome/common/extensions/api/_permission_features.json
-@@ -1054,5 +1054,12 @@
+@@ -932,5 +932,12 @@
        "4AC2B6C63C6480D150DFDA13E4A5956EB1D0DDBB",  // http://crbug.com/40546373
        "81986D4F846CEDDDB962643FA501D1780DD441BB"   // http://crbug.com/40546373
      ]
@@ -84,7 +84,7 @@
    if (is_win || is_mac || is_linux || is_chromeos) {
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -5570,6 +5570,9 @@ are declared in tools/grit/grit_args.gni
+@@ -5207,6 +5207,9 @@ are declared in tools/grit/grit_args.gni
          <message name="IDS_EXTENSION_PROMPT_WARNING_VPN" desc="Permission string for access to VPN API.">
            Access your network traffic
          </message>
@@ -337,15 +337,15 @@
         {}},
 --- a/tools/metrics/histograms/metadata/extensions/enums.xml
 +++ b/tools/metrics/histograms/metadata/extensions/enums.xml
-@@ -832,6 +832,7 @@ Called by update_extension_histograms.py
-   <int value="582" label="ENTERPRISE_WEBRTC_ON_PEER_CONNECTION_REMOVED"/>
+@@ -828,6 +828,7 @@ Called by update_extension_histograms.py
    <int value="583" label="RUNTIME_ON_EXTENSION_LOADED"/>
    <int value="584" label="ENTERPRISE_WEBRTC_ON_SNAPSHOT_TRUNCATED"/>
-+  <int value="585" label="SYNC_VAULT_PROVIDER_REQUEST"/>
+   <int value="585" label="AUTOFILL_PRIVATE_ON_LOYALTY_CARDS_CHANGED"/>
++  <int value="586" label="SYNC_VAULT_PROVIDER_REQUEST"/>
  </enum>
  
  <!-- LINT.ThenChange(//extensions/browser/extension_event_histogram_value.h:HistogramValue) -->
-@@ -3353,6 +3354,7 @@ Called by update_extension_permission.py
+@@ -3354,6 +3355,7 @@ Called by update_extension_permission.py
    <int value="273" label="kPublicSuffix"/>
    <int value="274" label="kEnterpriseWebrtc"/>
    <int value="275" label="kMimeTypesHandlerPdf"/>
@@ -355,11 +355,11 @@
  <enum name="ExtensionPinReason">
 --- a/extensions/browser/extension_event_histogram_value.h
 +++ b/extensions/browser/extension_event_histogram_value.h
-@@ -607,6 +607,7 @@ enum HistogramValue {
-   ENTERPRISE_WEBRTC_ON_PEER_CONNECTION_REMOVED = 582,
+@@ -608,6 +608,7 @@ enum HistogramValue {
    RUNTIME_ON_EXTENSION_LOADED = 583,
    ENTERPRISE_WEBRTC_ON_SNAPSHOT_TRUNCATED = 584,
-+  SYNC_VAULT_PROVIDER_REQUEST = 585,
+   AUTOFILL_PRIVATE_ON_LOYALTY_CARDS_CHANGED = 585,
++  SYNC_VAULT_PROVIDER_REQUEST = 586,
    // Last entry: Add new entries above, then run:
    // tools/metrics/histograms/update_extension_histograms.py
    ENUM_BOUNDARY
@@ -378,10 +378,10 @@
    BROWSINGDATA_REMOVEWEBSQL = 2,
 --- a/chrome/browser/extensions/api/BUILD.gn
 +++ b/chrome/browser/extensions/api/BUILD.gn
-@@ -53,6 +53,7 @@ group("api_implementations") {
-     "//chrome/browser/extensions/api/runtime",
+@@ -55,6 +55,7 @@ group("api_implementations") {
      "//chrome/browser/extensions/api/search",
      "//chrome/browser/extensions/api/side_panel",
+     "//chrome/browser/extensions/api/sidebar",
 +    "//chrome/browser/extensions/api/sync_vault_provider",
      "//chrome/browser/extensions/api/tab_capture",
      "//chrome/browser/extensions/api/tab_groups",

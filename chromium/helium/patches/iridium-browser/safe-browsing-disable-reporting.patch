@@ -51,9 +51,37 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  
  SBProtocolConfig SafeBrowsingServiceImpl::GetSBProtocolConfig() const {
    return safe_browsing::GetSBProtocolConfig();
---- a/components/safe_browsing/core/browser/client_side_detection_service_base.cc
-+++ b/components/safe_browsing/core/browser/client_side_detection_service_base.cc
-@@ -676,113 +676,11 @@
+--- a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
++++ b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
+@@ -27,11 +27,11 @@
+ // For malware interstitial pages, we link the problematic URL to Google's
+ // diagnostic page.
+ const char kSbDiagnosticUrl[] =
+-    "https://transparencyreport.google.com/safe-browsing/search?url=%s";
++    "trk:227:https://transparencyreport.google.com/safe-browsing/search?url=%s";
+ 
+ // Constants for the V4 phishing string upgrades.
+ const char kReportPhishingErrorUrl[] =
+-    "https://safebrowsing.google.com/safebrowsing/report_error/?url=%s";
++    "trk:228:https://safebrowsing.google.com/safebrowsing/report_error/?url=%s";
+ 
+ void RecordExtendedReportingPrefChanged(bool report) {
+   UMA_HISTOGRAM_BOOLEAN("SafeBrowsing.Pref.Extended.SecurityInterstitial",
+--- a/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
++++ b/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
+@@ -63,8 +63,7 @@
+       Profile::FromBrowserContext(web_contents->GetBrowserContext());
+   // Create appropriate display options for this blocking page.
+   PrefService* prefs = profile->GetPrefs();
+-  bool is_extended_reporting_opt_in_allowed =
+-      IsExtendedReportingOptInAllowed(*prefs);
++  bool is_extended_reporting_opt_in_allowed = false;
+   bool is_proceed_anyway_disabled = IsSafeBrowsingProceedAnywayDisabled(*prefs);
+ 
+   // Determine if any prefs need to be updated prior to showing the security
+--- a/components/safe_browsing/core/browser/client_side_detection/client_side_detection_service_base.cc
++++ b/components/safe_browsing/core/browser/client_side_detection/client_side_detection_service_base.cc
+@@ -675,114 +675,11 @@ void ClientSideDetectionServiceBase::Sen
      ClientReportPhishingRequestCallback callback,
      const std::string& access_token) {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
@@ -114,6 +142,7 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
 -              "loaded in the page, if certain likely phishing and social "
 -              "engineering terms found on the page, etc."
 -            destination: GOOGLE_OWNED_SERVICE
+-            legacy_api_url: "https://sb-ssl.google.com/safebrowsing/clientreport/phishing"
 -            last_reviewed: "2026-06-17"
 -          }
 -          policy {
@@ -167,31 +196,3 @@ Also disables Safe Browsing incident reporting and its opt-in UI.
  }
  
  CSDModelType ClientSideDetectionServiceBase::GetModelType() const {
---- a/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
-+++ b/components/security_interstitials/core/safe_browsing_loud_error_ui.cc
-@@ -27,11 +27,11 @@
- // For malware interstitial pages, we link the problematic URL to Google's
- // diagnostic page.
- const char kSbDiagnosticUrl[] =
--    "https://transparencyreport.google.com/safe-browsing/search?url=%s";
-+    "trk:227:https://transparencyreport.google.com/safe-browsing/search?url=%s";
- 
- // Constants for the V4 phishing string upgrades.
- const char kReportPhishingErrorUrl[] =
--    "https://safebrowsing.google.com/safebrowsing/report_error/?url=%s";
-+    "trk:228:https://safebrowsing.google.com/safebrowsing/report_error/?url=%s";
- 
- void RecordExtendedReportingPrefChanged(bool report) {
-   UMA_HISTOGRAM_BOOLEAN("SafeBrowsing.Pref.Extended.SecurityInterstitial",
---- a/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
-+++ b/chrome/browser/safe_browsing/interstitials/chrome_safe_browsing_blocking_page_factory.cc
-@@ -63,8 +63,7 @@
-       Profile::FromBrowserContext(web_contents->GetBrowserContext());
-   // Create appropriate display options for this blocking page.
-   PrefService* prefs = profile->GetPrefs();
--  bool is_extended_reporting_opt_in_allowed =
--      IsExtendedReportingOptInAllowed(*prefs);
-+  bool is_extended_reporting_opt_in_allowed = false;
-   bool is_proceed_anyway_disabled = IsSafeBrowsingProceedAnywayDisabled(*prefs);
- 
-   // Determine if any prefs need to be updated prior to showing the security
