@@ -28,7 +28,8 @@ sparse() {
     git -C "$1" config remote.origin.promisor true
     git -C "$1" config remote.origin.partialclonefilter blob:none
   fi
-  git -C "$1" cat-file -e "$3^{commit}" 2>/dev/null || git -C "$1" fetch -q --depth 1 --filter=blob:none origin "$3"
+  # Without GIT_NO_LAZY_FETCH the test itself fetches a missing commit, with its whole history (4 GB).
+  GIT_NO_LAZY_FETCH=1 git -C "$1" cat-file -e "$3^{commit}" 2>/dev/null || git -C "$1" fetch -q --depth 1 --filter=blob:none origin "$3"
   # Matching the patterns against Chromium's half a million paths takes most of a minute.
   sed 's|^|/|' "$4" > "$T/patterns"
   cmp -s "$T/patterns" "$1/.git/info/sparse-checkout" || git -C "$1" sparse-checkout set --no-cone --stdin < "$T/patterns"
