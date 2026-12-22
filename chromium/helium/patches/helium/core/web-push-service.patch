@@ -297,7 +297,7 @@
    ]
 --- /dev/null
 +++ b/chrome/browser/gcm/autopush_driver.cc
-@@ -0,0 +1,759 @@
+@@ -0,0 +1,746 @@
 +// Copyright 2026 The Helium Authors
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -460,21 +460,13 @@
 +  std::move(callback).Run(false);
 +}
 +
-+void AutopushDriver::AddConnectionObserver(GCMConnectionObserver* observer) {}
-+
-+void AutopushDriver::RemoveConnectionObserver(GCMConnectionObserver* observer) {
++// Nothing is queued for startup here, so there is nothing to wait for.
++void AutopushDriver::WaitForInitialConnectionReady(base::OnceClosure callback) {
++  std::move(callback).Run();
 +}
 +
 +GCMClient* AutopushDriver::GetGCMClientForTesting() const {
 +  return nullptr;
-+}
-+
-+bool AutopushDriver::IsStarted() const {
-+  return client_ != nullptr;
-+}
-+
-+bool AutopushDriver::IsConnected() const {
-+  return hello_done_;
 +}
 +
 +void AutopushDriver::GetGCMStatistics(GetGCMStatisticsCallback callback,
@@ -489,11 +481,6 @@
 +InstanceIDHandler* AutopushDriver::GetInstanceIDHandlerInternal() {
 +  return this;
 +}
-+
-+void AutopushDriver::AddHeartbeatInterval(const std::string& scope,
-+                                          int interval_ms) {}
-+
-+void AutopushDriver::RemoveHeartbeatInterval(const std::string& scope) {}
 +
 +// Only InstanceID-based push subscriptions are supported, so the legacy GCM
 +// registration and messaging paths always report GCM as disabled.
@@ -1059,7 +1046,7 @@
 +}  // namespace gcm
 --- /dev/null
 +++ b/chrome/browser/gcm/autopush_driver.h
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,172 @@
 +// Copyright 2026 The Helium Authors
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -1119,18 +1106,13 @@
 +                            const std::vector<std::string>& sender_ids,
 +                            const std::string& registration_id,
 +                            ValidateRegistrationCallback callback) override;
-+  void AddConnectionObserver(GCMConnectionObserver* observer) override;
-+  void RemoveConnectionObserver(GCMConnectionObserver* observer) override;
++  void WaitForInitialConnectionReady(base::OnceClosure callback) override;
 +  GCMClient* GetGCMClientForTesting() const override;
-+  bool IsStarted() const override;
-+  bool IsConnected() const override;
 +  void GetGCMStatistics(GetGCMStatisticsCallback callback,
 +                        ClearActivityLogs clear_logs) override;
 +  void SetGCMRecording(const GCMStatisticsRecordingCallback& callback,
 +                       bool recording) override;
 +  InstanceIDHandler* GetInstanceIDHandlerInternal() override;
-+  void AddHeartbeatInterval(const std::string& scope, int interval_ms) override;
-+  void RemoveHeartbeatInterval(const std::string& scope) override;
 +
 + protected:
 +  // GCMDriver:
@@ -1273,7 +1255,7 @@
    service = std::make_unique<GCMProfileService>(profile->GetPath(),
                                                  blocking_task_runner, enabled);
  #else
-+  if (base::FeatureList::IsEnabled(features::kHeliumWebPush)) {
++  if (base::FeatureList::IsEnabled(::features::kHeliumWebPush)) {
 +    return std::make_unique<GCMProfileService>(
 +        std::make_unique<AutopushDriver>(profile, blocking_task_runner));
 +  }
