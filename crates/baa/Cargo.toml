@@ -9,6 +9,11 @@ publish = false
 name = "baa"
 path = "src/main.rs"
 
+# Windows ships this as baa_shell.dll: `cargo rustc -p baa --lib --crate-type cdylib`. It is not
+# a crate-type here because Cargo has none per target, and a Mac build would link it for nothing.
+[lib]
+name = "baa_shell"
+
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
@@ -20,6 +25,8 @@ env_logger.workspace = true
 # Already in the graph via gpui: an unbounded channel from the open-URL thread and
 # gpui's on_open_urls (neither has an App) into the foreground.
 futures = "0.3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 # Already in the graph via gpui: getpeereid on agent.sock connections.
 libc = "0.2"
 # Already in the graph via baa-web: starting Sparkle's updater.
@@ -28,3 +35,15 @@ objc2 = "0.6"
 core-foundation = "0.10"
 # Already in the graph via gpui: the block Sparkle hands over to install an update now.
 block2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# gpui_windows's version: who is on the other end of agent.sock, and the launch-failure alert.
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
