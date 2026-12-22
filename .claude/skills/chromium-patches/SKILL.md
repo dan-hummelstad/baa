@@ -278,9 +278,16 @@ fix changed compiles. Read the result with
 
 - `chrome:packed_resources` is nearly the whole build (V8's snapshot is a resource). For WebUI
   only, name the page's `build_ts` and `lint_ts` targets.
-- ANGLE's Metal shaders need Xcode's Metal Toolchain. Without it that one step fails
-  (`cannot execute tool 'metal'`) and what links against ANGLE is skipped: not a fault of the
-  sources. The user installs it (`xcodebuild -downloadComponent MetalToolchain`), not you.
+- ANGLE's Metal shaders need Xcode's Metal Toolchain. Without it one step fails
+  (`cannot execute tool 'metal'`) and the build stops about half-way, because nearly everything
+  after V8 waits for ANGLE: not a fault of the sources. The user installs it
+  (`xcodebuild -downloadComponent MetalToolchain`), not you. Until then, and only when
+  `third_party/angle/src/libANGLE/renderer/metal/shaders/mtl_internal_shaders_autogen.metal` is
+  byte-identical in the dev tree (`/Users/Shared/hb`): add `angle_metal_toolchain_dir = "<dir>"`
+  to the check tree's `out/Default/args.gn`, where `<dir>` holds two scripts, `metal` and
+  `metallib`, that copy the dev tree's `out/Default/gen/angle/mtl_internal_shaders_autogen.air`
+  and `.metallib` to their `-o` argument, and run `autoninja` in the tree yourself (the last
+  line of `local-check.sh`). Say in the report that the shaders were not compiled.
 - Delete `/Users/Shared/hb-check` when the bump has landed: it is 60 GB and nothing else uses it.
 
 This is a component build. It proves that sources compile, not that the official build links.
