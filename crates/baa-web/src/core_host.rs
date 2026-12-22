@@ -32,8 +32,6 @@ use std::{
 };
 
 use gpui::App;
-#[cfg(target_os = "macos")]
-use objc2::{rc::Retained, runtime::AnyObject};
 
 use self::{
     dispatch::{callbacks, Dispatch},
@@ -229,13 +227,7 @@ struct Shared {
     container: native::Container,
     /// 0 once the tab is gone (Chrome closed it, or baa did).
     tab: Cell<TabId>,
-    /// The view a mouse drag started on, and whether the pointer is over the
-    /// page; across frames, so a repaint mid-click loses nothing. Retained:
-    /// Chromium owns the view and may free it before the button is up.
-    #[cfg(target_os = "macos")]
-    drag: Cell<Option<Retained<AnyObject>>>,
-    #[cfg(target_os = "macos")]
-    inside: Cell<bool>,
+    mouse: native::Mouse,
 }
 
 impl Shared {
@@ -262,10 +254,7 @@ impl Shared {
             profile,
             container: native::Container::new(gpui_view, state.view, corner_radius),
             tab: Cell::new(tab),
-            #[cfg(target_os = "macos")]
-            drag: Cell::new(None),
-            #[cfg(target_os = "macos")]
-            inside: Cell::new(false),
+            mouse: native::Mouse::default(),
         });
         (shared, state)
     }
@@ -276,11 +265,7 @@ impl Shared {
     fn release(&self) {
         self.tab.set(0);
         self.container.swap_page(std::ptr::null_mut());
-        #[cfg(target_os = "macos")]
-        {
-            self.drag.set(None);
-            self.inside.set(false);
-        }
+        self.mouse.forget_drag();
     }
 
     fn run(&self, f: impl FnOnce(&Core, TabId)) {

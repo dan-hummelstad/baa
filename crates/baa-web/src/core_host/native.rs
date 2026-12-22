@@ -525,6 +525,23 @@ unsafe fn install_hit_test(class: *mut AnyClass) {
     }
 }
 
+/// What a page's element remembers of the mouse across frames, so a repaint
+/// mid-click loses nothing.
+#[derive(Default)]
+pub struct Mouse {
+    /// The view a drag started on. Retained: Chromium owns the view and may
+    /// free it before the button is up.
+    pub drag: Cell<Option<Retained<AnyObject>>>,
+    /// The pointer is over the page.
+    pub inside: Cell<bool>,
+}
+
+impl Mouse {
+    pub fn forget_drag(&self) {
+        self.drag.take();
+    }
+}
+
 /// Hands the mouse event gpui is handling to the deepest view of `page` under
 /// it, or to `target` (where a drag started) while that is still in `page`.
 /// Returns the view that got it, retained: a drag keeps it across run-loop

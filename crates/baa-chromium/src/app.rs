@@ -15,8 +15,6 @@ use gpui::{
 };
 #[cfg(target_os = "macos")]
 use gpui::{MouseMoveEvent, MouseUpEvent, ScrollWheelEvent};
-#[cfg(target_os = "macos")]
-use objc2::{rc::Retained, runtime::AnyObject};
 
 use crate::{ffi, harness, native};
 
@@ -989,10 +987,7 @@ impl Spike {
             tab,
             view,
             container: native::Container::new(gpui_view, view, 10.),
-            #[cfg(target_os = "macos")]
-            drag: Cell::new(None),
-            #[cfg(target_os = "macos")]
-            inside: Cell::new(false),
+            mouse: native::Mouse::default(),
         });
         Self {
             bar_focus: cx.focus_handle(),
@@ -1069,11 +1064,8 @@ struct Page {
     tab: ffi::TabId,
     view: *mut native::View,
     container: native::Container,
-    /// The view a drag started on; the drag stays with it.
-    #[cfg(target_os = "macos")]
-    drag: Cell<Option<Retained<AnyObject>>>,
-    #[cfg(target_os = "macos")]
-    inside: Cell<bool>,
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    mouse: native::Mouse,
 }
 
 /// The hole the page shows through; forwards the mouse to it.
@@ -1148,7 +1140,7 @@ impl Element for PageSlot {
                 window.focus(&focus, cx);
                 (core().tab_focus)(page.tab);
                 #[cfg(target_os = "macos")]
-                page.drag.set(native::forward_current_event(page.view, None));
+                page.mouse.drag.set(native::forward_current_event(page.view, None));
             }
         });
         #[cfg(target_os = "macos")]
@@ -1166,21 +1158,21 @@ impl PageSlot {
             if phase != DispatchPhase::Bubble {
                 return;
             }
-            if let Some(view) = page.drag.take().filter(|_| event.pressed_button.is_some()) {
-                page.drag.set(native::forward_current_event(page.view, Some(&view)));
+            if let Some(view) = page.mouse.drag.take().filter(|_| event.pressed_button.is_some()) {
+                page.mouse.drag.set(native::forward_current_event(page.view, Some(&view)));
                 return;
             }
             // Moves over the page, and the first one off it so hover ends.
             let over = hit.is_hovered(window);
-            if over || page.inside.get() {
-                page.inside.set(over);
+            if over || page.mouse.inside.get() {
+                page.mouse.inside.set(over);
                 native::forward_current_event(page.view, None);
             }
         });
         let page = self.page.clone();
         window.on_mouse_event(move |_: &MouseUpEvent, phase, _, _| {
             if phase == DispatchPhase::Bubble {
-                if let Some(view) = page.drag.take() {
+                if let Some(view) = page.mouse.drag.take() {
                     native::forward_current_event(page.view, Some(&view));
                 }
             }

@@ -1340,12 +1340,12 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        // baa: a child window's own update region is not ours to validate.
-            unsafe {
-                RedrawWindow(Some(handle), None, None, RDW_VALIDATE | RDW_NOCHILDREN)
-                    .ok()
-                    .log_err()
-            };
+        // baa: as above.
+        unsafe {
+            RedrawWindow(Some(handle), None, None, RDW_VALIDATE | RDW_NOCHILDREN)
+                .ok()
+                .log_err()
+        };
 
         Some(0)
     }

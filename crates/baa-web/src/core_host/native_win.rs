@@ -253,7 +253,6 @@ impl Container {
         pending
     }
 
-    /// Above every other page.
     fn raise(&self, window: HWND) {
         unsafe {
             let top = GetAncestor(window, GA_PARENT);
@@ -310,7 +309,8 @@ impl Drop for Container {
     }
 }
 
-fn scale_of(window: HWND) -> f32 {
+/// Device pixels per logical one.
+pub fn scale_of(window: HWND) -> f32 {
     unsafe { GetDpiForWindow(window) }.max(USER_DEFAULT_SCREEN_DPI) as f32 / USER_DEFAULT_SCREEN_DPI as f32
 }
 
@@ -421,7 +421,6 @@ extern "system" fn container_proc(window: HWND, msg: u32, wparam: WPARAM, lparam
     unsafe { DefWindowProcW(window, msg, wparam, lparam) }
 }
 
-/// Of a container window.
 fn inside_of(container: HWND) -> Option<Rc<Inside>> {
     let inside = unsafe { GetWindowLongPtrW(container, GWLP_USERDATA) } as *const Inside;
     if inside.is_null() {
@@ -434,7 +433,6 @@ fn inside_of(container: HWND) -> Option<Rc<Inside>> {
     }
 }
 
-/// The container `window` is inside, if it is one of a page's.
 fn container_above(window: HWND) -> Option<HWND> {
     let mut at = unsafe { GetAncestor(window, GA_PARENT) };
     while !at.is_invalid() {
@@ -494,6 +492,14 @@ fn screen_point(lparam: LPARAM) -> POINT {
     POINT { x: lparam.0 as i16 as i32, y: (lparam.0 >> 16) as i16 as i32 }
 }
 
+/// Windows itself keeps a drag with the window it started on.
+#[derive(Default)]
+pub struct Mouse {}
+
+impl Mouse {
+    pub fn forget_drag(&self) {}
+}
+
 thread_local! {
     /// gpui's window behind each HWND that holds pages.
     static WINDOWS: RefCell<HashMap<isize, (AnyWindowHandle, AsyncApp)>> = RefCell::new(HashMap::new());
@@ -505,7 +511,6 @@ pub fn install_mouse_forwarding(window: &Window, cx: &App) {
     WINDOWS.with(|w| w.borrow_mut().insert(gpui_view(window) as isize, entry));
 }
 
-/// The gpui window `container` is in.
 fn gpui_window(container: HWND) -> Option<(HWND, AnyWindowHandle, AsyncApp)> {
     let root = unsafe { GetAncestor(container, GA_ROOT) };
     WINDOWS.with(|w| w.borrow().get(&(root.0 as isize)).cloned()).map(|(window, app)| (root, window, app))
