@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from prepare import CHROMIUM, HELIUM, ROOT, SRC, WINDOWS, series, windows_patches
+from prepare import CHROMIUM, HELIUM, ROOT, SRC, WINDOWS, child_environment, series, windows_patches
 
 OUT = SRC / "out/Default"
 TOOLCHAIN = ROOT / "toolchain.txt"
@@ -335,6 +335,44 @@ def report(errors, outputs, lines):
     summary("\n".join(text)[:900_000])
 
 
+def targets_of_check():
+    windows_patches(ROOT / "patches")
+    patches = [ROOT / "patches" / p for p in series(ROOT / "patches/series")]
+    patches += [HELIUM / "patches" / p for p in series(HELIUM / "patches/series")]
+    wanted, missing = check_targets(objects(OUT), touched(patches))
+    summary(f"check: {len(wanted)} objects, {sum(o.startswith('obj/baa/') for o in wanted)} of "
+            f"them //baa's own. {len(missing)} patched C++ files have none on Windows.")
+    print("\n".join(["not compiled on Windows:", *missing]), flush=True)
+    if not wanted:
+        fail("nothing to check: no object of //baa or of a patched file in the ninja files")
+    return wanted
+
+
+def run_batches(targets, keep_going, seconds):
+    """Builds the targets, as many siso runs as the command line needs. Returns the first bad exit
+    code, whether time ran out, siso's output up to then, and (steps done, steps left)."""
+    siso = [SRC / "third_party/siso/cipd/siso.exe", "ninja", "-offline", "-k", keep_going,
+            "-C", "out/Default"]
+    env = os.environ | dict(line.split("=", 1) for line in
+                            (SRC / "build/config/siso/.sisoenv").read_text().splitlines() if "=" in line)
+    end = time.monotonic() + seconds
+    code, seen, waiting = 0, [], len(targets)
+    for batch in batches(targets):
+        left = end - time.monotonic()
+        # Siso needs most of a minute to load the build before an interrupt finds it working.
+        if left < 60:
+            return code or 1, True, seen, (0, waiting)
+        waiting -= len(batch)
+        result, interrupted, lines, before = run_siso([*siso, *batch], env, left, ROOT / "build.log")
+        seen += lines[:before]
+        code = code or result
+        if interrupted and result:
+            numbers = [match for line in lines if (match := SUMMARY.search(line))]
+            steps = (int(numbers[-1][1]), int(numbers[-1][3]) + waiting) if numbers else None
+            return code, True, seen, steps
+    return code, False, seen, None
+
+
 def compile_(mode, seconds, first, last):
     if first and not gen(mode):
         # The sources took most of an hour: they are kept, and the next run goes on from them.
@@ -344,55 +382,23 @@ def compile_(mode, seconds, first, last):
         # The sources took the phase. The next one has all of its time for siso.
         output(status="running", name="phase")
         return
-    targets, keep_going = [["chrome"]], "0"
-    if mode == "release":
-        keep_going = "1"
-    if mode == "check":
-        shutil.rmtree(ROOT / "patches", ignore_errors=True)
-        windows_patches(ROOT / "patches")
-        patches = [ROOT / "patches" / p for p in series(ROOT / "patches/series")]
-        patches += [HELIUM / "patches" / p for p in series(HELIUM / "patches/series")]
-        wanted, missing = check_targets(objects(OUT), touched(patches))
-        summary(f"check: {len(wanted)} objects, {sum(o.startswith('obj/baa/') for o in wanted)} of "
-                f"them //baa's own. {len(missing)} patched C++ files have none on Windows.")
-        print("\n".join(["not compiled on Windows:", *missing]), flush=True)
-        if not wanted:
-            fail("nothing to check: no object of //baa or of a patched file in the ninja files")
-        targets = list(batches(wanted))
-
-    env = os.environ | {"DEPOT_TOOLS_WIN_TOOLCHAIN": "0"}
-    env |= dict(line.split("=", 1) for line in
-                (SRC / "build/config/siso/.sisoenv").read_text().splitlines() if "=" in line)
-    siso = [SRC / "third_party/siso/cipd/siso.exe", "ninja", "-offline", "-k", keep_going,
-            "-C", "out/Default"]
-    end = time.monotonic() + seconds
-    code, interrupted, steps, seen = 0, False, None, []
-    for i, batch in enumerate(targets):
-        left = end - time.monotonic()
-        after = sum(map(len, targets[i + 1:]))
-        if left < 60:
-            interrupted, steps = True, (0, len(batch) + after)
-            break
-        result, stopped, lines, before = run_siso([*siso, *batch], env, left, ROOT / "build.log")
-        seen += lines[:before]
-        code = code or result
-        if stopped and result:
-            interrupted = True
-            numbers = [match for line in lines if (match := SUMMARY.search(line))]
-            if numbers:
-                steps = int(numbers[-1][1]), int(numbers[-1][3]) + after
-            break
-    if interrupted:
-        code = code or 1
+    targets = targets_of_check() if mode == "check" else ["chrome"]
+    started = time.monotonic()
+    # All the errors at once, except in a release, which nobody starts to find errors.
+    code, interrupted, seen, steps = run_batches(targets, "1" if mode == "release" else "0", seconds)
 
     errors, outputs = failures(seen)
     previous = int(REMAINING.read_text()) if REMAINING.exists() else None
     status, why, remaining = verdict(code, interrupted, outputs, steps, previous, last)
+    # The plain name is what the next run picks by itself: a finished tree, and for check one with
+    # errors too. First of all, so that nothing below can lose it.
+    done = status == "finished" or (mode == "check" and status == "failed")
+    output(status=status, name="plain" if done else "phase")
     if remaining is not None:
         REMAINING.write_text(str(remaining))
     with STATS.open("a") as file:
         file.write(f"phase {os.environ.get('BAA_PHASE', '?')}: {status}, "
-                   f"{int(time.monotonic() - end + seconds) // 60} min of siso. {why}\n")
+                   f"{int(time.monotonic() - started) // 60} min of siso. {why}\n")
     if status != "running":
         # siso's reasons for running a step: a resumed build should not be all "changed".
         print("\n".join(explained(OUT / "siso_explain")), flush=True)
@@ -400,10 +406,6 @@ def compile_(mode, seconds, first, last):
     if status == "failed":
         report(errors, outputs, seen)
         print(f"::error::{why or f'{len(outputs)} steps failed, see the end of this log'}", flush=True)
-    # The plain name is what the next run picks by itself: a finished tree, and for check one with
-    # errors too.
-    done = status == "finished" or (mode == "check" and status == "failed")
-    output(status=status, name="plain" if done else "phase")
 
 
 # ---- package
@@ -442,7 +444,7 @@ def package(mode, dest):
 
 
 def main():
-    os.environ["PYTHONUTF8"] = "1"
+    child_environment()
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)

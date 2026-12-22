@@ -1,6 +1,6 @@
 # One phase of chromium-win.yml: compile for up to ~4.5 h, then hand the tree to the next phase as
 # an artifact of the run. The same promise as chromium-phase.yml: compiled hours are never thrown
-# away. Once the Build step has said how it ended (running, finished or failed), the tree is
+# away. Once the Build step has started, however it ended, the tree is
 # packed and uploaded whatever else in the job goes wrong, and under a name of its own while the
 # chain is unfinished, so the tree of the last phase that ended is always there to go on from:
 # "Re-run failed jobs" on a phase that died, or a new run with base_run=<this run> after a fix.
@@ -170,7 +170,7 @@ jobs:
       # !cancelled(), not always(): a cancelled job is killed five minutes later, mid-archive.
       - name: Pack tree
         id: pack
-        if: ${{ !cancelled() && steps.build.outputs.status != '' }}
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
         env:
           NAME: ${{ steps.build.outputs.name }}
         run: |
