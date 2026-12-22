@@ -96,7 +96,21 @@ patch check and no compiler shows.
 `xtask/refresh-patches.sh` walks the same series there: it stops at the first reject, you fix the
 files, it writes the patch back to its own file and goes on. Read its `--help` first.
 
-<!-- refresh-patches usage: filled in by the integrator -->
+```sh
+xtask/refresh-patches.sh start     # makes the tree and applies up to the first patch that rejects or needs fuzz
+#   fix the files it names in ~/Library/Caches/baa-check-patches/refresh, delete the .rej files
+xtask/refresh-patches.sh save      # writes that patch's file from the tree and goes on to the next stop
+xtask/refresh-patches.sh at chromium/patches/baa/<name>.patch    # back to one that applies, to change it
+xtask/refresh-patches.sh fetch <path>...                         # a file the tree lacks (code that moved)
+```
+
+- A patch that applies at other line numbers is rewritten with the new ones, without a stop.
+- To put another version of a patch in (3a): copy it over the file, then `go`. To drop one: delete
+  the file and its line in `series`, then `go`. A new patch: add its line to the series, then `at`.
+- The tree is a git repository with one commit per patch: `git diff` there is what `save` will
+  write, and `git log -p -- <path>` is what the patches before did to a file.
+- `start`, `go` and `xtask/check-patches.sh` reset their trees. One refresh at a time per cache;
+  a second agent sets its own `XDG_CACHE_HOME`.
 
 Take ungoogled-chromium's patches first (3a), then walk the series and do the rest by hand (3b).
 
