@@ -347,29 +347,19 @@ impl WindowsPlatform {
                     };
                     for hwnd in all_windows.read().iter() {
                         unsafe {
-                            let _ = RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE);
+                            // baa: not the child windows, which paint themselves.
+                            let _ = RedrawWindow(
+                                Some(hwnd.as_raw()),
+                                None,
+                                None,
+                                RDW_INVALIDATE | RDW_NOCHILDREN,
+                            );
                         }
                     }
                 }
             })
             .unwrap();
     }
-}
-
-fn translate_accelerator(msg: &MSG) -> Option<()> {
-    if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
-        return None;
-    }
-
-    let result = unsafe {
-        SendMessageW(
-            msg.hwnd,
-            WM_GPUI_KEYDOWN,
-            Some(msg.wParam),
-            Some(msg.lParam),
-        )
-    };
-    (result.0 == 0).then_some(())
 }
 
 fn encode_restart_arguments(arguments: &[OsString]) -> OsString {
@@ -445,17 +435,27 @@ impl Platform for WindowsPlatform {
     }
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
-        on_finish_launching();
-        if !self.headless {
-            self.begin_vsync_thread();
-        }
+        // baa: another program may own the loop.
+        let mut launch = Some(on_finish_launching);
+        let embedded = with_main_loop(|main_loop| {
+            if !self.headless {
+                self.begin_vsync_thread();
+            }
+            launch.take().map(|launch| (main_loop.run)(launch));
+        });
+        if embedded.is_none() {
+            launch.take().map(|launch| launch());
+            if !self.headless {
+                self.begin_vsync_thread();
+            }
 
-        let mut msg = MSG::default();
-        unsafe {
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if translate_accelerator(&msg).is_none() {
-                    _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
+            let mut msg = MSG::default();
+            unsafe {
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    if !translate_accelerator(&msg) {
+                        _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
                 }
             }
         }
@@ -470,7 +470,7 @@ impl Platform for WindowsPlatform {
 
     fn quit(&self) {
         self.foreground_executor()
-            .spawn(async { unsafe { PostQuitMessage(0) } })
+            .spawn(async { quit_main_loop() })
             .detach();
     }
 
@@ -528,7 +528,7 @@ impl Platform for WindowsPlatform {
                 let restart_process = command.spawn();
 
                 match restart_process {
-                    Ok(_) => unsafe { PostQuitMessage(0) },
+                    Ok(_) => quit_main_loop(),
                     Err(e) => log::error!("failed to spawn restart script: {:?}", e),
                 }
             })
@@ -1037,6 +1037,10 @@ impl WindowsPlatformInner {
     }
 
     fn handle_end_session(&self) -> Option<isize> {
+        // baa: the loop's owner has its own state to save, so the process is not ended here.
+        if with_main_loop(|main_loop| (main_loop.quit)()).is_some() {
+            return Some(0);
+        }
         let mut shutdown_completed = false;
         self.with_callback(
             |callbacks| &callbacks.quit,
@@ -1082,8 +1086,10 @@ impl WindowsPlatformInner {
                     // then quit out of foreground work to allow us to process other gpui events first before returning back to foreground task work
                     // if we don't we might not for example process window quit events
                     let mut msg = MSG::default();
+                    let pre_translate =
+                        with_main_loop(|l| l.pre_translate).unwrap_or(translate_accelerator);
                     let process_message = |msg: &_| {
-                        if translate_accelerator(msg).is_none() {
+                        if !pre_translate(msg) {
                             _ = unsafe { TranslateMessage(msg) };
                             unsafe { DispatchMessageW(msg) };
                         }

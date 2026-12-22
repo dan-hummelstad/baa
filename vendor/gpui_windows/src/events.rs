@@ -1305,7 +1305,12 @@ impl WindowsWindowInner {
             // re-invalidates every window on each vsync (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
-            unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+            // baa: a child window's own update region is not ours to validate.
+            unsafe {
+                RedrawWindow(Some(handle), None, None, RDW_VALIDATE | RDW_NOCHILDREN)
+                    .ok()
+                    .log_err()
+            };
             return Some(0);
         };
         let mut request_frame = self.state.callbacks.request_frame.take()?;
@@ -1335,7 +1340,12 @@ impl WindowsWindowInner {
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
+        // baa: a child window's own update region is not ours to validate.
+            unsafe {
+                RedrawWindow(Some(handle), None, None, RDW_VALIDATE | RDW_NOCHILDREN)
+                    .ok()
+                    .log_err()
+            };
 
         Some(0)
     }

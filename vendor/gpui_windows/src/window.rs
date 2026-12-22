@@ -788,6 +788,10 @@ impl PlatformWindow for WindowsWindow {
                     if IsIconic(hwnd).as_bool() {
                         ShowWindowAsync(hwnd, SW_RESTORE).ok().log_err();
                     }
+                    // baa: or hidden, show it.
+                    if !IsWindowVisible(hwnd).as_bool() {
+                        let _ = ShowWindow(hwnd, SW_SHOW);
+                    }
 
                     SetActiveWindow(hwnd).ok();
                     SetFocus(Some(hwnd)).ok();
@@ -1371,7 +1375,7 @@ enum WindowOpenState {
     Windowed,
 }
 
-const WINDOW_CLASS_NAME: PCWSTR = w!("Zed::Window");
+pub(crate) const WINDOW_CLASS_NAME: PCWSTR = w!("Zed::Window");
 
 fn register_window_class(icon_handle: HICON) {
     static ONCE: Once = Once::new();

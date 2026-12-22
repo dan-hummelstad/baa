@@ -9,6 +9,7 @@ mod directx_devices;
 mod directx_renderer;
 mod dispatcher;
 mod display;
+mod embed;
 mod events;
 mod keyboard;
 mod platform;
@@ -37,6 +38,8 @@ pub(crate) use vsync::*;
 pub(crate) use window::*;
 pub(crate) use wrapper::*;
 
+pub use embed::{MainLoop, offer_key, paint_hole, set_main_loop, translate_accelerator};
+pub(crate) use embed::*;
 pub use platform::WindowsPlatform;
 
 pub(crate) use windows::Win32::Foundation::HWND;
