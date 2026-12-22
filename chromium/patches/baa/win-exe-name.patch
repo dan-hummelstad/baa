@@ -1,0 +1,31 @@
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -1469,7 +1469,11 @@
+ bool IsLaunchedFromChromeExe() {
+   base::FilePath exe_path;
+   return base::PathService::Get(base::FILE_EXE, &exe_path) &&
+-         exe_path.BaseName().value() == chrome::kBrowserProcessExecutableName;
++         (exe_path.BaseName().value() == chrome::kBrowserProcessExecutableName ||
++          // baa: the release renames chrome.exe. Without this the renamed exe's children lose the
++          // signed-binaries-only mitigation.
++          base::FilePath::CompareEqualIgnoreCase(exe_path.BaseName().value(),
++                                                 L"baa.exe"));
+ }
+ #endif
+ 
+--- a/chrome/browser/first_run/upgrade_util_win.cc
++++ b/chrome/browser/first_run/upgrade_util_win.cc
+@@ -419,11 +419,9 @@
+     NOTREACHED();
+   }
+ 
+-  // Explicitly make sure to relaunch chrome.exe rather than old_chrome.exe.
+-  // This can happen when old_chrome.exe is launched by a user.
++  // baa: this exe under the name it has; baa has no old_chrome.exe.
+   base::CommandLine chrome_exe_command_line = command_line;
+-  chrome_exe_command_line.SetProgram(
+-      chrome_exe.DirName().Append(installer::kChromeExe));
++  chrome_exe_command_line.SetProgram(chrome_exe);
+ 
+   // Set the working directory to the exe's directory. This avoids a handle to
+   // the version directory being kept open in the relaunched child process.

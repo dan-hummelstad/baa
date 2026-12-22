@@ -1,0 +1,95 @@
+--- a/chrome/app/main_dll_loader_win.h
++++ b/chrome/app/main_dll_loader_win.h
+@@ -45,6 +45,10 @@
+   std::string process_type_;
+ };
+ 
++// baa: the app itself, baa_shell.dll beside this exe; empty when it is not there, and this is then
++// Chromium as it was. Only the exe's own directory is looked at, never a search path.
++base::FilePath GetBaaShellPath();
++
+ // Factory for the MainDllLoader. Caller owns the pointer and should call
+ // delete to free it.
+ MainDllLoader* MakeMainDllLoader();
+--- a/chrome/app/main_dll_loader_win.cc
++++ b/chrome/app/main_dll_loader_win.cc
+@@ -335,7 +335,51 @@
+   return dll;
+ }
+ 
++// baa: the browser process of the app. The sandbox works only when its code is in the exe and the
++// browser and its children run the same exe, so the app cannot be an exe of its own: it is a DLL
++// that this one enters where it would have entered chrome.dll. chrome.dll keeps ChromeMain's
++// arguments (//baa, platform_win.cc) until the app calls baa_run.
++int RunBaaShell(const base::FilePath& shell,
++                HMODULE chrome_dll,
++                HINSTANCE instance,
++                sandbox::SandboxInterfaceInfo* sandbox_info,
++                int64_t exe_entry_point_qpc_delta,
++                int64_t preread_begin_ticks,
++                int64_t preread_end_ticks,
++                PrereadExperimentGroup preread_group) {
++  using SetExeArguments =
++      void (*)(HINSTANCE, sandbox::SandboxInterfaceInfo*, int64_t, int64_t,
++               int64_t, PrereadExperimentGroup);
++  using ShellMain = int (*)();
++  auto set_exe_arguments = reinterpret_cast<SetExeArguments>(
++      ::GetProcAddress(chrome_dll, "baa_set_exe_arguments"));
++  // What the DLL links to comes from its own directory or System32.
++  HMODULE shell_dll = ::LoadLibraryExW(
++      shell.value().c_str(), nullptr,
++      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
++  auto shell_main =
++      shell_dll ? reinterpret_cast<ShellMain>(
++                      ::GetProcAddress(shell_dll, "baa_shell_main"))
++                : nullptr;
++  if (!set_exe_arguments || !shell_main) {
++    PLOG(ERROR) << "Failed to load " << shell.value();
++    return CHROME_RESULT_CODE_MISSING_DATA;
++  }
++  set_exe_arguments(instance, sandbox_info, exe_entry_point_qpc_delta,
++                    preread_begin_ticks, preread_end_ticks, preread_group);
++  return shell_main();
++}
++
+ }  // namespace
++
++base::FilePath GetBaaShellPath() {
++  base::FilePath exe_dir;
++  if (!base::PathService::Get(base::DIR_EXE, &exe_dir)) {
++    return base::FilePath();
++  }
++  const base::FilePath shell = exe_dir.Append(L"baa_shell.dll");
++  return ModuleCanBeRead(shell) ? shell : base::FilePath();
++}
+ 
+ //=============================================================================
+ 
+@@ -377,6 +421,14 @@
+     return CHROME_RESULT_CODE_MISSING_DATA;
+ 
+   OnBeforeLaunch(process_type_, file);
++  if (is_browser) {
++    if (const base::FilePath shell = GetBaaShellPath(); !shell.empty()) {
++      return RunBaaShell(shell, dll_, instance, &sandbox_info,
++                         exe_entry_point_qpc_delta.InMicroseconds(),
++                         preread_begin_ticks.ToInternalValue(),
++                         preread_end_ticks.ToInternalValue(), preread_group);
++    }
++  }
+   DLL_MAIN chrome_main = reinterpret_cast<DLL_MAIN>(
+       ::GetProcAddress(dll_, module_properties.entrypoint_name.c_str()));
+   int rc = chrome_main(instance, &sandbox_info,
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -372,7 +372,9 @@
+     WaitForParentProcess(command_line);
+   }
+ 
+-  if (AttemptFastNotify(*command_line))
++  // baa: the app decides itself what a second launch does; Chrome's way would hand it to the
++  // running browser process, which would open a window of its own.
++  if (GetBaaShellPath().empty() && AttemptFastNotify(*command_line))
+     return 0;
+ 
+   // Load and launch the chrome dll. *Everything* happens inside.

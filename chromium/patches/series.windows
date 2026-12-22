@@ -1,0 +1,27 @@
+# baa's patches for a Windows build, in order, instead of `series`: the ones there that are not
+# macOS code, then the win-* ones, which only a Windows build applies.
+baa/remove-helium-services.patch
+baa/no-crash-uploads.patch
+baa/add-baa-layer.patch
+baa/browser-window-hook.patch
+baa/no-views-guards.patch
+baa/baa-otr-browsers.patch
+baa/context-menu-hook.patch
+baa/color-scheme-hook.patch
+baa/dialog-hooks.patch
+baa/pip-arc.patch
+baa/doh-probe-host.patch
+baa/tab-dialogs-hook.patch
+baa/tab-dialog-manager-no-widget.patch
+baa/widevine-opt-in.patch
+baa/no-helium-onboarding.patch
+baa/target-url-hook.patch
+baa/open-popup-hook.patch
+baa/win-shell-loader.patch
+baa/win-exe-name.patch
+baa/win-user-data-dir.patch
+baa/win-message-pump-hook.patch
+baa/win-main-loop-hook.patch
+baa/win-context-menu-hook.patch
+baa/win-child-view.patch
+baa/win-dialog-place.patch
