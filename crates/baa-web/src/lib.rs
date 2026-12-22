@@ -1,13 +1,13 @@
 //! BaaCore host. The UI codes against [`WebHost`]/[`PageHandle`] only; no C ABI
 //! types cross this crate's boundary.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod core_host;
 
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Window};
 
 pub use baa_model::{Account, Permission, PermissionState, ProfileId};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use core_host::{
     chrome_argv,
     hide_window,

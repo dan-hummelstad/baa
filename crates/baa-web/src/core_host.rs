@@ -1,6 +1,6 @@
 //! [`WebHost`] on BaaCore, baa's own Chromium, through the C ABI of
 //! `chromium/baa/baa.h` (PLAN-chromium-phase3.md). Pages are Chrome tabs whose
-//! NSView sits under gpui's view, seen through the hole each page element punches.
+//! view (NSView, HWND) sits under gpui's, seen through the hole each page element punches.
 
 mod cdp;
 mod dark;
@@ -9,12 +9,17 @@ mod extensions;
 mod ffi;
 mod host;
 mod menu;
+#[cfg_attr(target_os = "windows", path = "core_host/native_win.rs")]
 mod native;
 mod page;
+#[cfg_attr(target_os = "macos", path = "core_host/menu_mac.rs")]
+#[cfg_attr(target_os = "windows", path = "core_host/menu_win.rs")]
+mod popup;
 pub(crate) mod profiles;
 mod settings;
 mod skin;
 mod slot;
+#[cfg_attr(target_os = "windows", path = "core_host/webkit_win.rs")]
 mod webkit;
 #[cfg(test)]
 mod tests;
@@ -27,6 +32,7 @@ use std::{
 };
 
 use gpui::App;
+#[cfg(target_os = "macos")]
 use objc2::{rc::Retained, runtime::AnyObject};
 
 use self::{
@@ -37,6 +43,7 @@ pub use self::{host::CoreWebHost, native::{hide_window, window_shown}, page::Cor
 
 // objc2 looks classes up by name at run time; without this a test binary that
 // does not pull in gpui's backend has no NSView.
+#[cfg(target_os = "macos")]
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {}
 
@@ -47,6 +54,10 @@ pub fn chrome_argv(args: &[String], user_data_dir: &Path) -> Vec<String> {
     let mut out = vec![args[0].clone()];
     let (mut disabled, mut enabled) = (String::new(), String::new());
     for arg in args.iter().skip(1).filter(|a| a.starts_with('-')) {
+        // Chrome reads everything after these as URLs, the switches added below too.
+        if cfg!(target_os = "windows") && (arg == "--" || arg.eq_ignore_ascii_case("--single-argument")) {
+            continue;
+        }
         // Chrome keeps only the last --disable-features (and --enable-features), so ours is
         // merged into it.
         if let Some(list) = arg.strip_prefix("--disable-features=") {
@@ -83,7 +94,7 @@ pub fn chrome_argv(args: &[String], user_data_dir: &Path) -> Vec<String> {
 }
 
 /// BaaCore in this process. [`CoreRuntime::load`] first thing in `main`,
-/// [`CoreRuntime::install`] before anything touches NSApp,
+/// [`CoreRuntime::install`] before anything touches NSApp or runs the gpui app,
 /// [`CoreRuntime::start`] inside `Application::run`.
 #[derive(Clone, Copy)]
 pub struct CoreRuntime {
@@ -92,14 +103,14 @@ pub struct CoreRuntime {
 }
 
 impl CoreRuntime {
-    /// dlopens the framework; call it while the process has one thread.
+    /// Finds the engine (dlopens it on macOS); call it while the process has one thread.
     pub fn load() -> Self {
         let core = ffi::load();
         Self { core, dispatch: Box::leak(Box::new(Dispatch::new(core))) }
     }
 
     /// Hands Chrome its command line and the callbacks. The first
-    /// `-[NSApp run]` then runs Chromium's main.
+    /// `-[NSApp run]` (on Windows, `Application::run`) then runs Chromium's main.
     pub fn install(&self, argv: Vec<String>) {
         let root = argv.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).map(PathBuf::from);
         self.dispatch.root.set(root.expect("--user-data-dir in argv")).ok();
@@ -112,6 +123,9 @@ impl CoreRuntime {
             &callbacks(),
             self.dispatch as *const Dispatch as *mut c_void,
         );
+        #[cfg(target_os = "windows")]
+        native::give_loop_to_chrome(self.core);
+        #[cfg(target_os = "macos")]
         assert!(native::nsapp_has_gpui_ivar(), "NSApp lacks gpui's `platform` ivar");
     }
 
@@ -145,7 +159,7 @@ struct Snapshot {
     url: String,
     title: String,
     favicon: String,
-    view: *mut AnyObject,
+    view: *mut native::View,
     loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
@@ -211,14 +225,16 @@ struct Shared {
     core: &'static Core,
     kind: PageKind,
     profile: *mut Profile,
-    /// Holds the tab's NSView.
+    /// Holds the tab's view.
     container: native::Container,
     /// 0 once the tab is gone (Chrome closed it, or baa did).
     tab: Cell<TabId>,
     /// The view a mouse drag started on, and whether the pointer is over the
     /// page; across frames, so a repaint mid-click loses nothing. Retained:
     /// Chromium owns the view and may free it before the button is up.
+    #[cfg(target_os = "macos")]
     drag: Cell<Option<Retained<AnyObject>>>,
+    #[cfg(target_os = "macos")]
     inside: Cell<bool>,
 }
 
@@ -230,7 +246,7 @@ impl Shared {
         kind: PageKind,
         profile: *mut Profile,
         tab: TabId,
-        gpui_view: *mut AnyObject,
+        gpui_view: *mut native::View,
         corner_radius: f32,
     ) -> (Rc<Self>, Snapshot) {
         let mut state = Snapshot::default();
@@ -246,20 +262,25 @@ impl Shared {
             profile,
             container: native::Container::new(gpui_view, state.view, corner_radius),
             tab: Cell::new(tab),
+            #[cfg(target_os = "macos")]
             drag: Cell::new(None),
+            #[cfg(target_os = "macos")]
             inside: Cell::new(false),
         });
         (shared, state)
     }
 
     /// The tab is gone: forget its handle and take its view out of the
-    /// container before Chromium frees it. Only AppKit calls, so it is safe
+    /// container before Chromium frees it. Only AppKit or Win32 calls, so it is safe
     /// inside a callback.
     fn release(&self) {
         self.tab.set(0);
         self.container.swap_page(std::ptr::null_mut());
-        self.drag.set(None);
-        self.inside.set(false);
+        #[cfg(target_os = "macos")]
+        {
+            self.drag.set(None);
+            self.inside.set(false);
+        }
     }
 
     fn run(&self, f: impl FnOnce(&Core, TabId)) {

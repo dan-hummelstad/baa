@@ -4,6 +4,7 @@
 use std::{cell::RefCell, ffi::CString};
 
 use gpui::{div, IntoElement, Render, TestAppContext, WindowHandle};
+#[cfg(target_os = "macos")]
 use objc2::{class, msg_send};
 
 use std::{
@@ -14,7 +15,6 @@ use std::{
 };
 
 use gpui::{Context, Entity, Window};
-use objc2::runtime::AnyObject;
 
 use super::{
     dispatch::{callbacks, Dispatch, ADOPTION_EXPIRY},
@@ -35,7 +35,7 @@ thread_local! {
     static NEXT: Cell<usize> = const { Cell::new(0x1000) };
     static NEXT_TAB: Cell<u64> = const { Cell::new(1) };
     /// What the fake `baa_tab_get_state` reports as the tab's view and url.
-    static FIRST_VIEW: Cell<*mut AnyObject> = const { Cell::new(std::ptr::null_mut()) };
+    static FIRST_VIEW: Cell<*mut native::View> = const { Cell::new(std::ptr::null_mut()) };
     static FIRST_URL: Cell<&'static CStr> = const { Cell::new(c"") };
     static QUITTING: Cell<bool> = const { Cell::new(false) };
     static SITE_STATE: Cell<c_int> = const { Cell::new(0) };
@@ -72,6 +72,12 @@ fn arg(ptr: *const c_char) -> String {
 }
 
 extern "C" fn install_app(_: c_int, _: *const *const c_char, _: *const Callbacks, _: *mut c_void) {}
+#[cfg(target_os = "windows")]
+extern "C" fn run(_: *const ffi::WinLoop, _: *mut c_void) -> c_int {
+    0
+}
+#[cfg(target_os = "windows")]
+extern "C" fn quit() {}
 extern "C" fn exit_code() -> c_int {
     0
 }
@@ -320,6 +326,10 @@ extern "C" fn answer(id: u64, answer: *const ffi::Answer) {
 fn fake_core() -> &'static Core {
     Box::leak(Box::new(Core {
         install_app,
+        #[cfg(target_os = "windows")]
+        run,
+        #[cfg(target_os = "windows")]
+        quit,
         exit_code,
         is_quitting,
         profile_open,
@@ -496,7 +506,7 @@ impl Env {
     }
 
     /// A page whose tab starts with `view` in it.
-    fn page_with_view(&self, view: *mut AnyObject, cx: &mut TestAppContext) -> Entity<CorePage> {
+    fn page_with_view(&self, view: *mut native::View, cx: &mut TestAppContext) -> Entity<CorePage> {
         FIRST_VIEW.with(|v| v.set(view));
         self.page(1, "https://a.test", cx)
     }
@@ -546,15 +556,29 @@ impl State {
 }
 
 /// A real NSView standing in for Chromium's tab view.
-fn new_view() -> *mut AnyObject {
+#[cfg(target_os = "macos")]
+fn new_view() -> *mut native::View {
     unsafe { msg_send![class!(NSView), new] }
 }
 
-fn superview(view: *mut AnyObject) -> *mut AnyObject {
+/// Or a real window.
+#[cfg(target_os = "windows")]
+fn new_view() -> *mut native::View {
+    use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
+    unsafe {
+        CreateWindowExW(Default::default(), w!("STATIC"), None, WS_CHILD, 0, 0, 1, 1, Some(HWND_MESSAGE), None, None, None)
+            .unwrap()
+            .0
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn superview(view: *mut native::View) -> *mut native::View {
     unsafe { msg_send![view, superview] }
 }
 
-fn container_of(page: &Entity<CorePage>, cx: &mut TestAppContext) -> *mut AnyObject {
+#[cfg(target_os = "macos")]
+fn container_of(page: &Entity<CorePage>, cx: &mut TestAppContext) -> *mut native::View {
     page.read_with(cx, |page, _| page.shared.container.as_ptr())
 }
 
@@ -572,4 +596,5 @@ mod pages;
 mod profile_tests;
 mod settings_tests;
 mod webui_tests;
+#[cfg(target_os = "macos")]
 mod webkit_tests;

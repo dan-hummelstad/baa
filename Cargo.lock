@@ -576,9 +576,12 @@ dependencies = [
  "core-video",
  "gpui",
  "gpui_platform",
+ "gpui_windows",
  "libc",
+ "log",
  "objc2 0.6.5",
  "raw-window-handle",
+ "windows 0.61.3",
 ]
 
 [[package]]
@@ -630,11 +633,13 @@ dependencies = [
  "core-foundation 0.10.1",
  "core-video",
  "gpui",
+ "gpui_windows",
  "libc",
  "log",
  "objc2 0.6.5",
  "raw-window-handle",
  "serde_json",
+ "windows 0.61.3",
 ]
 
 [[package]]
