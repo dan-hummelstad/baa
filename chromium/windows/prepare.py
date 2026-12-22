@@ -121,6 +121,19 @@ def sync(new, old, skip=()):
     return len(changed), len(stale - fresh)
 
 
+def child_environment():
+    """For everything the two scripts start."""
+    os.environ["PYTHONUTF8"] = "1"
+    os.environ["DEPOT_TOOLS_WIN_TOOLCHAIN"] = "0"
+    if sys.platform == "win32":
+        os.environ["PATCH_BIN"] = shutil.which("patch") or ""
+        # Git Bash puts its own find, sort and link before Windows', and vcvarsall.bat, gclient.bat
+        # and Chromium's build steps mean Windows'.
+        os.environ["PATH"] = os.pathsep.join(
+            folder for folder in os.environ["PATH"].split(os.pathsep)
+            if not re.search(r"\\git\\(usr|mingw64)\\", folder + "\\", re.I))
+
+
 def util(name, *args):
     subprocess.run([sys.executable, HELIUM / "utils" / name, *args], check=True)
 
@@ -129,7 +142,7 @@ def retry(step, clean=lambda: None):
     for attempt in range(1, 6):
         try:
             return step()
-        except subprocess.CalledProcessError as error:
+        except (subprocess.CalledProcessError, OSError) as error:
             if attempt == 5:
                 raise
             print(f"attempt {attempt} failed ({error}); waiting {attempt} min", flush=True)
@@ -196,15 +209,19 @@ def tree():
             STAMP.unlink(missing_ok=True)
             print("synced: %d files written, %d deleted" % sync(work / "src", SRC, ("out", "baa")))
         else:
-            (work / "src").rename(SRC)
-        remove(work)
+            # Windows refuses while a scanner still has a file in there open.
+            retry(lambda: (work / "src").rename(SRC))
         STAMP.write_text(key)
+        try:
+            remove(work)
+        except OSError as error:
+            print(f"::warning::{work} is not all gone: {error}", flush=True)
     # After name substitution, which must not rewrite baa's own code.
     print("//baa: %d files written, %d deleted" % sync(CHROMIUM / "baa", SRC / "baa"), flush=True)
 
 
 if __name__ == "__main__":
-    os.environ["PYTHONUTF8"] = "1"
+    child_environment()
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
