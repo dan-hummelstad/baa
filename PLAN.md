@@ -1,7 +1,7 @@
 # baa — plan
 
 An Arc-like browser. Chromium engine, de-Googled, with a GPUI shell written in Rust.
-Domain: baa.me. Targets: **macOS** (Windows later, via the same `//baa`). iOS/Android later (noted, not committed, see §12).
+Domain: baa.me. Targets: **macOS**; Windows x64 is being ported via the same `//baa` (§7). iOS/Android later (noted, not committed, see §12).
 
 Researched 2026-10-22. Versions quoted are the ones live that day.
 
@@ -211,7 +211,9 @@ The OSR phases below are history: pages are native views (§1). Input still desc
 
 **Process model**
 - mac: `baa.app/Contents/MacOS/baa` (the Rust binary) + `Contents/Frameworks/BaaCore.framework` (`BaaCore`, `Helpers/` renderer, GPU and plain helper apps, `Libraries/*.dylib`). Chromium's own signer (`sign_chrome.py`) signs inside-out with the entitlements in `chromium/packaging`; the DMG is notarised with `notarytool`.
-- Windows: later, with the `//baa` HWND port.
+- Windows (port under way, never run yet): one flat directory. The exe is Chromium's `chrome.exe`, named `baa.exe`, for the browser and its children alike: the sandbox starts a child only from an exe with the broker linked into it, which a Rust exe cannot be. In the browser process it loads `chrome.dll`, then calls `baa_shell_main` in `baa_shell.dll` (`crates/baa` as a cdylib) in place of Chrome's main. The start-up order is the Mac's (`crates/baa/src/lib.rs`, `run`). Pages are child HWNDs under gpui's DirectComposition layer.
+- Both systems: one instance per data directory (`instance.lock`). `ipc.sock` takes a second launch's URLs and `agent.sock` Claude's clients; both are AF_UNIX sockets in the data directory, on Windows too, which keeps them to the user by the profile folder's permissions. Each end also asks the kernel which process is on the other and drops one of another user (`getpeereid`; on Windows the peer's pid and its token's user). A panic stops at `baa_shell_main` and becomes an exit code.
+- Not on Windows yet: installer, code signing, updates, the on-device model, WebKit streaming tabs, dev servers, Arc import, jump list. Without a Dock, closing the last window quits, once downloads are in.
 
 ---
 
@@ -297,7 +299,7 @@ You said "macOS & Android" for later; I read that as **iOS & Android**, since ma
 ## 13. GitHub Actions
 
 The shape, its rules and what is still open: `PLAN-ci-testing.md`.
-- `ci.yml` (push/PR, manual, and run by `release.yml`): the checks, three jobs side by side, about 5 minutes. `lint` (ubuntu: the scripts' own tests, `security-lint.sh`, actionlint and zizmor on the workflow files), `test` (`macos-15`: `cargo clippy ... -D warnings` and `cargo test --workspace`), `privacy` (the privacy test (§5.3) on the release engine for this commit's `chromium/` tree, if one exists, else a notice). No Chromium tree is needed: `baa-web` loads BaaCore at run time.
+- `ci.yml` (push/PR, manual, and run by `release.yml`): the checks, four jobs side by side, about 5 minutes but for `windows`. `lint` (ubuntu: the scripts' own tests, `security-lint.sh`, actionlint and zizmor on the workflow files), `test` (`macos-15`: `cargo clippy ... -D warnings` and `cargo test --workspace`), `windows` (`windows-2022`: the same two, then a release `baa_shell.dll` as an artifact, unsigned and without an engine; skipped on a release tag, since a release is macOS only), `privacy` (the privacy test (§5.3) on the release engine for this commit's `chromium/` tree, if one exists, else a notice). No Chromium tree is needed: `baa-web` loads BaaCore at run time.
 - `harness.yml` (manual, started by `chromium.yml` for a finished engine, and on a push that changes `chromium/`, `crates/baa-chromium` or the harness's own workflow files): the `//baa` harness tests on the release engine. Nothing waits for it.
 - `chromium.yml` (manual; `mode=dev` component build, `mode=release` official build): chained phases (`chromium-phase.yml`), each compiling up to about 4.75 h and uploading its tree under its own name (7 days; the finished tree 30), so a run that stopped is gone on from with `base_run=<its id>`. A chain builds on the newest finished tree of its mode and Chromium milestone unless `base_run=none`. A release run uploads `baa-engine-<key>` (the key is `.github/engine-key.sh`: a hash of the five `chromium/` directories the build takes; `baa.app`, `baa Packaging`, `engine.json`, 90 days) and runs the `privacy` job on it.
 - `chromium-bump.yml` (every six hours): the newest Chrome stable build, of any milestone, goes onto a bot branch as a one-line `chromium_version.txt` change. When the patches apply, `chromium.yml` (release) and `ci.yml` start on it and the `land` job releases it. When they do not, or the build fails, the run is red and says which patch or run; the fix goes onto the same branch by hand (`.claude/skills/chromium-patches`) and the bot builds the new head by itself, going on from the failed run's tree.

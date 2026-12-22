@@ -24,7 +24,7 @@ motion, on baa's own Chromium build.
   brightness, contrast, sepia, grayscale, font and text stroke, the four theme generation modes,
   settings per site and lists of sites to always or never recolour. Limits for now: the page's
   main frame only, and not a page whose content security policy forbids inline styles.
-- Targets: macOS (Apple silicon). Windows later, through the same `//baa`. The patch set
+- Targets: macOS (Apple silicon). Windows (x64) is being ported ("Windows" under Build), through the same `//baa`. The patch set
   (ungoogled-chromium's, Helium's privacy core, baa's) is baa's own. A bot follows every
   Chrome stable build, new milestones included, and builds it by itself; it asks for a hand only when
   a patch stops applying or the build fails.
@@ -208,6 +208,34 @@ uploaded), `keymap.json` (overrides `crates/baa-ui/keymaps/macos.json`). Builds 
 move to Chromium kept profiles in `profile/space-<id>/`; the first launch moves them. Cookies do
 not survive that move, so sign in to sites once more.
 
+### Windows
+
+The port is under way: there is no Windows release, and nobody has run baa on Windows yet. CI
+compiles, lints and tests the Rust code there (`ci.yml`, job `windows`).
+
+On Windows the process is the engine's own `chrome.exe`, renamed `baa.exe`: Chromium's sandbox
+starts child processes only from the exe that has the sandbox's broker in it. The Rust app is a
+DLL, `baa_shell.dll`, that the exe loads when it lies beside it. A bundle is one flat directory: the
+engine's files and that DLL.
+
+You need Rust, and Visual Studio 2022 (or its Build Tools) with "Desktop development with C++" and
+a Windows SDK; a release build runs the SDK's `fxc.exe`. Set `git config core.autocrlf false` in
+the clone. For an engine, unpack the `engine.zip` of a `chromium-win.yml` run, after you check it
+against its `engine.zip.sha256`, into `target\engine`. Then:
+
+```sh
+cargo bundle --run                                      # target\bundle\baa\baa.exe
+cargo bundle --release --engine C:\path\to\engine
+cargo rustc -p baa --lib --crate-type cdylib --release  # only the DLL
+```
+
+App data lives in `%LOCALAPPDATA%\baa` (`baa Dev` for a debug build), with the log, `baa.log`. The
+default keys are in `crates/baa-ui/keymaps/windows.json`; Ctrl+Shift+Q quits.
+
+What does not exist on Windows yet: an installer, code signing, updates (Settings offers none),
+Apple's on-device model for group names, Apple Passwords, streaming sites in WebKit, the Dev
+servers folder, the import of Arc's Spaces, and a jump list.
+
 ## CI
 
 Five workflows in `.github/workflows`. The rules behind them, and every way an engine build has
@@ -215,7 +243,7 @@ lost work with what now prevents it, are in `PLAN-ci-testing.md`.
 
 | Workflow | What it is | Starts by itself on | Start it by hand |
 |---|---|---|---|
-| `ci.yml` | the checks: `lint`, `test` and `privacy` side by side, about 5 minutes | a push to `main`, a pull request, every release | `gh workflow run ci.yml --ref <branch>` |
+| `ci.yml` | the checks: `lint`, `test`, `windows` and `privacy` side by side; about 5 minutes without `windows`, which a release tag skips | a push to `main`, a pull request, every release | `gh workflow run ci.yml --ref <branch>` |
 | `harness.yml` | the engine tests (above), 25 minutes; nothing waits for it | a push to `main` that changes `chromium/`, `crates/baa-chromium`, `vendor/gpui_apple`, `Cargo.lock` or the harness's own workflow files; a finished release engine build | `gh workflow run harness.yml --ref <branch>` |
 | `chromium.yml` | the engine build: up to 12 chained phases of about 4.75 h each | never a push; the Chromium bump starts one | `gh workflow run chromium.yml --ref <branch> -f mode=release` (or `mode=dev`) |
 | `chromium-bump.yml` | every new Chrome stable build, any milestone, goes on a `bot/chromium-*` branch, is built, lands and is released | every six hours | `gh workflow run chromium-bump.yml` |
@@ -322,7 +350,7 @@ When it stops:
 
 | Path | Owns |
 |---|---|
-| `crates/baa` | app entry: single-instance lock and URL forwarding (`ipc.sock`), engine load and command line, app menus, Sparkle, the `baa mcp` bridge |
+| `crates/baa` | app entry: single-instance lock and URL forwarding (`ipc.sock`), engine load and command line, app menus, Sparkle, the `baa mcp` bridge. A program on macOS, `baa_shell.dll` on Windows |
 | `crates/baa-ui` | GPUI views, generic over `WebHost`: sidebar, Spaces, command bar, Peek, lil-baa, prompts, the settings window, theme, motion, keymap actions. `agent.rs` is Claude's tool server |
 | `crates/baa-web` | the `WebHost` contract (`lib.rs`) and its BaaCore implementation (`core_host`, C ABI in `chromium/baa/baa.h`) |
 | `crates/baa-model` | Spaces, tabs, folders, settings, history, imports, live folders; `baa.db` (SQLite). No gpui |
@@ -333,7 +361,7 @@ When it stops:
 | `chromium/baa` | `//baa`: the C ABI (`baa.h`) and its implementation inside the Chromium tree |
 | `chromium/patches` | baa's patches to Chromium |
 | `chromium/helium*`, `chromium/vendor` | the patch set and build scripts (ungoogled-chromium's patches and Helium's privacy core, baa's own now; the names are history); archives the engine build takes from the repository |
-| `xtask` | `cargo bundle`, sign the DMG, notarise |
+| `xtask` | `cargo bundle` (`mac.rs`, `win.rs`), sign the DMG, notarise |
 | `.github/workflows` | checks, engine tests, the engine build chain, release (see CI) |
 
 Crates depend downwards only: `baa` → `baa-ui` → `baa-web` → `baa-model`; `baa-web` also
