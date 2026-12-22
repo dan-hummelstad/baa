@@ -50,12 +50,12 @@ out=$(git ls-files 'chromium/baa/**' | xargs awk '
 # Engine artifacts move only between the producer and the consumers that check who made them.
 for f in $(git ls-files '.github/*.yml' '.github/**/*.yml'); do
   case $f in
-    .github/workflows/chromium-phase.yml | .github/workflows/release.yml | .github/workflows/ci.yml | .github/actions/engine/*) continue ;;
+    .github/workflows/chromium-phase.yml | .github/workflows/chromium-win-phase.yml | .github/workflows/release.yml | .github/workflows/ci.yml | .github/actions/engine/*) continue ;;
   esac
   awk -v f="$f" '
     /uses: *actions\/(upload|download)-artifact/ { step = NR }
     step && NR > step && /^ *- / { step = 0 }
-    step && /baa-engine-/ { print f ":" NR ": baa-engine artifact step outside the trusted workflows"; step = 0 }
+    step && /baa-(win-)?engine-/ { print f ":" NR ": engine artifact step outside the trusted workflows"; step = 0 }
   ' "$f"
 done | grep . && fail=1
 
