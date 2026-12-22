@@ -219,6 +219,12 @@ jobs:
 
       - name: Fail the build
         if: ${{ !cancelled() && steps.build.outputs.status == 'failed' }}
+        env:
+          PACKED: ${{ steps.pack.outcome }}
         run: |
-          echo "::error::$BAA_MODE failed (errors in the summary) and its tree is uploaded: a new run goes on from it, with base_run=$GITHUB_RUN_ID (dispatch) or the branch engine-win/$BAA_MODE-<name>-base$GITHUB_RUN_ID"
+          if [ "$PACKED" = success ]; then
+            echo "::error::$BAA_MODE failed (errors in the summary) and its tree is uploaded: a new run goes on from it, with base_run=$GITHUB_RUN_ID (dispatch) or the branch engine-win/$BAA_MODE-<name>-base$GITHUB_RUN_ID"
+          else
+            echo "::error::$BAA_MODE failed (errors in the summary) and left no tree to go on from: nothing was compiled, or packing failed"
+          fi
           exit 1
