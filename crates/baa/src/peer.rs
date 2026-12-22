@@ -7,7 +7,6 @@ use std::{
 
 use baa_ui::uds::UnixStream;
 
-/// Whether the other end runs as this user.
 pub fn is_me(stream: &UnixStream) -> bool {
     let (mut uid, mut gid) = (0, 0);
     // SAFETY: a valid fd for the call's duration, and two out-params it writes; geteuid has no
