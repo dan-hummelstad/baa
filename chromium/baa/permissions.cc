@@ -20,6 +20,7 @@
 #include "components/permissions/permission_request_manager.h"
 #include "components/permissions/request_type.h"
 #include "content/public/browser/web_contents.h"
+#include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
 namespace baa {

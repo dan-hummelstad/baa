@@ -254,12 +254,14 @@ void InstallPlatformApp(const std::vector<const char*>& argv);
 int ChromeMainWith(std::vector<const char*>& argv);
 // A page's view as baa.h's `void*`.
 void* HostViewOf(content::WebContents* contents);
+void FocusPage(content::WebContents* contents);
 // The OS event behind a key as baa.h's `void*`; null for one that Chrome made up.
 void* OsEventOf(const input::NativeWebKeyboardEvent& event);
 // A Chrome menu label without its mnemonic, as the platform's menus show it.
 std::string MenuLabel(const std::u16string& label);
 // The user stayed on a page ("Leave site?"): stops a quit that was waiting on it.
 void CancelQuit();
+void AskToBeDefaultBrowser();
 
 }  // namespace baa
 

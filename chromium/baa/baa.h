@@ -1,5 +1,14 @@
-// C ABI between BaaCore.framework (//baa) and the Rust shell (crates/baa-web,
-// module `core_host`). Spec: PLAN-chromium-phase3.md.
+// C ABI between BaaCore.framework (//baa; chrome.dll on Windows) and the Rust shell
+// (crates/baa-web, module `core_host`). Spec: PLAN-chromium-phase3.md.
+//
+// A page's `void*` view:
+// - macOS: its NSView.
+// - Windows: an HWND, a child window (WS_CHILD) made hidden under HWND_MESSAGE. The app owns where
+//   it is: SetParent into a window of its own, SetWindowPos in physical pixels, ShowWindow. The
+//   engine never moves, sizes, shows or re-parents it. Show it after its parent is visible (Windows
+//   tells a child nothing about being shown inside a hidden parent), and to put it away hide it,
+//   then SetParent(view, HWND_MESSAGE): a view left inside a window that is destroyed dies with it,
+//   and the tab then gets a new one (tab_state). Check IsWindow before using a kept HWND.
 //
 // Rules for both sides:
 // - Threading: every function and every callback runs on the main thread
@@ -30,7 +39,11 @@
 extern "C" {
 #endif
 
+#if defined(_WIN32)
+#define BAA_EXPORT __declspec(dllexport)
+#else
 #define BAA_EXPORT __attribute__((visibility("default")))
+#endif
 
 // Bumped on every ABI change; the Rust loader refuses a mismatch.
 #define BAA_ABI_VERSION 17
@@ -47,7 +60,7 @@ typedef struct {
   const char* url;          // visible URL
   const char* title;        // "" until the page has one
   const char* favicon_url;  // "" when the page has none (yet)
-  // The tab's NSView. Changes only when Chrome swaps the tab's WebContents
+  // The tab's view. Changes only when Chrome swaps the tab's WebContents
   // (discard/reload); the receiver then puts the new view where the old was.
   void* view;
   bool loading;
@@ -216,7 +229,10 @@ typedef struct {
   // A ⌘/⌃ or Escape key-down in a page. `after_page` is false before the page
   // sees it and true when the page did not consume it. Return true to take
   // it. Synchronous: the event is decided by the return value.
-  bool (*key)(void* ctx, void* ns_event, bool after_page);
+  // Windows: a WM_KEYDOWN or WM_SYSKEYDOWN with Ctrl, Alt or the Windows key, Escape or F1-F24;
+  // `os_event` is a const MSG* valid for the call. With `after_page` the page has had it for a
+  // while, so GetKeyState may no longer say which modifiers it had.
+  bool (*key)(void* ctx, void* os_event, bool after_page);
 
   // Chrome made a tab baa did not ask for: window.open, target=_blank,
   // ⌘/middle-click, chrome.tabs.create, chrome.windows.create, an options
@@ -252,7 +268,7 @@ typedef struct {
   // Chrome closed the tab (window.close(), chrome.tabs.remove, its window
   // closing, app quit) or the app did (baa_tab_close, baa_profile_close: inside
   // that call). Exactly once per id; `reason` BAA_CLOSED_*. The id is dead after
-  // this returns; the tab's NSView stays valid until then.
+  // this returns; the tab's view stays valid until then.
   void (*tab_closed)(void* ctx, BaaTabId tab, int reason);
 
   // A site asks for `kinds` (BAA_PERMISSION_* bits; camera + microphone come
@@ -266,7 +282,7 @@ typedef struct {
   // tab closed, page responsive again). Never after an answer, never twice.
   void (*request_closed)(void* ctx, BaaTabId tab, uint64_t id);
 
-  // Right-click in a page. (x, y) in the tab's view, points, top-left origin.
+  // Right-click in a page. (x, y) in the tab's view, points (Windows: DIPs), top-left origin.
   // Answer with baa_context_menu_done(id, command or -1) exactly once; until
   // then the page counts the menu as open.
   void (*context_menu)(void* ctx, BaaTabId tab, uint64_t id, float x, float y,
@@ -413,12 +429,32 @@ enum {
 // of `callbacks` (ctx is passed back to each). Call it before anything else
 // touches NSApp; the first -[NSApp run] then runs ChromeMain, which owns the
 // run loop from there. argv must stay valid for the life of the process.
+// Windows: argv (UTF-8) replaces the process's own command line for Chrome in this process;
+// baa_run runs ChromeMain.
 BAA_EXPORT void baa_install_app(int argc,
                                 const char** argv,
                                 const BaaCallbacks* callbacks,
                                 void* ctx);
 
-// ChromeMain's result, once -[NSApp run] has returned.
+#if defined(_WIN32)
+typedef struct {
+  // Before TranslateMessage and DispatchMessage of every message Chromium's loop takes on this
+  // thread, for any window. `msg` is a MSG*. True: consumed, Chromium does neither. Not called
+  // inside a loop Windows runs itself (a window being moved, a menu, a system dialog), and not
+  // for WM_QUIT: that asks Chrome to quit, and a page's "Leave site?" may still refuse.
+  bool (*pre_translate)(void* ctx, void* msg);
+  // Once, when the browser process is up and baa_* calls are legal, before the loop takes its
+  // first message.
+  void (*started)(void* ctx);
+} BaaWinLoop;
+
+// After baa_install_app, on the thread chrome.exe entered the app on. Runs ChromeMain and returns
+// its result when Chrome has shut down; `started` was not called if Chrome refused to start.
+// Works only in the exe of win-shell-loader.patch, which hands ChromeMain's arguments over.
+BAA_EXPORT int baa_run(const BaaWinLoop* loop, void* ctx);
+#endif
+
+// ChromeMain's result, once -[NSApp run] (Windows: baa_run) has returned.
 BAA_EXPORT int baa_exit_code(void);
 
 // True once Chrome has begun quitting (⌘Q, AttemptExit, terminate). tab_closed
@@ -469,6 +505,7 @@ BAA_EXPORT void baa_set_default_browser(void);
 
 // Whether baa draws two-finger history swipes (BaaCallbacks.swipe) or Chrome
 // shows its own arrow overlay. On until set; a swipe under way keeps its kind.
+// Windows: does nothing; `swipe` is never sent.
 BAA_EXPORT void baa_set_swipe_sheet(bool on);
 
 // The default zoom of the profile's pages; `factor` 1.0 is 100%. Pages that
@@ -600,7 +637,8 @@ BAA_EXPORT int baa_profile_extension_actions(BaaProfile* profile, BaaTabId tab,
                                              BaaActionVisitor visit, void* ctx);
 
 // A shortcut's modifiers, as bits. Mac meanings: a manifest's "Ctrl" is
-// Command (BAA_MOD_CMD) and its "MacCtrl" is Control (BAA_MOD_CTRL).
+// Command (BAA_MOD_CMD) and its "MacCtrl" is Control (BAA_MOD_CTRL). Windows: "Ctrl" is
+// BAA_MOD_CTRL, and baa_extension_set_shortcut refuses BAA_MOD_CMD.
 enum {
   BAA_MOD_CMD = 1 << 0,    // ⌘
   BAA_MOD_CTRL = 1 << 1,   // ⌃
@@ -774,11 +812,12 @@ BAA_EXPORT void baa_tab_set_muted(BaaTabId tab, bool muted);
 
 // Makes the tab its window's active tab and that window Chrome's last active
 // one, so extensions' "active tab in the current window" is this tab. Call
-// when the tab is shown. Visibility itself follows the NSView (hidden or out
+// when the tab is shown. Visibility itself follows the view (hidden or out
 // of a window = hidden page); there is no call for it.
 BAA_EXPORT void baa_tab_activate(BaaTabId tab);
 
-// Keyboard focus to the page (its view becomes first responder).
+// Keyboard focus to the page (its view becomes first responder; Windows: SetFocus, so show it
+// first).
 BAA_EXPORT void baa_tab_focus(BaaTabId tab);
 
 // Runs `script` in the main world of every new main-frame document of the

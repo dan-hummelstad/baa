@@ -792,7 +792,7 @@ void baa_tab_exit_fullscreen(BaaTabId tab_id) {
 void baa_tab_focus(BaaTabId tab_id) {
   BaaTab* tab = baa::TabFromId(tab_id);
   if (content::WebContents* wc = baa::ContentsOf(tab)) {
-    wc->Focus();
+    baa::FocusPage(wc);
   }
 }
 

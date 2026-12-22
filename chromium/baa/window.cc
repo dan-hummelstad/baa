@@ -882,10 +882,16 @@ bool OfferKey(const input::NativeWebKeyboardEvent& event, bool after_page) {
   if (event.GetType() != blink::WebInputEvent::Type::kRawKeyDown) {
     return false;
   }
-  const int shortcut =
+  int shortcut =
       blink::WebInputEvent::kMetaKey | blink::WebInputEvent::kControlKey;
-  if (!(event.GetModifiers() & shortcut) &&
-      event.windows_key_code != ::ui::VKEY_ESCAPE) {
+  bool offered = event.windows_key_code == ::ui::VKEY_ESCAPE;
+#if BUILDFLAG(IS_WIN)
+  // Alt+Left, F5, F11: shortcuts without Ctrl.
+  shortcut |= blink::WebInputEvent::kAltKey;
+  offered |= event.windows_key_code >= ::ui::VKEY_F1 &&
+             event.windows_key_code <= ::ui::VKEY_F24;
+#endif
+  if (!(event.GetModifiers() & shortcut) && !offered) {
     return false;
   }
   void* os_event = OsEventOf(event);

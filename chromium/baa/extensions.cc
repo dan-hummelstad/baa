@@ -10,6 +10,7 @@
 #include "baa/baa.h"
 #include "baa/internal.h"
 #include "base/functional/bind.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/files/file_path.h"
 #include "base/scoped_observation.h"
@@ -66,6 +67,7 @@
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/native_ui_types.h"
+#include "url/gurl.h"
 
 namespace baa {
 namespace {
@@ -298,12 +300,13 @@ bool OpenPopupForApi(BrowserWindowInterface& browser, const extensions::Extensio
   // Never inside the extension's call; skipped if the popup is already gone.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
-                     [](BaaProfile* owner, const std::string& extension_id, uint64_t popup) {
-                       if (ChromeProfileOf(owner) && TabFromId(popup)) {
+                     [](base::WeakPtr<Profile> profile, const std::string& extension_id, uint64_t popup) {
+                       BaaProfile* owner = profile ? ProfileFor(profile.get()) : nullptr;
+                       if (owner && TabFromId(popup)) {
                          Callbacks().extension_popup_opened(CallbackContext(), owner, extension_id.c_str(), popup);
                        }
                      },
-                     owner, ext.id(), IdOf(tab)));
+                     profile->GetWeakPtr(), ext.id(), IdOf(tab)));
   return true;
 }
 
@@ -574,7 +577,7 @@ bool Declares(Profile* profile, const extensions::Extension& ext, const std::str
 }
 
 // Mac: EF_COMMAND_DOWN is ⌘ and EF_CONTROL_DOWN is ⌃ (a manifest's "Ctrl" was made Command when
-// it was read, its "MacCtrl" Ctrl).
+// it was read, its "MacCtrl" Ctrl). Windows: "Ctrl" stays Ctrl, and no shortcut has the Windows key.
 uint32_t ModifierBits(const ui::Accelerator& accelerator) {
   return (accelerator.IsCmdDown() ? BAA_MOD_CMD : 0) | (accelerator.IsCtrlDown() ? BAA_MOD_CTRL : 0) |
          (accelerator.IsAltDown() ? BAA_MOD_ALT : 0) | (accelerator.IsShiftDown() ? BAA_MOD_SHIFT : 0);
@@ -939,7 +942,7 @@ void baa_profile_load_unpacked(BaaProfile* profile, uint64_t id, const char* pat
     baa::FinishRequestLater(baa::RequestKind::kLoadUnpacked, id, false, error);
     return;
   }
-  LoadUnpacked(chrome_profile, id, base::FilePath(path));
+  LoadUnpacked(chrome_profile, id, base::FilePath::FromUTF8Unsafe(path));
 }
 
 void baa_profile_copy_extension(BaaProfile* to, uint64_t id, BaaProfile* from, const char* extension_id) {
