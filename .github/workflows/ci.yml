@@ -1,5 +1,5 @@
 # The checks: every push to main, every pull request, and release.yml before it signs anything.
-# Three jobs side by side, none of which depends on timing or on a window.
+# Four jobs side by side, none of which depends on timing or on a window.
 # The engine itself builds in chromium.yml, and the //baa harness tests run in harness.yml,
 # which nothing waits for.
 name: ci
@@ -39,6 +39,10 @@ jobs:
       - run: .github/engine-key_test.sh
       - run: .github/pack-tree_test.sh
       - run: .github/tree-name_test.sh
+      - run: .github/engine-key-win_test.sh
+      - run: .github/pack-tree-win_test.sh
+      - run: .github/win-base-tree_test.sh
+      - run: .github/win-inputs_test.sh
       - run: .github/security-lint.sh
       # A mistake in a workflow file otherwise shows when the workflow runs, which for
       # chromium.yml is hours into a build. Exact versions: a new release cannot fail a push unseen.
@@ -63,6 +67,35 @@ jobs:
         env:
           BAA_SWIFT_XCODE: /Applications/Xcode_26.3.app
           BAA_REQUIRE_MODEL: "1"
+
+  # The app shell on Windows, without an engine: the same checks, then the DLL that the engine's
+  # exe loads. The release build is also what compiles gpui's shaders, with the SDK's fxc.exe.
+  windows:
+    # A release ships macOS only, so its tag does not wait for this.
+    if: github.ref_type != 'tag'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # The image's git writes CRLF, which would end up in the files the crates embed.
+      - shell: bash
+        run: |
+          git config --system core.autocrlf false
+          git config --system core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo rustc -p baa --lib --crate-type cdylib --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baa-shell-windows-x64
+          path: target/release/baa_shell.dll
+          if-no-files-found: error
+          retention-days: 7
 
   privacy:
     runs-on: macos-15
