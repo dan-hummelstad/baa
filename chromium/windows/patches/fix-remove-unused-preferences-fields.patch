@@ -1,0 +1,16 @@
+# This Windows-only policy names a pref that remove-unused-preferences-fields.patch removes.
+# From ungoogled-chromium's Windows patches (BSD-3-Clause, chromium/helium/LICENSE.ungoogled_chromium),
+# as Helium carries them for Chromium 159.
+
+--- a/chrome/browser/policy/configuration_policy_handler_list_factory.cc
++++ b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
+@@ -1897,9 +1897,6 @@ const PolicyToPreferenceMapEntry kSimple
+   { key::kRendererAppContainerEnabled,
+     prefs::kRendererAppContainerEnabled,
+     base::Value::Type::BOOLEAN },
+-  { key::kBoundSessionCredentialsEnabled,
+-    prefs::kBoundSessionCredentialsEnabled,
+-    base::Value::Type::BOOLEAN },
+   { key::kBrowserLegacyExtensionPointsBlocked,
+     prefs::kBlockBrowserLegacyExtensionPoints,
+     base::Value::Type::BOOLEAN },
