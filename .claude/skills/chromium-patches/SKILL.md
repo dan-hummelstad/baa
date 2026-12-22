@@ -31,6 +31,10 @@ Read first: `CLAUDE.md` (security invariants), the header of `.github/workflows/
 - Never force-push, no merge commits, and nothing under
   `chromium/{helium,helium-macos,patches,baa,vendor}` goes to `main` by hand: without its engine it
   breaks `main`. The land job puts it there.
+- A bot branch carries no commit that changes `.github/workflows`: the land job pushes with the
+  workflow token, which GitHub does not let change workflow files, so the engine would build and
+  then not land. Such a change goes to `main` first, by hand (it is outside the engine's key), as
+  the same commit: the land job's rebase then drops the branch's copy.
 - Do not run `crates/baa-chromium/ci.sh`, the app, or any GUI check.
 - Nothing from this work is sent upstream: no pull request, no issue.
 
@@ -96,7 +100,21 @@ patch check and no compiler shows.
 `xtask/refresh-patches.sh` walks the same series there: it stops at the first reject, you fix the
 files, it writes the patch back to its own file and goes on. Read its `--help` first.
 
-<!-- refresh-patches usage: filled in by the integrator -->
+```sh
+xtask/refresh-patches.sh start     # makes the tree and applies up to the first patch that rejects or needs fuzz
+#   fix the files it names in ~/Library/Caches/baa-check-patches/refresh, delete the .rej files
+xtask/refresh-patches.sh save      # writes that patch's file from the tree and goes on to the next stop
+xtask/refresh-patches.sh at chromium/patches/baa/<name>.patch    # back to one that applies, to change it
+xtask/refresh-patches.sh fetch <path>...                         # a file the tree lacks (code that moved)
+```
+
+- A patch that applies at other line numbers is rewritten with the new ones, without a stop.
+- To put another version of a patch in (3a): copy it over the file, then `go`. To drop one: delete
+  the file and its line in `series`, then `go`. A new patch: add its line to the series, then `at`.
+- The tree is a git repository with one commit per patch: `git diff` there is what `save` will
+  write, and `git log -p -- <path>` is what the patches before did to a file.
+- `start`, `go` and `xtask/check-patches.sh` reset their trees. One refresh at a time per cache;
+  a second agent sets its own `XDG_CACHE_HOME`.
 
 Take ungoogled-chromium's patches first (3a), then walk the series and do the rest by hand (3b).
 
@@ -246,7 +264,31 @@ so run what can find the fault here:
 4. `autoninja -k 0` on the targets that failed, on their neighbours (every WebUI `build_ts`) and on
    `//baa`, in that tree. `-k 0` goes on after an error, so one run shows them all.
 
-<!-- local prep commands: filled in by the integrator -->
+```sh
+chromium/local-check.sh                          # 3: source prep, gn gen with the dev and the release args
+chromium/local-check.sh baa:baa chrome/browser/resources/settings:build_ts     # 4: and these targets
+chromium/local-check.sh chrome                   # everything that compiles: two to three hours on an M4
+```
+
+It works in its own tree, `/Users/Shared/hb-check`, and leaves the dev tree alone. The first run of a
+Chromium version downloads it (30 GB, most of an hour). Every run starts with about ten silent
+minutes (the copy of that download), then source prep. After a fix, run it again: only what the
+fix changed compiles. Read the result with
+`grep -n -A30 '^FAILED:' <log>`; the last line of a clean run is siso's summary with no `failed`.
+
+- `chrome:packed_resources` is nearly the whole build (V8's snapshot is a resource). For WebUI
+  only, name the page's `build_ts` and `lint_ts` targets.
+- ANGLE's Metal shaders need Xcode's Metal Toolchain. Without it one step fails
+  (`cannot execute tool 'metal'`) and the build stops about half-way, because nearly everything
+  after V8 waits for ANGLE: not a fault of the sources. The user installs it
+  (`xcodebuild -downloadComponent MetalToolchain`), not you. Until then, and only when
+  `third_party/angle/src/libANGLE/renderer/metal/shaders/mtl_internal_shaders_autogen.metal` is
+  byte-identical in the dev tree (`/Users/Shared/hb`): add `angle_metal_toolchain_dir = "<dir>"`
+  to the check tree's `out/Default/args.gn`, where `<dir>` holds two scripts, `metal` and
+  `metallib`, that copy the dev tree's `out/Default/gen/angle/mtl_internal_shaders_autogen.air`
+  and `.metallib` to their `-o` argument, and run `autoninja` in the tree yourself (the last
+  line of `local-check.sh`). Say in the report that the shaders were not compiled.
+- Delete `/Users/Shared/hb-check` when the bump has landed: it is 60 GB and nothing else uses it.
 
 This is a component build. It proves that sources compile, not that the official build links.
 

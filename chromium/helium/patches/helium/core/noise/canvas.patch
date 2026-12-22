@@ -83,7 +83,7 @@
  // AIPageContent.
 --- /dev/null
 +++ b/third_party/blink/renderer/core/helium_noise/canvas_noising_helper.cc
-@@ -0,0 +1,635 @@
+@@ -0,0 +1,634 @@
 +// Copyright 2026 The Helium Authors
 +// You can use, redistribute, and/or modify this source code under
 +// the terms of the GPL-3.0 license that can be found in the LICENSE file.
@@ -667,8 +667,7 @@
 +  // fail because of memory allocation.
 +  auto pixmap_to_noise = bm.pixmap();
 +  PaintImage paint_image = snapshot->PaintImageForCurrentFrame();
-+  if (!paint_image.readPixels(bm.info(), pixmap_to_noise.writable_addr(),
-+                              bm.rowBytes(), 0, 0)) {
++  if (!paint_image.readPixels(pixmap_to_noise, 0, 0)) {
 +    return false;
 +  }
 +
