@@ -81,11 +81,11 @@ fn language() -> String {
 
 const CHROMIUM_VERSION: &str = include_str!("../../../chromium/helium/chromium_version.txt");
 
-/// Help → Report a Problem's issue text: versions and where the log is, nothing from the
-/// user's browsing; they read and send it themselves.
 const OS: &str = if cfg!(target_os = "macos") { "macOS" } else { "Windows" };
 const LOG: &str = if cfg!(target_os = "macos") { "~/Library/Logs/baa/baa.log" } else { r"%LOCALAPPDATA%\baa\baa.log" };
 
+/// Help → Report a Problem's issue text: versions and where the log is, nothing from the
+/// user's browsing; they read and send it themselves.
 pub(crate) fn problem_body(os_version: &str) -> String {
     format!(
         "Describe what happened and what you expected:\n\n\n---\nbaa {}\nChromium {}\n{OS} {}\n\nbaa's log is at {LOG}. Read it before attaching it: it can name sites you visited.\n",
