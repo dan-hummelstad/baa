@@ -238,6 +238,17 @@ before you push.
   `chrome/browser/resources` and `ui/webui`: each import, and each file listed in a `BUILD.gn` or
   `.gni`, must exist after all patches apply. Example: 159's third build ran 14 hours and stopped
   at a settings page whose imports came from dropped patches.
+- **A patched Chromium file does not compile**: the patch applied, and what it relies on moved.
+  160 had four kinds in one move. A patch removes a method and Chromium added callers
+  (`IsLocalSyncEnabled`): grep the prepared tree for every other caller before the next round. A
+  hunk applied at an offset into another function (a variable from the old one is undeclared):
+  move it to where the old code went. A class a patch subclasses changed (`GCMDriver`): diff its
+  header between the two tags. A patch's added lines call something renamed. Fix each in the patch
+  that owns the line, with `xtask/refresh-patches.sh at <patch>`.
+- **Undefined symbol at the last link**: a build arg that is new, or newly on, uses sources that sit
+  behind an arg this patch set turns off (160: `enterprise_cdp_attribution` behind
+  `enterprise_cloud_content_analysis`). Turn the new arg off in `chromium/helium/flags.gn`. Only
+  `chromium/local-check.sh chrome` shows it before CI's last phase does.
 - **Source prep**: a script in `chromium/helium-macos/devutils` copies, edits or removes a file that
   a patch no longer makes or Chromium no longer has. Read the rest of the script for the next one:
   159 lost two builds to two such lines.
