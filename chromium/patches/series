@@ -21,3 +21,4 @@ baa/widevine-opt-in.patch
 baa/no-helium-onboarding.patch
 baa/target-url-hook.patch
 baa/open-popup-hook.patch
+baa/ephemeral-groups-not-saved.patch
