@@ -2,8 +2,6 @@
 // ones ("leave site?", popups). PLAN-chromium-phase3.md "baa::DialogDelegate",
 // PLAN-chromium-phase4.md step 3.
 
-#import <Cocoa/Cocoa.h>
-
 #include <map>
 #include <memory>
 #include <string>
@@ -16,7 +14,6 @@
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
-#import "chrome/browser/chrome_browser_application_mac.h"
 #include "chrome/browser/ui/javascript_dialogs/javascript_tab_modal_dialog_manager_delegate_desktop.h"
 #include "components/javascript_dialogs/app_modal_dialog_controller.h"
 #include "components/javascript_dialogs/app_modal_dialog_manager.h"
@@ -194,9 +191,8 @@ class AppModal : public javascript_dialogs::AppModalDialogView, public Request {
     if (ok) {
       controller_->OnAccept(text, false);
     } else {
-      // Staying on the page stops a quit that was waiting on it.
       if (controller_->is_before_unload_dialog()) {
-        chrome_browser_application_mac::CancelTerminate();
+        CancelQuit();
       }
       controller_->OnCancel(false);
     }

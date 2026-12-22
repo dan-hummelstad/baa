@@ -1,4 +1,4 @@
-// Settings calls that are not a pref set or a site rule (permissions.mm): default
+// Settings calls that are not a pref set or a site rule (permissions.cc): default
 // zoom, search engine, clearing data (PLAN-settings.md section 5).
 
 #include <cstring>

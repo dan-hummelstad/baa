@@ -1,8 +1,6 @@
 // Extensions: list, change, toolbar popups, and the ExtensionsContainer the
 // window registers. PLAN-chromium-phase4.md step 6.
 
-#import <Cocoa/Cocoa.h>
-
 #include <algorithm>
 #include <map>
 #include <memory>
@@ -321,7 +319,7 @@ void DestroyReenable(Reenable* reenable);
 
 // One BAA_EXTENSION_ENABLE through Chrome's ExtensionEnableFlow: it enables at once unless the
 // extension was disabled for asking more than the user approved (an update), and then asks with
-// the install prompt (asks.mm's TakeInstall draws it) and enables only on accept.
+// the install prompt (asks.cc's TakeInstall draws it) and enables only on accept.
 class Reenable final : public ExtensionEnableFlowDelegate {
  public:
   Reenable(BaaProfile* owner, Profile* profile, const std::string& id)
@@ -808,7 +806,7 @@ bool baa_extension_set_shortcut(BaaProfile* profile, const char* extension_id, c
   if (*key) {
     keystroke = baa::Keystroke(key, modifiers);
     ui::Accelerator accelerator = extensions::Command::StringToAccelerator(keystroke, command);
-    // Media keys are never watched (window.mm, Keybindings).
+    // Media keys are never watched (window.cc, Keybindings).
     if (accelerator.key_code() == ui::VKEY_UNKNOWN || accelerator.IsMediaKey()) {
       return false;
     }

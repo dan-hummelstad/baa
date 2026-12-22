@@ -1,7 +1,5 @@
 // BaaProfile and every baa_profile_* call that is not a feature's own
-// (permissions.mm, extensions.mm, net.mm). PLAN-chromium-phase3.md "baa::Profile".
-
-#import <Cocoa/Cocoa.h>
+// (permissions.cc, extensions.cc, net.mm). PLAN-chromium-phase3.md "baa::Profile".
 
 #include <memory>
 #include <string>
