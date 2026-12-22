@@ -1,3 +1,4 @@
+upstream-fixes/pdf-without-screenai.patch
 upstream-fixes/missing-dependencies.patch
 
 inox-patchset/fix-building-without-safebrowsing.patch
@@ -207,7 +208,6 @@ helium/core/component-updates.patch
 helium/core/fixups-component-setup.patch
 helium/core/fixups-chrome-webstore-script.patch
 helium/core/disable-side-panel-flyover.patch
-helium/core/disable-actions-for-browser-commands.patch
 helium/core/close-tabs-to-left.patch
 helium/core/simplify-context-menu.patch
 helium/core/disable-annoying-infobars.patch

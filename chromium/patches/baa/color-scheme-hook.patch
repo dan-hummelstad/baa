@@ -1,6 +1,6 @@
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -67,6 +67,7 @@
+@@ -71,6 +71,7 @@
  #include "chrome/browser/bluetooth/chrome_bluetooth_delegate.h"
  #include "chrome/browser/bluetooth/chrome_bluetooth_delegate_impl_client.h"
  #include "chrome/browser/browser_about_handler.h"
@@ -8,16 +8,16 @@
  #include "chrome/browser/browser_features.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/browsing_data/chrome_browsing_data_model_delegate.h"
-@@ -3989,6 +3990,8 @@
-   return main_page_url.SchemeIs(dom_distiller::kDomDistillerScheme);
+@@ -4112,6 +4113,8 @@ bool ChromeContentBrowserClient::ShouldD
  }
  #endif
-+
-+BaaPreferredColorSchemeFn g_baa_preferred_color_scheme = nullptr;
  
++BaaPreferredColorSchemeFn g_baa_preferred_color_scheme = nullptr;
++
  namespace {
  
-@@ -4104,6 +4107,12 @@
+ bool ShouldDisableForcedColorsForWebContent(content::WebContents* contents,
+@@ -4248,6 +4251,12 @@ GetPreferredColorScheme(const WebPrefere
            web_contents->GetColorProvider().GetColor(kColorToolbar))
            ? blink::mojom::PreferredColorScheme::kDark
            : blink::mojom::PreferredColorScheme::kLight;
@@ -32,7 +32,7 @@
  #if BUILDFLAG(ENABLE_GUEST_VIEW)
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -858,6 +858,7 @@
+@@ -1025,6 +1025,7 @@ source_set("core") {
      "chrome_browser_interface_binders_webui.cc",
      "chrome_browser_interface_binders_webui.h",
      "chrome_browser_interface_binders_webui_parts_features.cc",

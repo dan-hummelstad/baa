@@ -13,7 +13,7 @@
  #endif  // CHROME_BROWSER_UNGOOGLED_FLAG_ENTRIES_H_
 --- a/content/renderer/render_frame_impl.cc
 +++ b/content/renderer/render_frame_impl.cc
-@@ -1296,6 +1296,8 @@ ui::mojom::WindowOpenDisposition Navigat
+@@ -1175,6 +1175,8 @@ ui::mojom::WindowOpenDisposition Navigat
      case blink::kWebNavigationPolicyNewWindow:
        return ui::mojom::WindowOpenDisposition::kNewWindow;
      case blink::kWebNavigationPolicyNewPopup:

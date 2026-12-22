@@ -90,7 +90,7 @@
  extern const char kVersionProcessorVariation[];
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -51,7 +51,7 @@
+@@ -42,7 +42,7 @@
  
      <!-- About Page -->
      <message name="IDS_SETTINGS_ABOUT_PAGE_BROWSER_VERSION" desc="The text label describing the version of the browser, example: Version 57.0.2937.0-r123456 (Developer Build) unknown (64-bit). The suffix of the version (eg. '-r123456') exists only in limited cases.)">
@@ -153,9 +153,9 @@
  
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
-@@ -73,6 +73,7 @@
- #include "components/variations/service/variations_network_clock.h"
- #include "components/variations/variations_ids_provider.h"
+@@ -72,6 +72,7 @@
+ #include "components/sampling_profiler/thread_profiler.h"
+ #include "components/startup_metric_utils/common/startup_metric_utils.h"
  #include "components/version_info/channel.h"
 +#include "components/version_info/version_info.h"
  #include "content/public/app/initialize_mojo_core.h"
@@ -178,7 +178,7 @@
    return true;
 --- a/chrome/app/chrome_crash_reporter_client.cc
 +++ b/chrome/app/chrome_crash_reporter_client.cc
-@@ -15,6 +15,7 @@
+@@ -20,6 +20,7 @@
  #include "base/path_service.h"
  #include "base/strings/string_split.h"
  #include "base/strings/utf_string_conversions.h"
@@ -186,7 +186,7 @@
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
  #include "chrome/common/channel_info.h"
-@@ -50,6 +51,7 @@
+@@ -58,6 +59,7 @@
  namespace {
  
  #if !BUILDFLAG(IS_ANDROID)
@@ -194,7 +194,7 @@
  constexpr const char* UpdaterVersion() {
  #if BUILDFLAG(IS_CHROMEOS) && CHROMIUM_COMMIT_POSITION_IS_MAIN
    // Adds the revision number as a suffix to the version number if the chrome
-@@ -140,7 +142,7 @@ void ChromeCrashReporterClient::GetProdu
+@@ -148,7 +150,7 @@ void ChromeCrashReporterClient::GetProdu
  #if BUILDFLAG(IS_ANDROID)
    std::string_view version = version_info::GetVersionNumber();
  #else

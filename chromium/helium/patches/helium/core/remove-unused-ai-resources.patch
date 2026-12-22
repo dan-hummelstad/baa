@@ -1,6 +1,6 @@
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
-@@ -142,9 +142,6 @@ template("chrome_extra_paks") {
+@@ -148,9 +148,6 @@ template("chrome_extra_paks") {
        "$root_gen_dir/chrome/browser_resources.pak",
        "$root_gen_dir/chrome/chrome_unscaled_resources.pak",
        "$root_gen_dir/chrome/common_resources.pak",
@@ -10,20 +10,19 @@
        "$root_gen_dir/chrome/saved_tab_groups_unsupported_resources.pak",
        "$root_gen_dir/components/autofill/core/browser/geo/autofill_address_rewriter_resources.pak",
        "$root_gen_dir/components/autofill/core/browser/geo/autofill_alternative_state_name_map_resources.pak",
-@@ -241,12 +238,9 @@ template("chrome_extra_paks") {
+@@ -247,11 +244,8 @@ template("chrome_extra_paks") {
        sources += [
          "$root_gen_dir/chrome/about_sys_resources.pak",
          "$root_gen_dir/chrome/access_code_cast_resources.pak",
 -        "$root_gen_dir/chrome/actor_overlay_resources.pak",
          "$root_gen_dir/chrome/app_service_internals_resources.pak",
          "$root_gen_dir/chrome/autofill_ml_internals_resources.pak",
-         "$root_gen_dir/chrome/bookmarks_resources.pak",
 -        "$root_gen_dir/chrome/browser/actor/resources/actor_browser_resources.pak",
 -        "$root_gen_dir/chrome/browser/actor/resources/actor_common_resources.pak",
          "$root_gen_dir/chrome/browser/indigo/resources/indigo_browser_resources.pak",
          "$root_gen_dir/chrome/certificate_manager_resources.pak",
          "$root_gen_dir/chrome/contextual_cueing_internals_resources.pak",
-@@ -257,13 +251,10 @@ template("chrome_extra_paks") {
+@@ -262,13 +256,10 @@ template("chrome_extra_paks") {
          "$root_gen_dir/chrome/drive_picker_host_untrusted_resources.pak",
          "$root_gen_dir/chrome/feedback_resources.pak",
          "$root_gen_dir/chrome/gaia_auth_host_resources.pak",
@@ -37,7 +36,7 @@
          "$root_gen_dir/chrome/new_tab_footer_resources.pak",
          "$root_gen_dir/chrome/omnibox_everywhere_resources.pak",
          "$root_gen_dir/chrome/omnibox_popup_resources.pak",
-@@ -531,10 +522,7 @@ template("chrome_extra_paks") {
+@@ -536,10 +527,7 @@ template("chrome_extra_paks") {
      }
  
      if (is_win || is_mac || is_linux || is_chromeos || is_desktop_android) {
@@ -49,7 +48,7 @@
        deps += [
          "//chrome/browser/resources/discards:resources",
          "//chrome/browser/ttc/resources",
-@@ -542,14 +530,12 @@ template("chrome_extra_paks") {
+@@ -547,14 +535,12 @@ template("chrome_extra_paks") {
      }
  
      if (is_win || is_mac || is_linux || is_chromeos) {
@@ -64,7 +63,7 @@
          "$root_gen_dir/chrome/extensions_resources.pak",
          "$root_gen_dir/extensions/extensions_renderer_generated_resources.pak",
          "$root_gen_dir/extensions/extensions_renderer_resources.pak",
-@@ -597,7 +583,6 @@ template("chrome_extra_paks") {
+@@ -612,7 +598,6 @@ template("chrome_extra_paks") {
      }
  
      if (enable_compose) {
@@ -74,7 +73,7 @@
  
 --- a/chrome/browser/extensions/component_loader.cc
 +++ b/chrome/browser/extensions/component_loader.cc
-@@ -840,8 +840,6 @@ void ComponentLoader::AddDefaultComponen
+@@ -843,8 +843,6 @@ void ComponentLoader::AddDefaultComponen
  
    AddAimEligibilityExtension();
    AddNewTabPageExtension();
@@ -85,7 +84,7 @@
  #if BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(IS_CHROMEOS)
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
-@@ -534,7 +534,6 @@ repack("dev_ui_paks") {
+@@ -545,7 +545,6 @@ repack("dev_ui_paks") {
      "$root_gen_dir/chrome/subresource_filter_internals_resources.pak",
      "$root_gen_dir/chrome/suggest_internals_resources.pak",
      "$root_gen_dir/chrome/usb_internals_resources.pak",
@@ -95,7 +94,7 @@
      "$root_gen_dir/components/connectors_internals_resources.pak",
 --- a/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_untrusted_web_ui_configs.cc
-@@ -13,19 +13,8 @@
+@@ -18,19 +18,8 @@
  #if defined(TOOLKIT_VIEWS)
  #include "chrome/browser/ui/webui/data_sharing/data_sharing_ui.h"
  #include "chrome/browser/ui/webui/side_panel/read_anything/read_anything_untrusted_ui.h"
@@ -115,7 +114,7 @@
  #if BUILDFLAG(ENABLE_PRINT_PREVIEW)
  #include "chrome/browser/ui/webui/print_preview/print_preview_ui_untrusted.h"
  #endif  // BUILDFLAG(ENABLE_PRINT_PREVIEW)
-@@ -69,26 +58,11 @@ void RegisterChromeUntrustedWebUIConfigs
+@@ -74,26 +63,11 @@ void RegisterChromeUntrustedWebUIConfigs
  
  #if defined(TOOLKIT_VIEWS)
    map.AddUntrustedWebUIConfig(
@@ -144,7 +143,7 @@
        std::make_unique<printing::PrintPreviewUIUntrustedConfig>());
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-@@ -280,10 +280,8 @@ void RegisterChromeWebUIConfigs() {
+@@ -275,10 +275,8 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<chromeos::DeviceLogUIConfig>());
    map.AddWebUIConfig(std::make_unique<CrashesUIConfig>());
    map.AddWebUIConfig(std::make_unique<commerce::CommerceInternalsUIConfig>());
@@ -155,7 +154,7 @@
    map.AddWebUIConfig(
        std::make_unique<security_interstitials::ConnectionHelpUIConfig>());
    map.AddWebUIConfig(
-@@ -296,8 +294,6 @@ void RegisterChromeWebUIConfigs() {
+@@ -291,8 +289,6 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<DownloadInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<FamilyLinkUserInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<FlagsUIConfig>());
@@ -164,7 +163,7 @@
    map.AddWebUIConfig(std::make_unique<GCMInternalsUIConfig>());
    map.AddWebUIConfig(
        std::make_unique<
-@@ -365,7 +361,6 @@ void RegisterChromeWebUIConfigs() {
+@@ -361,7 +357,6 @@ void RegisterChromeWebUIConfigs() {
    map.AddWebUIConfig(std::make_unique<media_router::CastFeedbackUIConfig>());
  #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
    map.AddWebUIConfig(std::make_unique<media_router::AccessCodeCastUIConfig>());
@@ -172,7 +171,7 @@
    map.AddWebUIConfig(std::make_unique<AppServiceInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<BookmarksSidePanelUIConfig>());
    map.AddWebUIConfig(std::make_unique<BookmarksUIConfig>());
-@@ -529,7 +524,6 @@ void RegisterChromeWebUIConfigs() {
+@@ -521,7 +516,6 @@ void RegisterChromeWebUIConfigs() {
  
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
      BUILDFLAG(IS_CHROMEOS)

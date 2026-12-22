@@ -8,7 +8,7 @@
  #include "base/functional/bind.h"
  #include "base/memory/raw_ptr.h"
  #include "base/metrics/user_metrics.h"
-@@ -1003,6 +1004,13 @@ void Tab::SetSplit(std::optional<split_t
+@@ -1002,6 +1003,13 @@ void Tab::SetSplit(std::optional<split_t
    UpdateAccessibleName();
  }
  
@@ -42,7 +42,7 @@
  #include "base/check.h"
  #include "base/functional/bind.h"
  #include "base/functional/callback.h"
-@@ -2089,6 +2090,8 @@ void TabStrip::OnGroupContentsChanged(co
+@@ -2159,6 +2160,8 @@ void TabStrip::OnGroupContentsChanged(co
  
  void TabStrip::UpdateHoverCard(HoverCardAnchorTarget* anchor_target,
                                 HoverCardUpdateType update_type) {
@@ -69,7 +69,7 @@
  #endif  // CHROME_BROWSER_UNGOOGLED_FLAG_CHOICES_H_
 --- a/chrome/browser/ungoogled_flag_entries.h
 +++ b/chrome/browser/ungoogled_flag_entries.h
-@@ -76,4 +76,8 @@
+@@ -68,4 +68,8 @@
       "Custom New Tab Page",
       "Allows setting a custom URL for the new tab page. Value can be internal (e.g. `about:blank` or `chrome://new-tab-page`), external (e.g. `example.com`), or local (e.g. `file:///tmp/startpage.html`). This applies for incognito windows as well when not set to a `chrome://` internal page. ungoogled-chromium flag",
       kOsDesktop, ORIGIN_LIST_VALUE_TYPE("custom-ntp", "")},

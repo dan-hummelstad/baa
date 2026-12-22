@@ -1,10 +1,9 @@
 --- a/chrome/common/pref_names.h
 +++ b/chrome/common/pref_names.h
-@@ -555,6 +555,24 @@
- // shared by all profiles.
+@@ -568,6 +568,24 @@ inline constexpr char kCtrlTabMru[] = "b
  inline constexpr char kHeliumCrashReportingMode[] =
      "helium.crash_reporting.mode";
-+
+ 
 +// baa: Settings > Privacy "Play DRM-protected content". On, the Widevine CDM
 +// component is registered and fetched from Google's update server; off, it is
 +// neither fetched nor loaded. Local State; read once at startup.
@@ -22,12 +21,13 @@
 +// from Google's update server; off, it is neither fetched nor loaded. Local
 +// State; read once at startup.
 +inline constexpr char kBaaCrlSetUpdatesEnabled[] = "baa.crlset_updates_enabled";
- 
++
  // An int pref that controls the voice typing feature. This is managed by
  // enterprise policy.
+ inline constexpr char kVoiceTypingSettings[] = "browser.voice_typing_settings";
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -1796,6 +1796,9 @@
+@@ -1840,6 +1840,9 @@ void RegisterLocalState(PrefRegistrySimp
    registry->RegisterIntegerPref(
        prefs::kHeliumCrashReportingMode,
        static_cast<int>(helium::CrashReportingMode::kAsk));
@@ -39,7 +39,7 @@
    chrome_for_testing::RegisterPrefs(registry);
 --- a/chrome/browser/extensions/chrome_extensions_browser_client.cc
 +++ b/chrome/browser/extensions/chrome_extensions_browser_client.cc
-@@ -623,8 +623,17 @@
+@@ -635,8 +635,17 @@ ExtensionCache* ChromeExtensionsBrowserC
  }
  
  bool ChromeExtensionsBrowserClient::IsBackgroundUpdateAllowed() {
@@ -61,7 +61,7 @@
  bool ChromeExtensionsBrowserClient::IsMinBrowserVersionSupported(
 --- a/chrome/browser/component_updater/registration.cc
 +++ b/chrome/browser/component_updater/registration.cc
-@@ -148,7 +148,12 @@
+@@ -149,7 +149,12 @@ void RegisterComponentsForUpdate() {
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
  
  #if BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
@@ -75,7 +75,7 @@
  #endif  // BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
  
    RegisterSubresourceFilterComponent(cus);
-@@ -166,7 +171,12 @@
+@@ -167,7 +172,12 @@ void RegisterComponentsForUpdate() {
    RegisterFileTypePoliciesComponent(cus);
  #endif
  
@@ -99,7 +99,7 @@
  #include "components/component_updater/component_updater_command_line_config_policy.h"
  #include "components/component_updater/configurator_impl.h"
  #include "components/helium_services/helium_services_helpers.h"
-@@ -185,12 +186,20 @@
+@@ -185,12 +186,20 @@ base::TimeDelta ChromeConfigurator::Upda
  
  std::vector<GURL> ChromeConfigurator::UpdateUrl() const {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);

@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -41,7 +41,6 @@
+@@ -43,7 +43,6 @@
  #include "chrome/browser/profiles/profile_attributes_storage.h"
  #include "chrome/browser/profiles/profile_manager.h"
  #include "chrome/browser/profiles/profile_shortcut_manager.h"
@@ -8,15 +8,15 @@
  #include "chrome/browser/signin/account_consistency_mode_manager.h"
  #include "chrome/browser/signin/account_consistency_mode_manager_factory.h"
  #include "chrome/browser/signin/account_preview_data_service_factory.h"
-@@ -101,7 +100,6 @@
- #include "components/permissions/features.h"
- #include "components/personal_context/core/url_constants.h"
+@@ -96,7 +95,6 @@
+ #include "components/policy/core/common/policy_types.h"
+ #include "components/policy/policy_constants.h"
  #include "components/prefs/pref_service.h"
 -#include "components/regional_capabilities/regional_capabilities_service.h"
  #include "components/safe_browsing/core/common/features.h"
  #include "components/safe_browsing/core/common/hashprefix_realtime/hash_realtime_utils.h"
  #include "components/saved_tab_groups/public/features.h"
-@@ -3219,20 +3217,12 @@
+@@ -3137,20 +3135,12 @@ void AddSearchStrings(content::WebUIData
    html_source->AddString("searchExplanationLearnMoreURL",
                           chrome::kOmniboxLearnMoreURL);
  
@@ -41,7 +41,7 @@
  void AddSearchEnginesStrings(content::WebUIDataSource* html_source) {
 --- a/components/regional_capabilities/regional_capabilities_service.cc
 +++ b/components/regional_capabilities/regional_capabilities_service.cc
-@@ -219,24 +219,7 @@
+@@ -219,24 +219,7 @@ std::pair<CountryId, LoadedCountrySource
  // Pass `out_scope_check_outcome` to collect information about the outcome of
  // the program checks.
  Program CountryIdToProgram(const CountryId& country_id) {
@@ -67,7 +67,7 @@
  }
  
  std::optional<ProgramAndLocationMatch> GetProgramAndLocationMatch(
-@@ -443,31 +426,25 @@
+@@ -443,31 +426,25 @@ bool RegionalCapabilitiesService::IsSear
  }
  
  bool RegionalCapabilitiesService::IsInSearchEngineChoiceScreenRegion() {
@@ -103,7 +103,7 @@
  }
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
  
-@@ -607,14 +584,7 @@
+@@ -607,14 +584,7 @@ bool RegionalCapabilitiesService::MaySho
  }
  
  bool RegionalCapabilitiesService::IsInEeaCountry() {

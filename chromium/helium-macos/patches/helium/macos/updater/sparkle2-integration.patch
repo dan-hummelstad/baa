@@ -100,7 +100,7 @@
          return 3
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -51,6 +51,7 @@ if (is_android) {
+@@ -52,6 +52,7 @@ if (is_android) {
    import("//build/util/branding.gni")
    import("//chrome/browser/buildflags.gni")
    import("//chrome/updater/branding.gni")
@@ -108,7 +108,7 @@
    import("//chrome/version.gni")
    import("//content/public/app/mac_helpers.gni")
    import("//media/cdm/library_cdm/cdm_paths.gni")
-@@ -537,6 +538,20 @@ if (is_win) {
+@@ -552,6 +553,20 @@ if (is_win) {
      } else {
        args += [ "--keystone=0" ]
      }
@@ -129,7 +129,7 @@
    }
  
    mac_app_bundle("chrome_app") {
-@@ -1366,6 +1381,10 @@ if (is_win) {
+@@ -1318,6 +1333,10 @@ if (is_win) {
  
      if (is_component_build) {
        frameworks = [ "Carbon.framework" ]
@@ -140,7 +140,7 @@
      }
  
      ldflags = [ "-ObjC" ]
-@@ -1420,6 +1439,12 @@ if (is_win) {
+@@ -1372,6 +1391,12 @@ if (is_win) {
        bundle_deps += [ ":chrome_renderer_library" ]
      }
  
@@ -358,9 +358,9 @@
  #include "chrome/browser/policy/chrome_browser_policy_connector.h"
  #include "chrome/browser/prefs/incognito_mode_prefs.h"
  #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
-@@ -932,6 +936,9 @@ class AppControllerProfileObserver : pub
-   NSWindow.allowsAutomaticWindowTabbing = NO;
- 
+@@ -929,6 +933,9 @@ class AppControllerProfileObserver : pub
+ // the default handlers.
+ - (void)applicationWillFinishLaunching:(NSNotification*)notification {
    [self initShareMenu];
 +#if BUILDFLAG(IS_MAC) && BUILDFLAG(ENABLE_SPARKLE)
 +  helium::InitializeSparkleFramework();
@@ -380,7 +380,7 @@
  #include "chrome/browser/ui/cocoa/main_menu_builder.h"
  #include "chrome/browser/ui/cocoa/renderer_context_menu/chrome_swizzle_services_menu_updater.h"
  #include "chrome/browser/updater/updater.h"
-@@ -178,6 +181,14 @@ void ChromeBrowserMainPartsMac::PreProfi
+@@ -183,6 +186,14 @@ void ChromeBrowserMainPartsMac::PreProfi
  
  void ChromeBrowserMainPartsMac::PostProfileInit(Profile* profile,
                                                  bool is_initial_profile) {
@@ -419,7 +419,7 @@
    # Android and ChromeOS don't support multiple browser processes, so they don't
    # employ ProcessSingleton.
    if (is_android || is_chromeos) {
-@@ -1889,6 +1897,21 @@ source_set("core") {
+@@ -1910,6 +1918,21 @@ source_set("core") {
        "UniformTypeIdentifiers.framework",
        "VideoToolbox.framework",
      ]
@@ -441,7 +441,7 @@
    }
  
    if (!is_win && !is_android) {
-@@ -4649,6 +4672,10 @@ source_set("browser") {
+@@ -4677,6 +4700,10 @@ source_set("browser") {
        "//components/user_education/views",
        "//ui/base:ozone_buildflags",
      ]
@@ -462,7 +462,7 @@
  
  source_set("help") {
    public = [ "version_updater.h" ]
-@@ -39,7 +40,7 @@ source_set("help") {
+@@ -40,7 +41,7 @@ source_set("help") {
      ]
    }
  
@@ -555,7 +555,7 @@
  if [[ "$SPARKLE_COPY_LOCALIZATIONS" -eq 0 ]]; then
 --- a/chrome/browser/lifetime/application_lifetime_desktop.cc
 +++ b/chrome/browser/lifetime/application_lifetime_desktop.cc
-@@ -22,6 +22,7 @@
+@@ -25,6 +25,7 @@
  #include "chrome/browser/background/glic/glic_background_mode_manager.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/browser_process_platform_part.h"
@@ -563,7 +563,7 @@
  #include "chrome/browser/download/download_core_service.h"
  #include "chrome/browser/global_features.h"
  #include "chrome/browser/lifetime/application_lifetime.h"
-@@ -76,6 +77,10 @@
+@@ -80,6 +81,10 @@
  #include "chrome/browser/sessions/session_data_service_factory.h"
  #endif  // BUILDFLAG(ENABLE_SESSION_SERVICE)
  
@@ -574,7 +574,7 @@
  namespace chrome {
  
  namespace {
-@@ -324,8 +329,19 @@ void AttemptRestartInternal(IgnoreUnload
+@@ -328,8 +333,19 @@ void AttemptRestartInternal(IgnoreUnload
    content::GetUIThreadTaskRunner({})->PostTask(
        FROM_HERE, base::BindOnce(&ExitIgnoreUnloadHandlers));
  #else   // !BUILDFLAG(IS_CHROMEOS).

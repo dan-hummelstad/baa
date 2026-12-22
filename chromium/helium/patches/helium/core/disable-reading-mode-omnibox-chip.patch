@@ -1,6 +1,6 @@
 --- a/ui/accessibility/accessibility_features.cc
 +++ b/ui/accessibility/accessibility_features.cc
-@@ -375,7 +375,7 @@ bool IsReadAnythingReadAloudPhraseHighli
+@@ -389,7 +389,7 @@ bool IsReadAnythingReadAloudPhraseHighli
        ::features::kReadAnythingReadAloudPhraseHighlighting);
  }
  

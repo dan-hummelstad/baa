@@ -4,7 +4,8 @@ set -u
 cd "$(dirname "$0")" || exit
 feed() { printf '{"versions":['; printf '{"version":"%s"},' "$@" | sed 's/,$//'; printf ']}'; }
 # Stands in for the network check: only the versions named in $HAVE have a tag.
-have() { case " $HAVE " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# shellcheck disable=SC2329 # chromium-next.sh calls it
+have() { case " $HAVE " in *" $1 "*) return 0 ;; *" down "*) return 128 ;; *) return 2 ;; esac; }
 export -f have
 export TAG_CHECK=have
 fail=0
@@ -26,5 +27,7 @@ check "a later milestone from its newest build" 158.0.8127.37 0 157.0.8103.79 15
 check "a later milestone without a tag yet waits; the newest tagged build is taken" 157.0.8103.79 0 157.0.8103.50 158.0.8127.38 157.0.8103.79
 check "a version that is not four numbers is dropped" "" 0 157.0.8103.50 '157.0.8103.79;id' '157.0.8103.79 x' 157.0.8103.50
 HAVE="" check "no tag yet" "" 0 157.0.8103.50 157.0.8103.79
+HAVE="157.0.8103.79 down" check "a tag that cannot be asked for is a failure, not a missing tag" "" 1 157.0.8103.50 157.0.8103.80 157.0.8103.79
 echo '{}' | ./chromium-next.sh 157.0.8103.50 >/dev/null 2>&1 && { echo "FAIL: an empty feed must fail, not read as 'nothing newer'"; fail=1; }
+printf '' | ./chromium-next.sh 157.0.8103.50 >/dev/null 2>&1 && { echo "FAIL: no feed at all must fail"; fail=1; }
 exit $fail

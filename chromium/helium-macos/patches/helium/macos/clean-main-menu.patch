@@ -1,6 +1,6 @@
 --- a/chrome/browser/ui/cocoa/main_menu_builder.mm
 +++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
-@@ -302,19 +302,6 @@ NSMenuItem* BuildViewMenu(NSApplication*
+@@ -300,19 +300,6 @@ NSMenuItem* BuildViewMenu(NSApplication*
                    .command_id(IDC_TOGGLE_FULLSCREEN_TOOLBAR),
                Item(IDS_CONTEXT_MENU_SHOW_FULL_URLS)
                    .command_id(IDC_SHOW_FULL_URLS),
@@ -20,7 +20,7 @@
                Item(IDS_CUSTOMIZE_TOUCH_BAR)
                    .tag(IDC_CUSTOMIZE_TOUCH_BAR)
                    .action(@selector(toggleTouchBarCustomizationPalette:))
-@@ -517,7 +504,8 @@ NSMenuItem* BuildTabMenu(NSApplication*
+@@ -515,7 +502,8 @@ NSMenuItem* BuildTabMenu(NSApplication*
  
    // clang-format off
    NSMenuItem* item =
@@ -30,7 +30,7 @@
            .tag(IDC_TAB_MENU)
            .submenu({
                Item(is_rtl ? IDS_TAB_CXMENU_NEWTABTOLEFT
-@@ -586,26 +574,9 @@ NSMenuItem* BuildHelpMenu(NSApplication*
+@@ -582,26 +570,9 @@ NSMenuItem* BuildHelpMenu(NSApplication*
      return nil;
    }
  
@@ -58,7 +58,7 @@
            .Build();
    // clang-format on
  
-@@ -628,10 +599,10 @@ NSMenu* BuildMainMenu(NSApplication* nsa
+@@ -624,10 +595,10 @@ NSMenu* BuildMainMenu(NSApplication* nsa
             &BuildFileMenu,
             &BuildEditMenu,
             &BuildViewMenu,

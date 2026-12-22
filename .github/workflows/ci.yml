@@ -36,6 +36,7 @@ jobs:
       - run: python3 -m unittest discover -s xtask -p 'test_*.py'
       - run: .github/actions/engine/trusted_test.sh
       - run: .github/chromium-next_test.sh
+      - run: .github/chromium-bump_test.sh
       - run: .github/engine-key_test.sh
       - run: .github/pack-tree_test.sh
       - run: .github/tree-name_test.sh

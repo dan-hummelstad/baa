@@ -1,6 +1,6 @@
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -1654,6 +1654,7 @@
+@@ -1618,6 +1618,7 @@ if (is_win) {
  
  group("dependencies") {
    public_deps = [

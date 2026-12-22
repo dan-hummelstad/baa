@@ -1,6 +1,6 @@
 --- a/chrome/app/chromium_strings.grd
 +++ b/chrome/app/chromium_strings.grd
-@@ -1135,6 +1135,10 @@ Chromium is unable to recover your setti
+@@ -1103,6 +1103,10 @@ Chromium is unable to recover your setti
          Customize and control Chromium. Update is available.
        </message>
  
@@ -11,9 +11,9 @@
        <message name="IDS_APPMENU_TOOLTIP_ALERT" desc="The tooltip to show for the browser menu when a non-update alert is displayed">
          Customize and control Chromium. Something needs your attention - click for details.
        </message>
-@@ -1938,6 +1942,11 @@ Chromium is unable to recover your setti
-         Chromium couldn't update to the latest version, so you're missing out on new features and security fixes.
-       </message>
+@@ -1815,6 +1819,11 @@ Chromium is unable to recover your setti
+         </message>
+       </if>
  
 +      <!-- Helium services schema change bubble -->
 +      <message name="IDS_HELIUM_SERVICES_SCHEMA_MENU_ITEM" desc="Text for the bubble that notifies the user of a schema change in Helium services.">
@@ -25,7 +25,7 @@
          Update Chromium
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -13825,6 +13825,9 @@ Check your passwords anytime in <ph name
+@@ -12715,6 +12715,9 @@ Check your passwords anytime in <ph name
        <message name="IDS_APP_MENU_BUTTON_UPDATE" desc="Short label next to app-menu button when an update is available.">
          Update
        </message>
@@ -37,9 +37,9 @@
            Finish update
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -285,6 +285,8 @@
- #define IDC_CHROME_ENTERPRISE_RELEASE_NOTES 40305
+@@ -287,6 +287,8 @@
  #define IDC_SHOW_TTC_MENU 40306
+ #define IDC_OPEN_OTHER_DEVICE_TAB 40307
  
 +#define IDC_HELIUM_SERVICES_OPEN 40700
 +
@@ -58,7 +58,7 @@
                    std::string_view utm_source_value);
 --- a/chrome/browser/ui/chrome_pages.cc
 +++ b/chrome/browser/ui/chrome_pages.cc
-@@ -619,6 +619,11 @@ void ShowAboutChrome(BrowserWindowInterf
+@@ -626,6 +626,11 @@ void ShowAboutChrome(BrowserWindowInterf
    ShowSingletonTabIgnorePathOverwriteNTP(browser, GURL(kChromeUIHelpURL));
  }
  
@@ -72,17 +72,7 @@
    ShowSettingsSubPage(
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
-@@ -1389,6 +1389,9 @@ void BrowserCommandController::HandleCom
-     case IDC_UPGRADE_DIALOG:
-       MaybeUpdateChrome(browser_);
-       break;
-+    case IDC_HELIUM_SERVICES_OPEN:
-+      ShowHeliumServices(webui::GetBrowserForOpeningWebUi(browser_));
-+      break;
- #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
-     case IDC_SCHEDULED_RESTART_DIALOG:
-       OpenScheduledRestartDialog(browser_);
-@@ -2068,6 +2071,7 @@ void BrowserCommandController::InitComma
+@@ -934,6 +934,7 @@ void BrowserCommandController::InitComma
  
    // These are always enabled; the menu determines their menu item visibility.
    command_updater_->UpdateCommandEnabled(IDC_UPGRADE_DIALOG, true);
@@ -92,7 +82,7 @@
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
 --- a/chrome/browser/ui/toolbar/app_menu_model.h
 +++ b/chrome/browser/ui/toolbar/app_menu_model.h
-@@ -395,6 +395,9 @@ class AppMenuModel : public ui::SimpleMe
+@@ -404,6 +404,9 @@ class AppMenuModel : public ui::SimpleMe
    // boolean indicating whether any menu items were added.
    bool AddDefaultBrowserMenuItems();
  
@@ -104,15 +94,15 @@
    [[nodiscard]] bool AddSafetyHubMenuItem();
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
-@@ -127,6 +127,7 @@
- #include "components/dom_distiller/core/url_utils.h"
+@@ -126,6 +126,7 @@
+ #include "components/contextual_tasks/public/features.h"
  #include "components/feature_engagement/public/event_constants.h"
  #include "components/feature_engagement/public/feature_constants.h"
 +#include "components/helium_services/schema.h"
  #include "components/lens/lens_features.h"
  #include "components/omnibox/browser/vector_icons.h"
  #include "components/password_manager/content/common/web_ui_constants.h"
-@@ -2449,7 +2450,7 @@ bool AppMenuModel::AddGlobalErrorMenuIte
+@@ -2490,7 +2491,7 @@ bool AppMenuModel::AddGlobalErrorMenuIte
    const GlobalErrorService::GlobalErrorList& errors =
        GlobalErrorServiceFactory::GetForProfile(browser_->GetProfile())
            ->errors();
@@ -121,7 +111,7 @@
    for (GlobalError* error : errors) {
      CHECK(error, base::NotFatalUntil::M162);
      if (error->HasMenuItem()) {
-@@ -2505,6 +2506,22 @@ bool AppMenuModel::AddSafetyHubMenuItem(
+@@ -2546,6 +2547,22 @@ bool AppMenuModel::AddSafetyHubMenuItem(
    return true;
  }
  
@@ -192,7 +182,7 @@
  #endif
  
    return {IconType::kNone, Severity::kNone};
-@@ -228,6 +246,9 @@ std::u16string AppMenuIconController::Ge
+@@ -240,6 +258,9 @@ std::u16string AppMenuIconController::Ge
  #else
      return l10n_util::GetStringUTF16(IDS_APP_MENU_BUTTON_UPDATE);
  #endif
@@ -202,7 +192,7 @@
    } else {
      const int text_id = severity == Severity::kLow
                              ? IDS_APP_MENU_BUTTON_ACTION_REQUIRED
-@@ -261,6 +282,8 @@ std::u16string AppMenuIconController::Ge
+@@ -273,6 +294,8 @@ std::u16string AppMenuIconController::Ge
      }
  #endif
      return l10n_util::GetStringUTF16(IDS_APPMENU_TOOLTIP_UPDATE_AVAILABLE);
@@ -229,7 +219,7 @@
      kGlobalError,
    };
    enum class Severity {
-@@ -107,6 +109,7 @@ class AppMenuIconController : public Glo
+@@ -110,6 +112,7 @@ class AppMenuIconController : public Glo
    const raw_ptr<Delegate> delegate_;
    base::ScopedObservation<GlobalErrorService, GlobalErrorObserver>
        global_error_observation_{this};
@@ -239,7 +229,7 @@
  
 --- a/chrome/browser/ui/views/toolbar/webui_app_menu_control.cc
 +++ b/chrome/browser/ui/views/toolbar/webui_app_menu_control.cc
-@@ -28,6 +28,7 @@ toolbar_ui_api::mojom::AppMenuIconType T
+@@ -31,6 +31,7 @@ toolbar_ui_api::mojom::AppMenuIconType T
    switch (type) {
      case AppMenuIconController::IconType::kNone:
        return toolbar_ui_api::mojom::AppMenuIconType::kNone;

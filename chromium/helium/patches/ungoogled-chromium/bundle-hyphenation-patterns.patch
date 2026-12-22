@@ -1,6 +1,6 @@
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -3400,6 +3400,10 @@ source_set("browser") {
+@@ -3437,6 +3437,10 @@ source_set("browser") {
        "//chrome/browser/updates:update_metrics",
        "//ui/views/window/vector_icons",
      ]
