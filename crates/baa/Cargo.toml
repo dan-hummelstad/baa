@@ -37,8 +37,8 @@ core-foundation = "0.10"
 block2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-# gpui_windows's version: who is on the other end of agent.sock, and the launch-failure alert.
-windows = { version = "0.61", features = [
+# Who is on the other end of agent.sock, and the launch-failure alert.
+windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Networking_WinSock",
     "Win32_Security",

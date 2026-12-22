@@ -36,5 +36,5 @@ objc2 = "0.6"
 [target.'cfg(windows)'.dependencies]
 # Already in Cargo.lock via gpui: AF_UNIX sockets, which std has only on Unix (agent.sock).
 uds_windows = "1.2.1"
-# gpui_windows's version: the system's random bytes for the pairing secret.
-windows = { version = "0.61", features = ["Win32_Security_Cryptography"] }
+# The system's random bytes for the pairing secret.
+windows = { workspace = true, features = ["Win32_Security_Cryptography"] }
