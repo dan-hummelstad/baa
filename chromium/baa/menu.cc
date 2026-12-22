@@ -1,7 +1,5 @@
 // Context menus (through context-menu-hook.patch). PLAN-chromium-phase4.md step 2.
 
-#import <Cocoa/Cocoa.h>
-
 #include <map>
 #include <memory>
 #include <string>
@@ -10,14 +8,12 @@
 #include "baa/baa.h"
 #include "baa/internal.h"
 #include "base/no_destructor.h"
-#include "base/strings/sys_string_conversions.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/ui/views/tab_contents/baa_context_menu_hook.h"
 #include "components/lens/lens_features.h"
 #include "components/renderer_context_menu/render_view_context_menu_base.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/context_menu_params.h"
-#include "ui/base/l10n/l10n_util_mac.h"
 #include "ui/base/models/menu_model.h"
 #include "ui/menus/simple_menu_model.h"
 
@@ -82,7 +78,7 @@ void Flatten(ui::MenuModel* model, int depth, std::vector<Row>& rows) {
       }
       continue;
     }
-    std::string label = base::SysNSStringToUTF8(l10n_util::FixUpWindowsStyleLabel(model->GetLabelAt(i)));
+    std::string label = MenuLabel(model->GetLabelAt(i));
     bool enabled = model->IsEnabledAt(i);
     if (type == ui::MenuModel::TYPE_SUBMENU || type == ui::MenuModel::TYPE_ACTIONABLE_SUBMENU) {
       ui::MenuModel* submenu = model->GetSubmenuModelAt(i);

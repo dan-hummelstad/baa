@@ -3,29 +3,28 @@
 # linked into BaaCore.framework (libchrome_dll.dylib in component builds).
 source_set("baa") {
   sources = [
-    "accounts.mm",
-    "asks.mm",
-    "autocomplete.mm",
-    "app_mac.mm",
+    "accounts.cc",
+    "app.cc",
+    "asks.cc",
+    "autocomplete.cc",
     "baa.h",
-    "cdp.mm",
-    "codes.mm",
-    "devtools.mm",
-    "dialogs.mm",
-    "downloads.mm",
-    "extensions.mm",
-    "groups.mm",
+    "cdp.cc",
+    "codes.cc",
+    "devtools.cc",
+    "dialogs.cc",
+    "downloads.cc",
+    "extensions.cc",
+    "groups.cc",
     "internal.h",
-    "media.mm",
-    "menu.mm",
-    "permissions.mm",
-    "profile.mm",
-    "requests.mm",
-    "settings.mm",
-    "swipe.mm",
-    "tab.mm",
+    "media.cc",
+    "menu.cc",
+    "permissions.cc",
+    "profile.cc",
+    "requests.cc",
+    "settings.cc",
+    "tab.cc",
+    "window.cc",
     "window.h",
-    "window.mm",
   ]
   deps = [
     "//base",
@@ -33,7 +32,6 @@ source_set("baa") {
     "//chrome/browser/lifetime:termination_notification",
     "//chrome/browser/autocomplete",
     "//chrome/browser/hang_monitor",
-    "//chrome/browser/renderer_host:history_swiper",
     "//chrome/browser/ui/browser_web_contents_delegate",
     "//chrome/browser/ui/views/frame:browser_window_factory",
     "//chrome/browser/ui/views/overlay",
@@ -48,7 +46,6 @@ source_set("baa") {
     "//components/permissions",
     "//components/renderer_context_menu",
     "//components/web_modal",
-    "//components/viz/common",
     "//components/zoom",
     "//content/public/browser",
     "//extensions/browser",
@@ -64,4 +61,15 @@ source_set("baa") {
     "//skia",
     "//url",
   ]
+  if (is_mac) {
+    sources += [
+      "app_mac.mm",
+      "platform_mac.mm",
+      "swipe.mm",
+    ]
+    deps += [
+      "//chrome/browser/renderer_host:history_swiper",
+      "//components/viz/common",
+    ]
+  }
 }

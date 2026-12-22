@@ -134,7 +134,7 @@ void Return(content::WebContents* contents, int from) {
 
 void OnSwipe(void* view, int phase, bool forward, double amount) {
   if (phase == BAA_SWIPE_BEGAN) {
-    g_swipe = {.tab = IdOf(TabForWidgetView(view))};
+    g_swipe = {.tab = IdOf(TabForWidgetView(gfx::NativeView((__bridge NSView*)view)))};
   }
   BaaTab* tab = TabFromId(g_swipe.tab);
   content::WebContents* contents = ContentsOf(tab);

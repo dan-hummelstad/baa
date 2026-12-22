@@ -1,4 +1,4 @@
-// baa::Window, the BrowserWindow of every baa Browser. Only window.mm and
+// baa::Window, the BrowserWindow of every baa Browser. Only window.cc and
 // app_mac.mm (the hook) include this.
 #ifndef BAA_WINDOW_H_
 #define BAA_WINDOW_H_
@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "baa/internal.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
@@ -31,8 +32,6 @@
 #include "components/web_modal/web_contents_modal_dialog_host.h"
 #include "ui/base/mojom/window_show_state.mojom-forward.h"
 
-@class NSView;
-
 class ExtensionsContainer;
 class LocationBarTesting;
 namespace ui {
@@ -43,7 +42,7 @@ class OmniboxView;
 
 namespace baa {
 
-// groups.mm: the observer forwards (PLAN-m3.md 2.4).
+// groups.cc: the observer forwards (PLAN-m3.md 2.4).
 void GroupsTabGrouped(TabStripModel* model,
                       std::optional<tab_groups::TabGroupId> old_group,
                       std::optional<tab_groups::TabGroupId> new_group,
@@ -51,6 +50,16 @@ void GroupsTabGrouped(TabStripModel* model,
 void GroupsChanged(const TabGroupChange& change);
 
 class Keybindings;
+
+// ---- platform_mac.mm, platform_win.cc. `view` is a page's native view, null when there is none.
+gfx::NativeWindow WindowOf(gfx::NativeView view);
+gfx::Rect WindowBoundsOf(gfx::NativeView view);  // on the screen
+// Whether the window `view` is in has the keyboard.
+bool WindowIsKey(gfx::NativeView view);
+gfx::Point DialogPositionOver(gfx::NativeView view, const gfx::Size& size);
+gfx::Size MaximumDialogSizeIn(gfx::NativeView view);
+// Runs `moved` when the view or its window moves or changes size, until the result is destroyed.
+base::ScopedClosureRunner WatchPlaceOf(gfx::NativeView view, base::RepeatingClosure moved);
 
 // The BrowserWindow of every baa Browser: Chrome's logic with no views behind
 // it, drawn by the embedding app. The body is TestBrowserWindow's long tail of
@@ -261,7 +270,7 @@ class Window : public BrowserWindow,
  private:
   class StubLocationBar;
   class ContentsDialogHost;
-  NSView* ActiveView() const;
+  gfx::NativeView ActiveView() const;
   void CloseNow();
   // The app's stand-in for Chrome's exclusive access bubble.
   void ShowBubble();

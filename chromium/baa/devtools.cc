@@ -1,8 +1,6 @@
 // DevTools docked in the app (a hidden TYPE_DEVTOOLS Browser holds the
 // front-end) and in Chrome's own window. PLAN-chromium-phase4.md step 5.
 
-#import <Cocoa/Cocoa.h>
-
 #include <map>
 
 #include "baa/baa.h"

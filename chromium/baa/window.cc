@@ -1,8 +1,6 @@
 // baa::Window: the BrowserWindow behind every baa Browser.
 // PLAN-chromium-phase3.md "baa::Window".
 
-#import <Cocoa/Cocoa.h>
-
 #include <utility>
 
 #include "baa/internal.h"
@@ -42,7 +40,6 @@
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
-#include "ui/gfx/mac/coordinate_conversion.h"
 #include "ui/gfx/range/range.h"
 #include "ui/gfx/native_ui_types.h"
 #include "url/gurl.h"
@@ -430,26 +427,6 @@ std::unique_ptr<content::EyeDropper> Window::OpenEyeDropper(
   return nullptr;
 }
 
-namespace {
-
-// The views dialogs of M2 (HTTP auth, install prompts) become top-level
-// windows that are not children of ours, so the position is in screen
-// coordinates: centred at the top of the page.
-gfx::Point DialogPositionOver(NSView* view, const gfx::Size& size) {
-  if (!view || !view.window) {
-    return gfx::Point();
-  }
-  NSRect in_window = [view convertRect:view.bounds toView:nil];
-  gfx::Rect screen = gfx::ScreenRectFromNSRect([view.window convertRectToScreen:in_window]);
-  return gfx::Point(screen.x() + std::max(0, (screen.width() - size.width()) / 2), screen.y());
-}
-
-gfx::Size MaximumDialogSizeIn(NSView* view) {
-  return view ? gfx::Size(view.bounds.size.width, view.bounds.size.height) : gfx::Size();
-}
-
-}  // namespace
-
 // security: Chrome anchors a tab-modal dialog on the tab that asked. The app may show a page that
 // is not the window's active tab (a Peek, lil-baa), so the active tab's view would put one page's
 // dialog over another page.
@@ -458,43 +435,24 @@ class Window::ContentsDialogHost : public web_modal::WebContentsModalDialogHost,
  public:
   ContentsDialogHost(Window* owner, content::WebContents* wc)
       : content::WebContentsObserver(wc), owner_(owner) {
-    NSView* view = View();
-    view.postsFrameChangedNotifications = YES;
     // The app moves and resizes page views itself; the dialog follows.
-    frame_watch_ = [NSNotificationCenter.defaultCenter
-        addObserverForName:NSViewFrameDidChangeNotification
-                    object:view
-                     queue:nil
-                usingBlock:^(NSNotification*) {
-                  NotifyPositionRequiresUpdate();
-                }];
-    // A dialog shown while our window was on another Space is no child window
-    // (dialog-child-window.patch), so it does not move with ours by itself.
-    window_watch_ = [NSNotificationCenter.defaultCenter
-        addObserverForName:NSWindowDidMoveNotification
-                    object:nil
-                     queue:nil
-                usingBlock:^(NSNotification* note) {
-                  if (note.object == View().window) {
-                    NotifyPositionRequiresUpdate();
-                  }
-                }];
+    watch_ = WatchPlaceOf(View(), base::BindRepeating(&ContentsDialogHost::NotifyPositionRequiresUpdate,
+                                                      base::Unretained(this)));
   }
   ~ContentsDialogHost() override {
-    [NSNotificationCenter.defaultCenter removeObserver:frame_watch_];
-    [NSNotificationCenter.defaultCenter removeObserver:window_watch_];
+    watch_.RunAndReset();
     for (auto& observer : observers_) {
       observer.OnHostDestroying();
     }
   }
 
-  gfx::NativeView GetHostView() const override { return gfx::NativeView(View()); }
+  gfx::NativeView GetHostView() const override { return View(); }
   gfx::Point GetDialogPosition(const gfx::Size& size) override {
     return DialogPositionOver(View(), size);
   }
   gfx::Size GetMaximumDialogSize() override { return MaximumDialogSizeIn(View()); }
   // As in Chrome: a page in a window behind another does not take the keyboard with a dialog.
-  bool ShouldActivateDialog() const override { return View().window.keyWindow; }
+  bool ShouldActivateDialog() const override { return WindowIsKey(View()); }
   void AddObserver(web_modal::ModalDialogHostObserver* observer) override {
     observers_.AddObserver(observer);
   }
@@ -511,14 +469,13 @@ class Window::ContentsDialogHost : public web_modal::WebContentsModalDialogHost,
   void WebContentsDestroyed() override { owner_->dialog_hosts_.erase(web_contents()); }
 
  private:
-  NSView* View() const {
+  gfx::NativeView View() const {
     content::WebContents* wc = web_contents();
-    return wc ? wc->GetNativeView().GetNativeNSView() : nil;
+    return wc ? wc->GetNativeView() : gfx::NativeView();
   }
 
   const raw_ptr<Window> owner_;  // owns this
-  id frame_watch_ = nil;
-  id window_watch_ = nil;
+  base::ScopedClosureRunner watch_;
   base::ObserverList<web_modal::ModalDialogHostObserver> observers_;
 };
 
@@ -684,19 +641,18 @@ bool Window::IsTabStripEditable() const {
 }
 void Window::DisableTabStripEditingForTesting() {}
 
-NSView* Window::ActiveView() const {
+gfx::NativeView Window::ActiveView() const {
   content::WebContents* contents =
       browser_->GetTabStripModel()->GetActiveWebContents();
-  return contents ? contents->GetNativeView().GetNativeNSView() : nil;
+  return contents ? contents->GetNativeView() : gfx::NativeView();
 }
 
 gfx::NativeWindow Window::GetNativeWindow() const {
-  return gfx::NativeWindow(ActiveView().window);
+  return WindowOf(ActiveView());
 }
 
 gfx::Rect Window::GetBounds() const {
-  NSWindow* window = ActiveView().window;
-  return window ? gfx::ScreenRectFromNSRect(window.frame) : gfx::Rect();
+  return WindowBoundsOf(ActiveView());
 }
 
 LocationBar* Window::GetLocationBar() const {
@@ -753,7 +709,7 @@ web_modal::WebContentsModalDialogHost* Window::GetWebContentsModalDialogHostFor(
 // Browser-modal dialogs (the install prompt's sheet). With a null host every
 // views dialog CHECKs; with this one they show as loose windows.
 gfx::NativeView Window::GetHostView() const {
-  return gfx::NativeView(ActiveView());
+  return ActiveView();
 }
 
 gfx::Point Window::GetDialogPosition(const gfx::Size& size) {
@@ -937,12 +893,8 @@ bool OfferKey(const input::NativeWebKeyboardEvent& event, bool after_page) {
       event.windows_key_code != ::ui::VKEY_ESCAPE) {
     return false;
   }
-  NSEvent* ns_event = event.os_event.Get();
-  if (!ns_event) {
-    return false;
-  }
-  return Callbacks().key(CallbackContext(), (__bridge void*)ns_event,
-                         after_page);
+  void* os_event = OsEventOf(event);
+  return os_event && Callbacks().key(CallbackContext(), os_event, after_page);
 }
 
 namespace {
