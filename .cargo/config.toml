@@ -1,2 +1,6 @@
 [alias]
 bundle = "run -p xtask -- bundle"
+
+# A new Windows has no VCRUNTIME140.dll, and the engine, which links its own C runtime, brings none.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
