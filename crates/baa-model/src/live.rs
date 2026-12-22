@@ -263,7 +263,7 @@ fn github_token() -> Option<String> {
     // Apps started from Finder get a bare PATH, so Homebrew's gh is also tried by path.
     env.or_else(|| {
         ["gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"].into_iter().find_map(|gh| {
-            let out = Command::new(gh).args(["auth", "token"]).output().ok().filter(|o| o.status.success())?;
+            let out = crate::hidden(gh).args(["auth", "token"]).output().ok().filter(|o| o.status.success())?;
             Some(String::from_utf8(out.stdout).ok()?.trim().to_string()).filter(|t| !t.is_empty())
         })
     })
@@ -289,9 +289,10 @@ fn feed_url(page: &str, href: &str) -> Result<String, String> {
 
 /// curl's argv for a GET of `url`. `--proto` holds curl to http(s) for the URL itself and
 /// `--proto-redir` for every redirect, whatever protocols the system curl was built with.
+/// Windows' own curl may be built without zlib and then refuses `--compressed`.
 fn curl_args(url: &str) -> [&str; 14] {
     [
-        "-sSL", "--compressed", "--max-time", "20", "--proto", "=http,https", "--proto-redir", "=http,https", "-A",
+        "-sSL", if cfg!(windows) { "-s" } else { "--compressed" }, "--max-time", "20", "--proto", "=http,https", "--proto-redir", "=http,https", "-A",
         "baa", "-H", "@-", "--", url,
     ]
 }
@@ -301,7 +302,7 @@ fn curl(url: &str, headers: &[String]) -> Result<String, String> {
     if !is_web(url) {
         return Err("Not an http(s) URL".into());
     }
-    let mut child = Command::new("curl")
+    let mut child = crate::hidden("curl")
         .args(curl_args(url))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -316,11 +317,14 @@ fn curl(url: &str, headers: &[String]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-// ponytail: macOS/Linux only (Windows has no lsof); `netstat -ano` there if baa ships on it.
+// ponytail: macOS/Linux only (Windows has no lsof); `GetExtendedTcpTable` there when it is asked for.
 /// Listening TCP sockets, numeric (`-nP`: no DNS or port-name lookups), with uids (`-l`) and
 /// whole command names (`+c 0`), so [`parse_lsof`] can keep the current user's. Fixed argv:
 /// nothing typed or fetched goes in.
 fn dev_servers() -> Result<Vec<LiveItem>, String> {
+    if cfg!(windows) {
+        return Err("Dev servers are not listed on Windows yet".into());
+    }
     let out = Command::new("/usr/sbin/lsof")
         .args(["-nP", "-l", "+c", "0", "-iTCP", "-sTCP:LISTEN"])
         .stdin(Stdio::null())

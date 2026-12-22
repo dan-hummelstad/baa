@@ -115,6 +115,7 @@ fn group_prompt(tabs: &[(String, String)]) -> String {
         .collect()
 }
 
+#[cfg_attr(not(any(baa_model, test)), allow(dead_code, reason = "only the bridge's answers are parsed"))]
 fn parse_named(bytes: &[u8]) -> Option<(String, Option<String>)> {
     let text = String::from_utf8_lossy(bytes);
     let (name, emoji) = text.split_once('\n').unwrap_or((&text, ""));

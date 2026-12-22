@@ -9,7 +9,7 @@ hit() { echo "$1"; fail=1; }
 # curl outside Chromium fetches http(s) only: --proto (or curl_args, which must hold it) near every spawn.
 for f in $(git ls-files '*.rs'); do
   awk -v f="$f" '
-    /Command::new\("curl"\)/ { open = NR; ok = 0 }
+    /(Command::new|hidden)\("curl"\)/ { open = NR; ok = 0 }
     open && NR <= open + 3 && /--proto|curl_args\(/ { ok = 1 }
     open && NR == open + 3 { if (!ok) print f ":" open ": curl without --proto"; open = 0 }
     /fn curl_args/ { args = NR; seen = "" }
