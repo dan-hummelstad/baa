@@ -2,6 +2,7 @@
 // and the ones it is answered for later (baa_profile_clear_data, baa_profile_load_unpacked; exactly
 // once, even when the profile closes first).
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <utility>
@@ -98,6 +99,12 @@ std::vector<uint64_t> DialogsOf(uint64_t tab) {
     }
   }
   return ids;
+}
+
+bool MenuOpen(uint64_t tab) {
+  return std::ranges::any_of(Registry(), [tab](const auto& entry) {
+    return entry.second->tab() == tab && entry.second->role() == Request::Role::kMenu;
+  });
 }
 
 void BeginRequest(RequestKind kind, uint64_t id, Profile* profile) {
