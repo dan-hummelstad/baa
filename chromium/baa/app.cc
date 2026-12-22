@@ -154,6 +154,6 @@ bool baa_is_default_browser(void) {
 }
 
 void baa_set_default_browser(void) {
-  shell_integration::SetAsDefaultBrowser();
+  baa::AskToBeDefaultBrowser();
 }
 
