@@ -330,9 +330,6 @@ pub struct Core {
     /// Runs Chrome's main, and the message loop, on this thread.
     #[cfg(target_os = "windows")]
     pub run: extern "C" fn(*const WinLoop, *mut c_void) -> c_int,
-    /// Asks Chrome to quit; `run` returns once it has. Chromium's loop ignores `WM_QUIT`.
-    #[cfg(target_os = "windows")]
-    pub quit: extern "C" fn(),
     pub exit_code: extern "C" fn() -> c_int,
     /// ⌘Q is closing every tab: a leave-site question would wait on nobody.
     pub is_quitting: extern "C" fn() -> bool,
@@ -472,8 +469,6 @@ pub fn load() -> &'static Core {
             install_app,
             #[cfg(target_os = "windows")]
             run,
-            #[cfg(target_os = "windows")]
-            quit,
             exit_code,
             is_quitting,
             profile_open,

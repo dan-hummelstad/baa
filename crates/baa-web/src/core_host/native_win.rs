@@ -57,8 +57,14 @@ const SUBCLASS_ID: usize = 1;
 const RESIZE_INTERVAL: Duration = Duration::from_millis(40);
 
 /// Chrome runs the message loop, with gpui's start-up and key bindings in it. Before
-/// `Application::run`, which then returns when Chrome has shut down.
+/// `Application::run`, which then returns when Chrome has shut down. gpui quits with `WM_QUIT`,
+/// which the engine turns into Chrome's own quit.
 pub fn give_loop_to_chrome(core: &'static Core) {
+    let run = Box::new(move |launch| run_chrome(core, launch));
+    gpui_windows::set_main_loop(gpui_windows::MainLoop { run, pre_translate });
+}
+
+pub fn run_chrome(core: &Core, launch: Box<dyn FnOnce()>) {
     extern "C" fn before_dispatch(_: *mut c_void, msg: *mut c_void) -> bool {
         // SAFETY: the pump's MSG, for the length of the call.
         pre_translate(unsafe { &*msg.cast::<MSG>() })
@@ -69,14 +75,9 @@ pub fn give_loop_to_chrome(core: &'static Core) {
             launch();
         }
     }
-    gpui_windows::set_main_loop(gpui_windows::MainLoop {
-        run: Box::new(move |launch| {
-            let mut launch = Some(launch);
-            (core.run)(&WinLoop { pre_translate: before_dispatch, started }, (&raw mut launch).cast());
-        }),
-        pre_translate,
-        quit: Box::new(move || (core.quit)()),
-    });
+    let mut launch = Some(launch);
+    let code = (core.run)(&WinLoop { pre_translate: before_dispatch, started }, (&raw mut launch).cast());
+    assert!(launch.is_none(), "the engine did not start (Chrome's exit code is {code})");
 }
 
 fn pre_translate(msg: &MSG) -> bool {
@@ -247,7 +248,7 @@ impl Container {
         if self.visible.get() {
             set_window_hidden(window, false);
             if let Some(page) = page {
-                set_window_hidden(page, false);
+                set_window_hidden(page, !on_screen(window));
             }
         }
         pending
@@ -347,12 +348,50 @@ fn move_window(window: HWND, to: RECT) {
     let _ = unsafe { SetWindowPos(window, None, to.left, to.top, width, height, flags) };
 }
 
+/// By its own style: `IsWindowVisible` also asks the parents.
+fn is_hidden(window: HWND) -> bool {
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) };
+    style as u32 & WS_VISIBLE.0 == 0
+}
+
 fn set_window_hidden(window: HWND, hidden: bool) {
-    // Its own style: `IsWindowVisible` also asks the parents.
-    let is_hidden = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32 & WS_VISIBLE.0 == 0;
-    if is_hidden != hidden {
+    if is_hidden(window) != hidden {
         let _ = unsafe { ShowWindow(window, if hidden { SW_HIDE } else { SW_SHOWNA }) };
     }
+}
+
+/// Whether the window `window` is in is shown and not minimised.
+fn on_screen(window: HWND) -> bool {
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    unsafe { IsWindowVisible(root).as_bool() && !IsIconic(root).as_bool() }
+}
+
+/// In front of gpui's window procedure. A page counts as visible until its own window is hidden,
+/// and gpui draws no frame that would do it while its window is minimised or hidden.
+extern "system" fn root_proc(
+    window: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize,
+) -> LRESULT {
+    let result = unsafe { DefSubclassProc(window, msg, wparam, lparam) };
+    match msg {
+        WM_WINDOWPOSCHANGED => {
+            let shown = on_screen(window);
+            let mut child = unsafe { GetWindow(window, GW_CHILD) };
+            while let Ok(container) = child {
+                child = unsafe { GetWindow(container, GW_HWNDNEXT) };
+                if let Some(page) = is_container(container).then(|| inside_of(container)).flatten() {
+                    if let Some(page) = live(page.page.get()) {
+                        set_window_hidden(page, !shown || is_hidden(container));
+                    }
+                }
+            }
+        }
+        WM_NCDESTROY => {
+            let _ = unsafe { RemoveWindowSubclass(window, Some(root_proc), SUBCLASS_ID) };
+            let _gone = WINDOWS.with(|w| w.borrow_mut().remove(&(window.0 as isize)));
+        }
+        _ => {}
+    }
+    result
 }
 
 /// Takes a page's window out of gpui's, without destroying it.
@@ -433,12 +472,16 @@ fn inside_of(container: HWND) -> Option<Rc<Inside>> {
     }
 }
 
+fn is_container(window: HWND) -> bool {
+    let mut name = [0u16; 32];
+    let len = unsafe { GetClassNameW(window, &mut name) } as usize;
+    unsafe { CONTAINER_CLASS.as_wide() == &name[..len] }
+}
+
 fn container_above(window: HWND) -> Option<HWND> {
     let mut at = unsafe { GetAncestor(window, GA_PARENT) };
     while !at.is_invalid() {
-        let mut name = [0u16; 32];
-        let len = unsafe { GetClassNameW(at, &mut name) } as usize;
-        if unsafe { CONTAINER_CLASS.as_wide() } == &name[..len] {
+        if is_container(at) {
             return Some(at);
         }
         at = unsafe { GetAncestor(at, GA_PARENT) };
@@ -505,10 +548,12 @@ thread_local! {
     static WINDOWS: RefCell<HashMap<isize, (AnyWindowHandle, AsyncApp)>> = RefCell::new(HashMap::new());
 }
 
-/// Lets the windows of the pages in `window` ask gpui what is over them.
+/// Lets the windows of the pages in `window` ask gpui what is over them, and hides them with it.
 pub fn install_mouse_forwarding(window: &Window, cx: &App) {
+    let Some(root) = live(gpui_view(window)) else { return };
     let entry = (window.window_handle(), cx.to_async());
-    WINDOWS.with(|w| w.borrow_mut().insert(gpui_view(window) as isize, entry));
+    WINDOWS.with(|w| w.borrow_mut().insert(root.0 as isize, entry));
+    let _ = unsafe { SetWindowSubclass(root, Some(root_proc), SUBCLASS_ID, 0) };
 }
 
 fn gpui_window(container: HWND) -> Option<(HWND, AnyWindowHandle, AsyncApp)> {
@@ -741,5 +786,26 @@ mod tests {
         unsafe { DestroyWindow(gpui) }.unwrap();
         assert_eq!(live(next.0), Some(next), "Chromium's window is Chromium's to destroy");
         assert!(!container.place(Default::default(), Default::default()));
+    }
+
+    #[test]
+    fn a_page_is_hidden_while_its_window_is() {
+        let root = unsafe {
+            CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 1, 1, None, None, None, None)
+        }
+        .unwrap();
+        assert!(unsafe { SetWindowSubclass(root, Some(root_proc), SUBCLASS_ID, 0) }.as_bool());
+        let page = window(HWND_MESSAGE);
+        let container = Container::new(root.0, page.0, 0.);
+        container.place(Default::default(), Default::default());
+        assert!(is_hidden(page), "gpui draws before it shows its window");
+        for (command, hidden) in [(SW_SHOWNA, false), (SW_SHOWMINNOACTIVE, true), (SW_SHOWNOACTIVATE, false), (SW_HIDE, true)] {
+            let _ = unsafe { ShowWindow(root, command) };
+            assert_eq!(is_hidden(page), hidden, "{command:?}");
+        }
+        container.set_visible(false);
+        let _ = unsafe { ShowWindow(root, SW_SHOWNA) };
+        assert!(is_hidden(page), "the app hid this one");
+        unsafe { DestroyWindow(root) }.unwrap();
     }
 }

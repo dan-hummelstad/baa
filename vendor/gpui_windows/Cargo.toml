@@ -1,8 +1,9 @@
 # Vendored from zed-industries/zed@ef07591 crates/gpui_windows, patched in via the root
 # Cargo.toml [patch] table. Changes, each marked `baa:` in the source; keep the diff small, upstream it:
 # - `embed.rs` (new): another program may own the message loop (`embed`), as Chromium does in baa.
-#   `run`, `quit`, `restart`, the end-session handler and the foreground-task drain in platform.rs go
-#   through it; `translate_accelerator` is public and leaves windows that are not gpui's alone.
+#   `run`, the end-session handler and the foreground-task drain in platform.rs know of it;
+#   `translate_accelerator` is public and leaves windows that are not gpui's alone.
+# - The foreground-task drain hands a WM_QUIT back to the main loop instead of losing it.
 # - `embed::paint_hole` and the renderer's hole pass: a marked quad erases what is under it, so a
 #   child window shows through gpui's topmost layer.
 # - Redrawing and validating a gpui window leaves its child windows' update regions alone.

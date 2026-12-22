@@ -12,13 +12,11 @@ use crate::{WINDOW_CLASS_NAME, WM_GPUI_KEYDOWN};
 
 /// Who owns this thread's message loop, when it is not gpui.
 pub struct MainLoop {
-    /// Runs the loop until the app quits. It calls its argument, gpui's own start-up, once the
+    /// Runs the loop until the app quits; it must take `WM_QUIT` as a request to. It calls its argument, gpui's own start-up, once the
     /// loop is ready for windows and before it takes the first message.
     pub run: Box<dyn Fn(Box<dyn FnOnce()>)>,
     /// What the loop does with a message before it is translated and dispatched; true: nothing more.
     pub pre_translate: fn(&MSG) -> bool,
-    /// Asks the loop to end, in place of `PostQuitMessage`.
-    pub quit: Box<dyn Fn()>,
 }
 
 thread_local! {
@@ -32,13 +30,6 @@ pub fn set_main_loop(main_loop: MainLoop) {
 
 pub(crate) fn main_loop() -> Option<&'static MainLoop> {
     MAIN_LOOP.with(|l| l.get().copied())
-}
-
-pub(crate) fn quit_main_loop() {
-    match main_loop() {
-        Some(main_loop) => (main_loop.quit)(),
-        None => unsafe { PostQuitMessage(0) },
-    }
 }
 
 /// Offers a key press to gpui's key bindings: `msg` itself when it goes to a gpui window. True when

@@ -158,6 +158,41 @@ fn chrome_gets_user_flags_our_switches_and_no_urls() {
     assert_eq!(own.iter().filter(|a| a.starts_with("--user-data-dir=")).collect::<Vec<_>>(), ["--user-data-dir=/mine"]);
 }
 
+#[cfg(target_os = "windows")]
+#[test]
+#[should_panic(expected = "the engine did not start")]
+fn a_chrome_that_returns_without_starting_is_an_error() {
+    native::run_chrome(fake_core(), Box::new(|| {}));
+}
+
+/// Windows gives the keyboard to gpui's window then, not to the page in it.
+#[gpui::test]
+fn a_focused_page_is_focused_again_with_its_window(cx: &mut TestAppContext) {
+    struct Shows(Option<Entity<CorePage>>);
+    impl Render for Shows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::ParentElement::children(div(), self.0.clone())
+        }
+    }
+    let env = Env::new(cx);
+    let (shows, vcx) = cx.add_window_view(|_, _| Shows(None));
+    vcx.update(|window, cx| {
+        window.activate_window();
+        let page = env.host.create_page(ProfileId(1), "https://a.test", true, window, cx);
+        window.focus(&gpui::Focusable::focus_handle(&page, cx), cx);
+        shows.update(cx, |shows, cx| {
+            shows.0 = Some(page);
+            cx.notify();
+        });
+    });
+    vcx.run_until_parked();
+    let before = calls("tab_focus").len();
+    vcx.deactivate_window();
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    assert_eq!(calls("tab_focus").len(), before + 1);
+}
+
 /// Chrome would take our own switches, which come later, for URLs.
 #[cfg(target_os = "windows")]
 #[test]
