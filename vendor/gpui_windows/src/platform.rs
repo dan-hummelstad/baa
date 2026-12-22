@@ -436,15 +436,13 @@ impl Platform for WindowsPlatform {
 
     fn run(&self, on_finish_launching: Box<dyn 'static + FnOnce()>) {
         // baa: another program may own the loop.
-        let mut launch = Some(on_finish_launching);
-        let embedded = with_main_loop(|main_loop| {
+        if let Some(main_loop) = main_loop() {
             if !self.headless {
                 self.begin_vsync_thread();
             }
-            launch.take().map(|launch| (main_loop.run)(launch));
-        });
-        if embedded.is_none() {
-            launch.take().map(|launch| launch());
+            (main_loop.run)(on_finish_launching);
+        } else {
+            on_finish_launching();
             if !self.headless {
                 self.begin_vsync_thread();
             }
@@ -1038,7 +1036,8 @@ impl WindowsPlatformInner {
 
     fn handle_end_session(&self) -> Option<isize> {
         // baa: the loop's owner has its own state to save, so the process is not ended here.
-        if with_main_loop(|main_loop| (main_loop.quit)()).is_some() {
+        if let Some(main_loop) = main_loop() {
+            (main_loop.quit)();
             return Some(0);
         }
         let mut shutdown_completed = false;
@@ -1087,7 +1086,7 @@ impl WindowsPlatformInner {
                     // if we don't we might not for example process window quit events
                     let mut msg = MSG::default();
                     let pre_translate =
-                        with_main_loop(|l| l.pre_translate).unwrap_or(translate_accelerator);
+                        main_loop().map_or(translate_accelerator as fn(&MSG) -> bool, |l| l.pre_translate);
                     let process_message = |msg: &_| {
                         if !pre_translate(msg) {
                             _ = unsafe { TranslateMessage(msg) };

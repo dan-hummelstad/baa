@@ -7,10 +7,10 @@ use std::mem::size_of;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT},
     Graphics::Gdi::ClientToScreen,
-    UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
-use crate::native::View;
+use crate::native::{scale_of, View};
 
 fn send(inputs: &[INPUT]) {
     let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
@@ -71,7 +71,7 @@ pub fn post_click(view: *mut View, x: f64, y: f64, command: bool, right: bool) {
 pub fn post_move(view: *mut View, x: f64, y: f64) {
     unsafe {
         let window = HWND(view);
-        let scale = GetDpiForWindow(window) as f64 / USER_DEFAULT_SCREEN_DPI as f64;
+        let scale = f64::from(scale_of(window));
         let mut at = POINT { x: (x * scale) as i32, y: (y * scale) as i32 };
         let _ = ClientToScreen(window, &mut at);
         let _ = SetCursorPos(at.x, at.y);

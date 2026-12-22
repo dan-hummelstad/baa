@@ -88,7 +88,7 @@ impl Element for PageSlot {
         window.on_mouse_event(move |_: &MouseDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hit.is_hovered(window) {
                 #[cfg(target_os = "macos")]
-                shared.drag.set(native::forward_current_event(shared.container.page(), None));
+                shared.mouse.drag.set(native::forward_current_event(shared.container.page(), None));
                 window.focus(&focus, cx);
                 shared.run(|core, tab| (core.tab_focus)(tab));
             }
@@ -112,24 +112,24 @@ impl PageSlot {
             if phase != DispatchPhase::Bubble {
                 return;
             }
-            if let Some(view) = shared.drag.take().filter(|_| event.pressed_button.is_some()) {
+            if let Some(view) = shared.mouse.drag.take().filter(|_| event.pressed_button.is_some()) {
                 // gpui repeats a held drag from a timer, with no NSEvent to hand on: the
                 // target stays, or the release would never reach the page.
                 let sent = native::forward_current_event(shared.container.page(), Some(&view));
-                shared.drag.set(sent.or(Some(view)));
+                shared.mouse.drag.set(sent.or(Some(view)));
                 return;
             }
             // Moves over the page, and the first one off it so hover ends.
             let over = hit.is_hovered(window);
-            if over || shared.inside.get() {
-                shared.inside.set(over);
+            if over || shared.mouse.inside.get() {
+                shared.mouse.inside.set(over);
                 native::forward_current_event(shared.container.page(), None);
             }
         });
         let shared = self.shared.clone();
         window.on_mouse_event(move |_: &MouseUpEvent, phase, _, _| {
             if phase == DispatchPhase::Bubble {
-                if let Some(view) = shared.drag.take() {
+                if let Some(view) = shared.mouse.drag.take() {
                     native::forward_current_event(shared.container.page(), Some(&view));
                 }
             }

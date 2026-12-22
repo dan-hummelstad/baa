@@ -561,7 +561,6 @@ fn new_view() -> *mut native::View {
     unsafe { msg_send![class!(NSView), new] }
 }
 
-/// Or a real window.
 #[cfg(target_os = "windows")]
 fn new_view() -> *mut native::View {
     use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
