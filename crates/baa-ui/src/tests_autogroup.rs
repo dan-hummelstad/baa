@@ -348,10 +348,12 @@ fn the_grouping_switches_are_in_general_on_and_save(cx: &mut TestAppContext) {
     }
     assert_eq!(b.read_with(&s, |b, _| b.settings.groups), baa_model::GroupSettings { link_groups: true, name_on_mac: true, emoji: true });
     click(&mut s, "pref-link-groups");
-    click(&mut s, "pref-group-names");
+    if rows::here("group_names") {
+        click(&mut s, "pref-group-names");
+    }
     click(&mut s, "pref-group-emoji");
     b.read_with(&s, |b, _| {
-        let off = baa_model::GroupSettings { link_groups: false, name_on_mac: false, emoji: false };
+        let off = baa_model::GroupSettings { link_groups: false, name_on_mac: !rows::here("group_names"), emoji: false };
         assert_eq!(b.settings.groups, off);
         assert_eq!(b.store().unwrap().load_settings().unwrap().groups, off, "saved");
     });

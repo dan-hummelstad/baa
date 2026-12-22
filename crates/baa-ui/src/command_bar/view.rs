@@ -158,7 +158,7 @@ impl<H: WebHost> Browser<H> {
                     })))
                 })
                 .when(switch && c > 0.01, |d| {
-                    let hint = if cfg!(target_os = "macos") { "Hold ⌘ to switch" } else { "Hold Ctrl to switch" };
+                    let hint = crate::os::per_os("Hold ⌘ to switch", "Hold Ctrl to switch");
                     d.child(
                         div()
                             .flex()

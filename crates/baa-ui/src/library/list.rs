@@ -184,7 +184,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn on_library_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(library) = &mut self.library else { return };
         let ks = &event.keystroke;
-        if library.search.text.is_empty() && ks.key == "backspace" && ks.modifiers.platform {
+        if library.search.text.is_empty() && ks.key == "backspace" && ks.modifiers.secondary() {
             self.remove_highlighted(cx);
             cx.stop_propagation();
             return cx.notify();
@@ -194,7 +194,7 @@ impl<H: WebHost> Browser<H> {
             Key::Cancel if !library.search.text.is_empty() => library.reset_search(),
             Key::Cancel => self.focus_fold_list(window, cx),
             Key::Up | Key::Down => self.move_highlight(key == Key::Down, cx),
-            Key::Submit => self.open_highlighted(ks.modifiers.platform, window, cx),
+            Key::Submit => self.open_highlighted(ks.modifiers.secondary(), window, cx),
             // The input method's typing arrives here after the text has changed: the query
             // last seen tells a new query from a caret move.
             Key::Edited if library.search.text != library.query => library.set_query(),
@@ -209,7 +209,7 @@ impl<H: WebHost> Browser<H> {
         let m = ks.modifiers;
         match ks.key.as_str() {
             "up" | "down" => self.move_highlight(ks.key == "down", cx),
-            "enter" => self.open_highlighted(m.platform, window, cx),
+            "enter" => self.open_highlighted(m.secondary(), window, cx),
             "backspace" | "delete" => self.remove_highlighted(cx),
             "escape" => self.close_library(window, cx),
             _ => {

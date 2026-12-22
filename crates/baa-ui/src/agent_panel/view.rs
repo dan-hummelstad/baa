@@ -7,6 +7,7 @@ use crate::{
     input::{self, TextField},
     library::{ink_mid, ink_soft, raised},
     markdown,
+    os::per_os,
     settings::Tab,
     controls::{lean, view_state, Look, State},
     theme::{ascii, fade, mix, r, Theme},
@@ -20,7 +21,7 @@ use super::{
 /// The field grows with its text to about seven lines, then scrolls.
 const FIELD_MAX_H: f32 = 112.;
 
-const INSTALL: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+const INSTALL: &str = per_os("curl -fsSL https://claude.ai/install.sh | bash", "irm https://claude.ai/install.ps1 | iex");
 
 /// Claude Code's way of saying "working on it": one playful verb per turn.
 const QUIPS: &[&str] = &[
@@ -229,7 +230,7 @@ impl<H: WebHost> Browser<H> {
                     return row
                         .child(icon("plus", 15., theme.ink))
                         .child(div().flex_1().text_size(px(12.5)).font_weight(gpui::FontWeight::SEMIBOLD).child("New chat"))
-                        .child(div().text_size(px(10.5)).text_color(soft).child("⌘N"));
+                        .child(div().text_size(px(10.5)).text_color(soft).child(per_os("⌘N", "Ctrl+N")));
                 };
                 let current = pick == Pick::Current;
                 let meta = meta(now, c.at, &c.host);
@@ -389,7 +390,7 @@ impl<H: WebHost> Browser<H> {
                 .gap(px(6.))
                 .rounded(r(7.))
                 .bg(fade(theme.ink, 0.06))
-                .child(div().min_w_0().truncate().text_size(px(11.)).font_family("Menlo").text_color(theme.ink).child(INSTALL))
+                .child(div().min_w_0().truncate().text_size(px(11.)).font_family(crate::theme::CODE).text_color(theme.ink).child(INSTALL))
                 .child(self.copy_button(("chat-install", 0), INSTALL.into(), theme, cx));
             let choose = self.pressable(("agent-open-settings", 0), Look::Quiet, true, theme, cx).child("Choose Path in Settings");
             let action = div()
@@ -399,7 +400,7 @@ impl<H: WebHost> Browser<H> {
                 .gap(px(10.))
                 .child(install)
                 .child(choose.on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(Tab::Claude), None, cx))));
-            view_state(State::Error, "Install Claude Code in Terminal, then send again", Some(action.into_any_element()), theme).size_full().into_any_element()
+            view_state(State::Error, per_os("Install Claude Code in Terminal, then send again", "Install Claude Code in PowerShell, then send again"), Some(action.into_any_element()), theme).size_full().into_any_element()
         } else if empty {
             let has_page = !self.chat_context().is_empty();
             let suggestions = div().flex().flex_col().items_center().gap(px(6.)).children(

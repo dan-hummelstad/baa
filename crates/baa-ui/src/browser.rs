@@ -1323,16 +1323,16 @@ pub(crate) const COPIED_FOR: std::time::Duration = std::time::Duration::from_mil
 /// A moved or resized window is saved once it has stayed put this long.
 pub(crate) const FRAME_SETTLE: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// The window's Space gradient, top to bottom.
 /// gpui moves the traffic lights and refreshes the tracking areas of the buttons and the
 /// titlebar container, but not of the view that holds the buttons (or the theme frame), and
 /// those drive the hover glyphs: after a move they stayed where the lights were at launch.
 /// ponytail: rebuilds every area up the chain; a hover view of our own (as Electron has) if
 /// AppKit ever stops rebuilding them from the buttons' frames.
 #[cfg(target_os = "macos")]
-fn refresh_lights_hover(window: &Window) {
+fn move_lights(window: &mut Window, (x, y): (f32, f32)) {
     use objc2::{msg_send, runtime::AnyObject};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window.set_traffic_light_position(gpui::point(px(x), px(y)));
     let Ok(RawWindowHandle::AppKit(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else {
         return;
     };
@@ -1357,8 +1357,9 @@ fn refresh_lights_hover(window: &Window) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn refresh_lights_hover(_: &Window) {}
+fn move_lights(_: &mut Window, _: (f32, f32)) {}
 
+/// The window's Space gradient, top to bottom.
 pub(crate) fn gradient_fill(theme: &Theme) -> gpui::Background {
     linear_gradient(
         180.,
@@ -1481,8 +1482,7 @@ impl<H: WebHost> Render for Browser<H> {
         let lights = self.lights_at();
         if self.lights != Some(lights) {
             self.lights = Some(lights);
-            window.set_traffic_light_position(gpui::point(px(lights.0), px(lights.1)));
-            refresh_lights_hover(window);
+            move_lights(window, lights);
         }
         let card = !self.docked() && (self.reveal.value() > 0.001 || self.reveal_hovered());
         let sidebar = self.render_sidebar(&theme, window, cx);
@@ -1491,11 +1491,7 @@ impl<H: WebHost> Render for Browser<H> {
         let top = if left {
             self.render_sidebar_top(&theme, card, cx).into_any_element()
         } else {
-            div()
-                .flex_none()
-                .h(px(HEADER_H))
-                .on_mouse_down(MouseButton::Left, crate::sidebar::drag_or_zoom)
-                .into_any_element()
+            crate::sidebar::drag_strip(div().flex_none().h(px(HEADER_H))).into_any_element()
         };
         let sidebar = div()
             .size_full()
@@ -1535,7 +1531,11 @@ impl<H: WebHost> Render for Browser<H> {
         };
         self.tick_glow(window, cx);
         self.sync_top_color(window, cx);
-        let header = self.render_header(&theme, controls, cx);
+        // Windows' caption buttons are at the window's top right, whatever is under them there.
+        let beside = if right { docked_w } else { INSET };
+        let header = self.render_header(&theme, controls, (crate::sidebar::CAPTION_W - beside).max(0.), cx);
+        let caption_theme = if right && self.docked() { theme } else { self.page_bar(&theme, cx).map_or(theme, |bar| bar.theme) };
+        let caption = crate::sidebar::caption_buttons(&caption_theme, window);
         let root = div()
             .key_context("Browser")
             .track_focus(&self.focus)
@@ -1594,7 +1594,8 @@ impl<H: WebHost> Render for Browser<H> {
             .children(history)
             .children(self.space_picker.as_ref().map(|p| p.render()))
             .children(self.render_agent_ask(&theme, cx))
-            .children(self.render_tosses(&theme, cx));
+            .children(self.render_tosses(&theme, cx))
+            .children(caption);
         let has_field = self.input_field().is_some();
         let root = input::wire(root, &self.input_focus, has_field, window, cx, Self::input_field, Self::on_input_key);
         let has_field = self.library.is_some();

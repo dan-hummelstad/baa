@@ -1,10 +1,11 @@
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    path::Path,
+    process::Stdio,
     time::SystemTime,
 };
 
+use baa_model::{data_dir, hidden};
 use baa_web::WebHost;
 use futures::{channel::mpsc, StreamExt};
 use gpui::{prelude::*, Context};
@@ -151,16 +152,9 @@ fn user_line(text: &str) -> String {
     json!({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}).to_string() + "\n"
 }
 
-/// Mirrors `data_dir` in crates/baa/src/main.rs.
-fn agent_dir() -> PathBuf {
-    let var = |name| std::env::var_os(name).map(PathBuf::from);
-    let base = var("BAA_DATA_DIR").unwrap_or_else(|| {
-        var("HOME").map(|h| h.join("Library/Application Support")).unwrap_or_else(std::env::temp_dir).join(if cfg!(debug_assertions) { "baa Dev" } else { "baa" })
-    });
-    base.join("agent")
-}
-
-/// Off the main thread: a login shell is slow. The absolute, existing path `command -v claude` prints.
+/// Off the main thread: a login shell is slow. The absolute, existing path `command -v claude`
+/// prints, or on Windows the first one `where` does that can be run: npm also leaves a shell
+/// script with no extension there.
 fn resolve_claude(configured: Option<String>, found: Option<String>) -> Option<String> {
     let exists = |p: &String| Path::new(p).is_absolute() && Path::new(p).exists();
     if let Some(p) = configured.filter(|p| !p.is_empty()) {
@@ -169,8 +163,18 @@ fn resolve_claude(configured: Option<String>, found: Option<String>) -> Option<S
     if let Some(p) = found.filter(exists) {
         return Some(p);
     }
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let out = Command::new(shell).args(["-lc", "command -v claude"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let mut find = if cfg!(windows) {
+        // By its path and with `$PATH:`, so neither it nor claude is taken from the current directory.
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let mut find = hidden(format!(r"{system}\System32\where.exe"));
+        find.args(["$PATH:claude.exe", "$PATH:claude.cmd"]);
+        find
+    } else {
+        let mut find = hidden(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into()));
+        find.args(["-lc", "command -v claude"]);
+        find
+    };
+    let out = find.stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim().to_string()).find(exists)
 }
 
@@ -278,12 +282,12 @@ impl<H: WebHost> Browser<H> {
 
     fn spawn_agent(&mut self, claude: &str, cx: &mut Context<Self>) -> std::io::Result<()> {
         let exe = std::env::current_exe()?;
-        let dir = agent_dir();
+        let dir = data_dir().join("agent");
         std::fs::create_dir_all(&dir)?;
         // The hello of the `baa mcp` this child starts: lets it in without the connect sheet, once.
         let auto = self.settings.claude.auto_mode;
         let mut nonce = crate::agent::issue_nonce(auto, cx.background_executor().now());
-        let mut child = Command::new(claude)
+        let mut child = hidden(claude)
             .args(argv(&exe, &nonce.secret, self.agent.panel.chat.session.as_deref(), auto))
             .current_dir(dir)
             .stdin(Stdio::piped())

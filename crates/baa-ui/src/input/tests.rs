@@ -1,7 +1,12 @@
 use super::*;
 
-fn key(field: &mut TextField, s: &str, cx: &App) -> Key {
-    field.handle(&Keystroke::parse(s).unwrap(), cx)
+pub(super) fn key(field: &mut TextField, s: &str, cx: &App) -> Key {
+    field.handle(&Keystroke::parse(&here(s)).unwrap(), cx)
+}
+
+/// Windows has Ctrl where a Mac has ⌘, and for the word keys ⌥.
+fn here(s: &str) -> String {
+    if MAC { s.into() } else { s.replace("cmd-", "ctrl-").replace("alt-", "ctrl-") }
 }
 
 fn typed(field: &mut TextField, c: &str, _: &App) {
@@ -55,7 +60,8 @@ fn the_caret_moves_and_edits_in_the_middle(cx: &mut gpui::TestAppContext) {
         assert_eq!(f.text, "https://a.com/x", "forward delete takes the multibyte char");
         key(&mut f, "backspace", cx);
         assert_eq!(f.text, "https://acom/x");
-        key(&mut f, "cmd-backspace", cx);
+        key(&mut f, "shift-home", cx);
+        key(&mut f, "backspace", cx);
         assert_eq!(f.text, "com/x");
         assert_eq!(key(&mut f, "right", cx), Key::Edited, "→ moves before the end");
         key(&mut f, "end", cx);
@@ -153,6 +159,7 @@ fn a_double_click_picks_the_word_around_it() {
     assert_eq!(word_at(s, 7), (7, 7), "between separators: nothing to pick");
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn the_emacs_keys_move_delete_kill_and_yank(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
@@ -177,9 +184,40 @@ fn the_emacs_keys_move_delete_kill_and_yank(cx: &mut gpui::TestAppContext) {
         assert_eq!(key(&mut f, "ctrl-p", cx), Key::Up, "⌃P is ↑ for the owner's list");
         assert_eq!(key(&mut f, "ctrl-n", cx), Key::Down);
         assert_eq!(f.handle(&Keystroke::parse("h").unwrap().with_simulated_ime(), cx), Key::Text, "a bare h types");
+        let mut f = TextField { text: "secret".into(), masked: true, ..Default::default() };
+        key(&mut f, "ctrl-a", cx);
+        key(&mut f, "ctrl-k", cx);
+        assert_eq!((f.text.as_str(), f.killed.as_str()), ("", ""), "⌃K keeps no password");
     });
 }
 
+#[cfg(target_os = "windows")]
+#[gpui::test]
+fn the_windows_keys_go_by_word_and_line(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        let mut f = TextField { text: "one two\nthree".into(), ..Default::default() };
+        f.sel.set(Sel { wrap: true, ..f.sel.get() });
+        key(&mut f, "home", cx);
+        assert_eq!(f.ends(), (8, 8), "Home stops at the line's start");
+        key(&mut f, "ctrl-home", cx);
+        assert_eq!(f.ends(), (0, 0));
+        key(&mut f, "end", cx);
+        assert_eq!(f.ends(), (7, 7));
+        key(&mut f, "ctrl-backspace", cx);
+        assert_eq!(f.text, "one \nthree");
+        key(&mut f, "ctrl-z", cx);
+        assert_eq!(f.text, "one two\nthree");
+        key(&mut f, "ctrl-y", cx);
+        assert_eq!(f.text, "one \nthree", "Ctrl+Y is redo");
+        for emacs in ["ctrl-b", "ctrl-d", "ctrl-e", "ctrl-f", "ctrl-h", "ctrl-k", "ctrl-n", "ctrl-p"] {
+            assert_eq!(key(&mut f, emacs, cx), Key::Ignored, "{emacs} is left to the keymap");
+        }
+        key(&mut f, "ctrl-a", cx);
+        assert_eq!(f.ends(), (f.text.len(), 0), "Ctrl+A selects all");
+    });
+}
+
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn command_and_option_arrows_go_to_the_ends_and_shift_extends(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
@@ -199,6 +237,8 @@ fn command_and_option_arrows_go_to_the_ends_and_shift_extends(cx: &mut gpui::Tes
         key(&mut f, "cmd-delete", cx);
         assert_eq!(f.text, "one ", "⌘⌦ deletes to the end");
         assert_eq!(key(&mut f, "cmd-delete", cx), Key::Ignored, "nothing left to delete");
+        key(&mut f, "cmd-backspace", cx);
+        assert_eq!(f.text, "", "⌘⌫ deletes to the start");
     });
 }
 
@@ -211,10 +251,6 @@ fn a_password_moves_and_deletes_as_one_word(cx: &mut gpui::TestAppContext) {
         key(&mut f, "alt-right", cx);
         key(&mut f, "alt-backspace", cx);
         assert_eq!(f.text, "");
-        f.text = "secret".into();
-        key(&mut f, "ctrl-a", cx);
-        key(&mut f, "ctrl-k", cx);
-        assert_eq!((f.text.as_str(), f.killed.as_str()), ("", ""), "⌃K keeps no password");
     });
 }
 
@@ -253,7 +289,7 @@ fn line_keys_stop_at_line_breaks() {
     let mut f = TextField { text: s.into(), ..Default::default() };
     f.set(4, 4);
     f.sel.set(Sel { wrap: true, ..f.sel.get() });
-    let run = |s: &str, f: &mut TextField| f.vertical(s.ends_with("up"), &Keystroke::parse(s).unwrap().modifiers);
+    let run = |s: &str, f: &mut TextField| f.vertical(s.ends_with("up"), &Keystroke::parse(&here(s)).unwrap().modifiers);
     assert_eq!(run("alt-up", &mut f), Key::Edited);
     assert_eq!(f.ends(), (3, 3));
     run("alt-up", &mut f);
@@ -359,7 +395,7 @@ fn a_right_click_picks_the_word_and_its_menu_cuts_and_pastes_through_the_owner(c
     let p = at(cx, 0.);
     cx.simulate_mouse_down(p, MouseButton::Right, Modifiers::none());
     v.read_with(cx, |p, _| assert_eq!(p.field.text, "alpha beta"));
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     v.read_with(cx, |p, _| assert_eq!(p.field.text, " beta", "a paste from the menu is one undo step"));
     pick.set(Some(3));
     let p = at(cx, 0.);
@@ -371,7 +407,7 @@ fn a_right_click_picks_the_word_and_its_menu_cuts_and_pastes_through_the_owner(c
 fn a_passwords_menu_has_no_cut_or_copy(cx: &mut gpui::TestAppContext) {
     let (v, cx, shown, pick) = probe(cx, "hunter two", true, false);
     cx.update(|window, cx| window.focus(&v.read(cx).focus.clone(), cx));
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     pick.set(Some(1));
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("before".into()));
     let p = at(cx, 2.);
@@ -413,7 +449,7 @@ fn the_clear_button_empties_the_field_through_the_owner(cx: &mut gpui::TestAppCo
         assert_eq!(p.keys.last(), Some(&Key::Edited));
     });
     assert!(cx.debug_bounds("field-clear").is_none(), "an empty field has none");
-    cx.simulate_keystrokes("cmd-z");
+    cx.simulate_keystrokes("secondary-z");
     v.read_with(cx, |p, _| assert_eq!(p.field.text, "query"));
 }
 

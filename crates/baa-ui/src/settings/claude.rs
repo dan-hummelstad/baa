@@ -20,7 +20,7 @@ impl<H: WebHost> SettingsView<H> {
             .into_any_element();
         let mut out = vec![
             self.section("Claude (experimental)"),
-            self.row("claude_enabled", "Experimental. Claude Code, in the panel (⌘J) or in a terminal, can read your tabs in the Spaces below. Acting on a site asks you first.", enabled),
+            self.row("claude_enabled", &format!("Experimental. Claude Code, in the panel ({}) or in a terminal, can read your tabs in the Spaces below. Acting on a site asks you first.", crate::os::per_os("⌘J", "Ctrl+Shift+.")), enabled),
             self.section("Access"),
             self.row("claude_spaces", "Incognito windows are never visible.", div().into_any_element()),
         ];
@@ -71,7 +71,12 @@ impl<H: WebHost> SettingsView<H> {
         }
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "baa".into());
         // Quoted for the shell it is pasted into.
-        let exe = if exe.contains(char::is_whitespace) { format!("'{}'", exe.replace('\'', "'\\''")) } else { exe };
+        let exe = match exe.contains(char::is_whitespace) {
+            true if crate::os::MAC => format!("'{}'", exe.replace('\'', "'\\''")),
+            // A Windows path holds no quote; PowerShell and cmd both take these.
+            true => format!("\"{exe}\""),
+            false => exe,
+        };
         // The token pairs this command with this enabling of Claude; turning Claude off and on makes a new one.
         let command = format!("claude mcp add baa -e BAA_AGENT_TOKEN={} -- {exe} mcp", s.claude.token);
         let copy = command.clone();
@@ -82,7 +87,7 @@ impl<H: WebHost> SettingsView<H> {
                 .on_click(cx.listener(move |_, _, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))))
                 .into_any_element(),
         ));
-        out.push((None, div().px(px(10.)).pb(px(8.)).text_size(px(11.5)).font_family("Menlo").text_color(surface::muted()).child(command).into_any_element()));
+        out.push((None, div().px(px(10.)).pb(px(8.)).text_size(px(11.5)).font_family(crate::theme::CODE).text_color(surface::muted()).child(command).into_any_element()));
         out
     }
 }

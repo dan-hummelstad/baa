@@ -1,12 +1,12 @@
 //! The sidebar toggle and back, forward and reload.
 
 use baa_web::{PageHandle, WebHost};
-use gpui::{div, prelude::*, px, Context, Div, Stateful, Window};
+use gpui::{div, prelude::*, px, Context, Div, Hsla, Stateful, Window, WindowControlArea};
 
-use crate::{browser::Browser, motion::Feel, theme::Theme};
+use crate::{browser::Browser, motion::Feel, os::MAC, theme::{fade, Theme}};
 
 impl<H: WebHost> Browser<H> {
-    /// `room` for the traffic lights, then the sidebar toggle and back/forward/reload;
+    /// `room` for the traffic lights (macOS), then the sidebar toggle and back/forward/reload;
     /// `spread`: navigation at the far end, as in Arc's sidebar.
     pub(crate) fn render_window_controls(&self, theme: &Theme, spread: bool, room: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.active_page().map(|p| p.read(cx));
@@ -64,7 +64,7 @@ impl<H: WebHost> Browser<H> {
             .flex()
             .items_center()
             .gap(px(8.))
-            .when(room > 0., |d| d.child(div().w(px(room))))
+            .when(MAC && room > 0., |d| d.child(div().w(px(room))))
             .child(toggle)
             .children(spread.then(|| div().flex_1()))
             .child(
@@ -94,8 +94,57 @@ impl<H: WebHost> Browser<H> {
     }
 }
 
-/// Empty toolbar space: drags the window; a double-click zooms it (macOS).
-pub(crate) fn drag_or_zoom(_: &gpui::MouseDownEvent, window: &mut Window, _: &mut gpui::App) {
+/// Empty toolbar space drags the window, and a double-click zooms it. Windows does both itself
+/// for an area it is told is the caption.
+pub(crate) fn drag_strip<E: InteractiveElement>(el: E) -> E {
+    if MAC {
+        el.on_mouse_down(gpui::MouseButton::Left, drag_or_zoom)
+    } else {
+        el.window_control_area(WindowControlArea::Drag)
+    }
+}
+
+/// The width of [`caption_buttons`], as Windows 11 draws them.
+pub(crate) const CAPTION_W: f32 = if MAC { 0. } else { 3. * 46. };
+
+/// Minimize, maximize and close, for the browser window, whose titlebar baa draws. gpui tells
+/// Windows which is which, so it does the work, and shows its snap menu over maximize. Above
+/// everything else: a window can be closed whatever is open in it.
+pub(crate) fn caption_buttons(theme: &Theme, window: &Window) -> Option<Div> {
+    let button = |id: &'static str, glyph: &'static str, area, hover: Hsla, ink: Hsla| {
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .occlude()
+            .window_control_area(area)
+            .w(px(CAPTION_W / 3.))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |d| d.bg(hover).text_color(ink))
+            .child(glyph)
+    };
+    let hover = fade(theme.ink, 0.1);
+    let (max, close_red) = (if window.is_maximized() { "\u{e923}" } else { "\u{e922}" }, gpui::rgb(0xC42B1C).into());
+    (!MAC).then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h(px(32.))
+            .flex()
+            // On Windows 10 and 11 alike; 11's own Fluent font has the same code points.
+            .font_family("Segoe MDL2 Assets")
+            .text_size(px(10.))
+            .text_color(theme.ink)
+            .child(button("caption-minimize", "\u{e921}", WindowControlArea::Min, hover, theme.ink))
+            .child(button("caption-maximize", max, WindowControlArea::Max, hover, theme.ink))
+            .child(button("caption-close", "\u{e8bb}", WindowControlArea::Close, close_red, gpui::white()))
+    })
+}
+
+fn drag_or_zoom(_: &gpui::MouseDownEvent, window: &mut Window, _: &mut gpui::App) {
     if crate::motion::double_click(("toolbar", 0)) {
         window.zoom_window();
     } else {

@@ -67,7 +67,7 @@ fn the_developer_tab_adds_envs_with_valid_origins_only(cx: &mut TestAppContext) 
     s.simulate_input("https://shop.com/cart");
     s.simulate_keystrokes("enter");
     assert!(b.read_with(&s, |b, _| b.settings.environments.is_empty()), "a path is not an origin");
-    s.simulate_keystrokes("cmd-a");
+    s.simulate_keystrokes("secondary-a");
     s.simulate_input("shop.com");
     click(&mut s, "env-add");
     let want = vec![Project { name: "shop".into(), envs: vec![Env { label: "Prod".into(), origin: "https://shop.com".into() }] }];
