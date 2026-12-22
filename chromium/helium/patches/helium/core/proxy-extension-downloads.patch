@@ -138,7 +138,7 @@
 +#endif  // EXTENSIONS_COMMON_MANIFEST_HANDLERS_MANIFEST_URL_PATCHER_H_
 --- a/extensions/common/BUILD.gn
 +++ b/extensions/common/BUILD.gn
-@@ -468,6 +468,8 @@ static_library("common") {
+@@ -469,6 +469,8 @@ static_library("common") {
      "manifest_handlers/kiosk_mode_info.h",
      "manifest_handlers/manifest_url_handlers.cc",
      "manifest_handlers/manifest_url_handlers.h",
@@ -169,20 +169,9 @@
    return downloader;
  }
  
---- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
-+++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -445,6 +445,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil
-   // Helium services page
-   (*s_allowlist)[::prefs::kHeliumServicesEnabled] =
-       settings_api::PrefType::kBoolean;
-+  (*s_allowlist)[::prefs::kHeliumExtProxyEnabled] =
-+      settings_api::PrefType::kBoolean;
-   (*s_allowlist)[::prefs::kHeliumServicesOrigin] =
-       settings_api::PrefType::kString;
-   (*s_allowlist)[::prefs::kHeliumServicesConsented] =
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
-@@ -233,6 +233,7 @@ void RegisterBrowserUserPrefs(user_prefs
+@@ -229,6 +229,7 @@ void RegisterBrowserUserPrefs(user_prefs
      registry->RegisterIntegerPref(prefs::kHeliumSchemaVersion, 0);
      registry->RegisterBooleanPref(prefs::kHeliumDisableSchemaAlerts, false);
      registry->RegisterBooleanPref(prefs::kHeliumServicesEnabled, true);
@@ -190,48 +179,6 @@
      registry->RegisterStringPref(prefs::kHeliumServicesOrigin, "");
      registry->RegisterBooleanPref(prefs::kHeliumDidOnboarding, false);
      registry->RegisterBooleanPref(prefs::kHeliumServicesConsented, false);
---- a/chrome/browser/resources/settings/privacy_page/services_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/services_page.html
-@@ -82,6 +82,11 @@
-     </settings-toggle-button>
-     <div class="cr-col">
-         <cr-collapse id="servicesCollapse" opened="[[servicesEnabledPref_.value]]">
-+            <settings-toggle-button id="extProxyToggleButton"
-+                pref-key="helium.services.ext_proxy"
-+                label="$i18n{heliumExtProxyToggle}"
-+                sub-label="$i18n{heliumExtProxyToggleDescription}">
-+            </settings-toggle-button>
-         </cr-collapse>
-     </div>
-     </template>
---- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-+++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -2632,6 +2632,10 @@ void AddPrivacyStrings(content::WebUIDat
-         IDS_SETTINGS_HELIUM_SCHEMA_NOTICE_DESCRIPTION},
-       {"heliumGotIt", IDS_SETTINGS_GOT_IT},
-       {"heliumSchemaIgnore", IDS_SETTINGS_HELIUM_SCHEMA_IGNORE},
-+      {"heliumExtProxyToggle",
-+        IDS_SETTINGS_HELIUM_SERVICES_EXT_PROXY_TOGGLE},
-+      {"heliumExtProxyToggleDescription",
-+        IDS_SETTINGS_HELIUM_SERVICES_EXT_PROXY_TOGGLE_DESCRIPTION},
-       {"heliumOriginOverride", IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE},
-       {"heliumOriginOverrideDescription",
-         IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE_DESCRIPTION},
---- a/chrome/app/settings_strings.grdp
-+++ b/chrome/app/settings_strings.grdp
-@@ -1671,6 +1671,12 @@
-     <message name="IDS_SETTINGS_HELIUM_SERVICES_TOGGLE_DESCRIPTION" desc="Description of the toggle for enabling/disabling of all Helium services">
-       When enabled, Helium will be able to connect to anonymous web services to provide additional functionality. When disabled, additional features will not work.
-     </message>
-+    <message name="IDS_SETTINGS_HELIUM_SERVICES_EXT_PROXY_TOGGLE" desc="Toggle for enabling/disabling of downloading and proxying extensions">
-+      Proxy extension downloads and updates
-+    </message>
-+    <message name="IDS_SETTINGS_HELIUM_SERVICES_EXT_PROXY_TOGGLE_DESCRIPTION" desc="Description of the toggle for enabling/disabling of downloading and proxying extensions">
-+      When enabled, Helium will proxy extension downloads and updates to protect your privacy. When disabled, downloading and updating extensions will not work.
-+    </message>
-     <message name="IDS_SETTINGS_HELIUM_SERVICES_OVERRIDE" desc="Text input for overriding the Helium services server">
-       Use your own instance of Helium services
-     </message>
 --- a/components/helium_services/pref_names.h
 +++ b/components/helium_services/pref_names.h
 @@ -27,6 +27,9 @@ inline constexpr char kHeliumServicesCon
@@ -299,7 +246,7 @@
                              PrefChangeRegistrar& registrar, const base::RepeatingClosure& observer);
 --- a/chrome/browser/extensions/BUILD.gn
 +++ b/chrome/browser/extensions/BUILD.gn
-@@ -596,6 +596,7 @@ source_set("extensions") {
+@@ -599,6 +599,7 @@ source_set("extensions") {
      "//components/favicon/content",
      "//components/guest_view/buildflags",
      "//components/guest_view/common",
@@ -370,7 +317,7 @@
  #include "components/update_client/update_query_params.h"
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_task_traits.h"
-@@ -214,9 +217,6 @@ void ExtensionUpdater::EnsureDownloaderC
+@@ -201,9 +204,6 @@ void ExtensionUpdater::EnsureDownloaderC
    if (!downloader_.get()) {
      downloader_ = downloader_factory_.Run(this);
    }
@@ -380,7 +327,7 @@
  }
  
  void ExtensionUpdater::Start() {
-@@ -235,6 +235,15 @@ void ExtensionUpdater::Start() {
+@@ -222,6 +222,15 @@ void ExtensionUpdater::Start() {
      CheckSoon();
      ScheduleNextCheck();
    }
@@ -396,7 +343,7 @@
  }
  
  void ExtensionUpdater::Stop() {
-@@ -566,7 +575,7 @@ void ExtensionUpdater::CheckNow(CheckPar
+@@ -553,7 +562,7 @@ void ExtensionUpdater::CheckNow(CheckPar
    // OnExtensionDownloadFinished for each extension that was checked.
    downloader_->StartAllPending(extension_cache_);
  
@@ -405,7 +352,7 @@
      update_service_->StartUpdateCheck(
          update_check_params, params.update_found_callback,
          base::BindOnce(&ExtensionUpdater::OnUpdateServiceFinished,
-@@ -789,8 +798,8 @@ void ExtensionUpdater::CleanUpCrxFileIfN
+@@ -776,8 +785,8 @@ void ExtensionUpdater::CleanUpCrxFileIfN
  bool ExtensionUpdater::CanUseUpdateService(
      const Extension* extension,
      const PendingExtensionInfo* info) const {
@@ -515,7 +462,7 @@
  #include "components/keyed_service/core/keyed_service.h"
  #include "extensions/browser/extension_registry_observer.h"
  #include "extensions/browser/extension_system.h"
-@@ -407,6 +408,8 @@ class ExtensionUpdater : public KeyedSer
+@@ -392,6 +393,8 @@ class ExtensionUpdater : public KeyedSer
    raw_ptr<PrefService> prefs_ = nullptr;
    raw_ptr<Profile> profile_ = nullptr;
  
@@ -548,7 +495,7 @@
    void AddObserver(Observer* observer);
 --- a/extensions/browser/webstore_data_fetcher.cc
 +++ b/extensions/browser/webstore_data_fetcher.cc
-@@ -91,7 +91,8 @@ void WebstoreDataFetcher::SetMockItemSni
+@@ -93,7 +93,8 @@ void WebstoreDataFetcher::SetMockItemSni
  }
  
  void WebstoreDataFetcher::Start(
@@ -558,7 +505,7 @@
    if (g_mock_item_snippet_response_) {
      g_mock_item_snippet_response_->set_item_id(id_);
      delegate_->OnFetchItemSnippetParseSuccess(id_,
-@@ -99,7 +100,9 @@ void WebstoreDataFetcher::Start(
+@@ -101,7 +102,9 @@ void WebstoreDataFetcher::Start(
      return;
    }
  
@@ -607,7 +554,7 @@
  //
 --- a/extensions/browser/BUILD.gn
 +++ b/extensions/browser/BUILD.gn
-@@ -931,8 +931,10 @@ source_set("webstore_installer") {
+@@ -940,8 +940,10 @@ source_set("webstore_installer") {
      ":cws_item_service_proto",
      "//base",
      "//components/download/public/common:public",
