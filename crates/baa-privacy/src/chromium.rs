@@ -10,6 +10,8 @@ pub const CORE_SWITCHES: &[&str] = &["disable-background-networking", "no-pings"
 /// there). Off, the same warning is a page in the tab. `GlicWarming` (on by default since 159)
 /// preloads the Gemini web client. `PrivateInsightsFeature` (on by default since 160) queues events
 /// about the pages a profile visits for upload to Google; only the metrics pref holds them back.
+/// `LensOverlay` draws Google Lens over the page and then needs Chrome's side panel, which a baa
+/// window does not have (a CHECK ends the app); off, "Search with Google Lens" opens a tab.
 pub const CORE_DISABLED_FEATURES: &[&str] = &[
     "MediaRouter",
     "OptimizationHints",
@@ -18,6 +20,7 @@ pub const CORE_DISABLED_FEATURES: &[&str] = &[
     "HttpsFirstDialogUi",
     "GlicWarming",
     "PrivateInsightsFeature",
+    "LensOverlay",
 ];
 
 /// Features the own build turns on, in `--enable-features`. Auto Picture in Picture for any
@@ -58,7 +61,7 @@ mod tests {
     /// left on, or a comma inside a name, would leave the feature on.
     #[test]
     fn features_chromium_turned_on_stay_off_under_their_real_names() {
-        for name in ["GlicWarming", "PrivateInsightsFeature"] {
+        for name in ["GlicWarming", "PrivateInsightsFeature", "LensOverlay"] {
             assert!(CORE_DISABLED_FEATURES.contains(&name), "{name}");
         }
         for name in CORE_DISABLED_FEATURES.iter().chain(CORE_ENABLED_FEATURES) {
