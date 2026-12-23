@@ -35,7 +35,6 @@ fn empty_state() -> ffi::TabState {
     unsafe { std::mem::zeroed() }
 }
 
-/// The process's exit code.
 pub fn main() -> i32 {
     // Before anything can start a thread (see ffi::load).
     let core = *CORE.get_or_init(ffi::load);

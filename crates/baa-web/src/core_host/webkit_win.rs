@@ -3,10 +3,8 @@
 use super::{native, Snapshot};
 use crate::{ClearData, ProfileId};
 
-/// Never made.
 pub(super) enum Store {}
 
-/// Never made.
 pub(super) enum View {}
 
 #[derive(Default)]

@@ -1,5 +1,3 @@
-//! The Dock icon's menu.
-
 use baa_ui::LilBaa;
 use baa_web::WebHost;
 use gpui::{actions, App, MenuItem};

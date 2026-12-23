@@ -115,7 +115,6 @@ struct Inside {
     page: Cell<*mut View>,
     /// gpui has something over the page where the pointer is.
     covered: Cell<bool>,
-    /// The page's place in gpui's focus.
     focus: RefCell<Option<FocusHandle>>,
 }
 

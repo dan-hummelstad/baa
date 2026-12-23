@@ -45,7 +45,6 @@ fn contained(run: fn() -> i32) -> i32 {
 
 /// BaaCore: Chromium's own main runs inside gpui's `[NSApp run]` (on Windows gpui runs inside
 /// Chromium's loop), so the order here is load-bearing (PLAN-chromium-phase2.md "Results").
-/// Returns the process's exit code.
 pub fn run() -> i32 {
     // `baa mcp` (Claude Code's stdio server) bridges to the running app: no engine, no gpui, no lock.
     if std::env::args().nth(1).as_deref() == Some("mcp") {
