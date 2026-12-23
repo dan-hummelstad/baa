@@ -23,6 +23,10 @@ usable() { # run [finished]: prints the tree's artifact name
   [ -n "$sha" ] || return 1
   arts=$(gh api "repos/$R/actions/runs/$1/artifacts?per_page=100" -q '[.artifacts[] | select(.expired | not)]') || return 1
   name=$(./tree-name.sh <<<"$arts")
+  # check builds with dev's arguments (build.py's gn_args), so dev goes on from a check's tree,
+  # when the run is named.
+  [ -n "$name" ] || [ "$TREE" != chromium-win-tree-dev ] || [ -n "${2:-}" ] ||
+    name=$(TREE=chromium-win-tree-check ./tree-name.sh <<<"$arts")
   [ -n "$name" ] || return 1
   [ -z "${2:-}" ] || [ "$name" = "$TREE" ] || return 1
   jq -e --arg n "$name.sha256" 'any(.name == $n)' <<<"$arts" >/dev/null || return 1

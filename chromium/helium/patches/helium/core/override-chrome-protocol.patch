@@ -156,11 +156,11 @@
      const GURL& contextual_tasks_inner_frame_url) {
    GURL url = navigation_entry_url;
  
-+    if (url_from_text->scheme() == content::kChromeUIScheme) {
-+      GURL::Replacements replacements;
-+      replacements.SetSchemeStr(content::kHeliumUIScheme);
-+      *url_from_text = url_from_text->ReplaceComponents(replacements);
-+    }
++  if (url.SchemeIs(content::kChromeUIScheme)) {
++    GURL::Replacements replacements;
++    replacements.SetSchemeStr(content::kHeliumUIScheme);
++    url = url.ReplaceComponents(replacements);
++  }
 +
    // Don't let users copy Reader Mode page URLs.
    // We display the original article's URL in the omnibox, so users will

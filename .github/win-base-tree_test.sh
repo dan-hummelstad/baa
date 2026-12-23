@@ -40,9 +40,11 @@ run 8 workflow_dispatch $W $R main 159.0.8154.59 $TREE $TREE.sha256
 run 9 workflow_dispatch $W $R main $V chromium-win-tree-check chromium-win-tree-check.sha256
 says "run=1 name=${P}2 " 1
 says "run=2 name=$TREE " 2
-for bad in 3 4 5 6 7 8 9 10; do says '' $bad; done
+says "run=9 name=chromium-win-tree-check " 9
+TREE=chromium-win-tree-release says '' 9
+for bad in 3 4 5 6 7 8 10; do says '' $bad; done
 says 'run= name= ' ''
-echo '{"workflow_runs":[{"id":4},{"id":1},{"id":2}]}' | put "repos/$R/actions/workflows/chromium-win.yml/runs?status=completed&per_page=30"
+echo '{"workflow_runs":[{"id":9},{"id":4},{"id":1},{"id":2}]}' | put "repos/$R/actions/workflows/chromium-win.yml/runs?status=completed&per_page=30"
 says "run=2 name=$TREE " ''
 [ $fail -eq 0 ] && echo "win-base-tree.sh: ok"
 exit $fail

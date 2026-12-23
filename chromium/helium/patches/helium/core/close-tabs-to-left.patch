@@ -36,7 +36,7 @@
 +
 +  SetEnabledAt(GetItemCount() - 1,
 +               tab_strip_->IsContextMenuCommandEnabled(
-+                   index, TabStripModel::CommandCloseTabsToLeft));
++                   context_tab, TabStripModel::CommandCloseTabsToLeft));
 +
 +  if (showing_vertical_tabs) {
      AddItemWithStringId(TabStripModel::CommandCloseTabsToRight,

@@ -372,7 +372,7 @@
 +    return;
 +  }
 +
-+  WebLocalFrame* main_frame = render_frame()->GetWebFrame();
++  WebLocalFrame* main_frame = GetWebLocalFrame();
 +  if (!main_frame) {
 +    return;
 +  }
@@ -474,7 +474,7 @@
 +    const std::optional<TextTranslations>& translations,
 +    const std::string& source_lang,
 +    TranslateErrors error) {
-+  WebLocalFrame* main_frame = render_frame()->GetWebFrame();
++  WebLocalFrame* main_frame = GetWebLocalFrame();
 +  if (!main_frame) {
 +    return;
 +  }
@@ -510,7 +510,7 @@
 +  }
 +
 +  if (!text_translator_) {
-+    render_frame()->GetBrowserInterfaceBroker().GetInterface(
++    GetWebLocalFrame()->GetBrowserInterfaceBroker().GetInterface(
 +        text_translator_.BindNewPipeAndPassReceiver(translate_task_runner_));
 +  }
 +
