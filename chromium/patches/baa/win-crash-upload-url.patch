@@ -1,0 +1,15 @@
+--- a/chrome/app/chrome_crash_reporter_client_win.cc
++++ b/chrome/app/chrome_crash_reporter_client_win.cc
+@@ -105,6 +105,12 @@
+                   base::WideToUTF8(channel_name));
+ }
+ 
++// baa: crash-reporting-prefs.patch declares this for Windows and leaves its definition to a
++// patch baa does not take. As in no-crash-uploads.patch, a report is never uploaded.
++std::string ChromeCrashReporterClient::GetUploadUrl() {
++  return std::string();
++}
++
+ bool ChromeCrashReporterClient::GetShouldDumpLargerDumps() {
+   // Capture larger dumps for Google Chrome beta, dev, and canary channels, and
+   // Chromium builds. The Google Chrome stable channel uses smaller dumps.
