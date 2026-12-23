@@ -66,6 +66,7 @@ grep -nE '##\[error\]' <scratch>/failed.log | cut -c1-300
 | `phase_01`, "Prepare Helium sources" | source prep or `gn gen`: a file a script or a patch expects is gone, or a GN arg Chromium removed | the last lines of that step. No tree was uploaded, and little was lost | 4 |
 | `phase_NN`, "Build" | compile or link | the first `FAILED:`. The `##[error]` lines stop 12 lines after it, often before the compiler's message: read on in the log (`grep -n -A60 'FAILED:'`) | 4 |
 | `phase_NN`, another step, or "The runner has lost communication" | the runner died | nothing to fix: `gh run rerun <run> --failed` goes on from the phase before | done |
+| a phase is `cancelled` and no job failed ("The job was not acquired by Runner") | GitHub had no macOS runner | nothing to fix: the bot's next run builds the branch again by itself, on that run's tree. Sooner: `gh workflow run chromium-bump.yml --ref main` | done |
 | `phase_01`, "Pick base tree" or "Unpack tree" | the base run's tree expired or is damaged | start it by hand on another base (6) | 6 |
 | `privacy` | the engine works, and contacts a host outside `baa_privacy::PROXY_ALLOWLIST` | the hosts in the job's log | 4 |
 | `land` | the engine is good and could not be put on `main` | the `::error::` line | 6 |
@@ -238,6 +239,17 @@ before you push.
   `chrome/browser/resources` and `ui/webui`: each import, and each file listed in a `BUILD.gn` or
   `.gni`, must exist after all patches apply. Example: 159's third build ran 14 hours and stopped
   at a settings page whose imports came from dropped patches.
+- **A patched Chromium file does not compile**: the patch applied, and what it relies on moved.
+  160 had four kinds in one move. A patch removes a method and Chromium added callers
+  (`IsLocalSyncEnabled`): grep the prepared tree for every other caller before the next round. A
+  hunk applied at an offset into another function (a variable from the old one is undeclared):
+  move it to where the old code went. A class a patch subclasses changed (`GCMDriver`): diff its
+  header between the two tags. A patch's added lines call something renamed. Fix each in the patch
+  that owns the line, with `xtask/refresh-patches.sh at <patch>`.
+- **Undefined symbol at the last link**: a build arg that is new, or newly on, uses sources that sit
+  behind an arg this patch set turns off (160: `enterprise_cdp_attribution` behind
+  `enterprise_cloud_content_analysis`). Turn the new arg off in `chromium/helium/flags.gn`. Only
+  `chromium/local-check.sh chrome` shows it before CI's last phase does.
 - **Source prep**: a script in `chromium/helium-macos/devutils` copies, edits or removes a file that
   a patch no longer makes or Chromium no longer has. Read the rest of the script for the next one:
   159 lost two builds to two such lines.

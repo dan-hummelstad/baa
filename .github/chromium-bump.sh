@@ -4,6 +4,7 @@
 #   carry <newest> main|<version>       make bot/chromium-<newest> here, from main or that bot branch
 #   refused <version>                   the error line for a check-patches.sh log on stdin
 #   base <commit>                       the failed run whose tree a build of <commit> goes on from
+#   dropped <run>                       true when GitHub ended the run without a job failing
 set -euo pipefail
 
 PIN=chromium/helium/chromium_version.txt
@@ -104,6 +105,14 @@ base() {
     case $branch in bot/chromium-*) echo "$id"; return ;; esac
   done <<< "$runs"
 }
+# A run GitHub ended by itself: no job failed and one was cancelled, which is what a job that no
+# runner came for looks like. The commit has not had its attempt.
+dropped() {
+  local ends
+  ends=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=100" -q '.jobs[].conclusion')
+  ! grep -qxE 'failure|timed_out' <<< "$ends" && grep -qx cancelled <<< "$ends"
+}
+
 file_at() { gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/$1?ref=$2"; }
 
 "$@"

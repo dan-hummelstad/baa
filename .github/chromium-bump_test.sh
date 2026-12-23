@@ -105,6 +105,7 @@ gh() {
     "run list "*) echo "$RUNS" ;;
     *"/contents/chromium/helium/"*) local at=${all##*ref=}; echo "${at%%-*}" ;;
     *"/contents/.github/workflows/chromium.yml"*) cat "$YML" ;;
+    *"/jobs?"*) [ -n "${JOBS:-}" ] || return 1; tr ' ' '\n' <<< "$JOBS" ;;
     *"/artifacts?"*) local id=${all##*/runs/}; id=${id%%/*}
       [ "$id" != "${BROKEN:-}" ] || return 1
       echo "$TREES" | jq -Rn --arg id "$id" '[inputs | split(" ") | select(.[0] == $id) | {name: .[1]}]' ;;
@@ -137,6 +138,18 @@ RUNS="9 $W-x engine/x
 8 $TREE-phase3" base "a half-built tree of another branch is passed over" 8
 RUNS="" TREES="" base "no runs" ""
 BROKEN=9 TREES="8 $TREE-phase3" base "GitHub does not answer: no guess" "exit 1"
+
+# --- dropped ---
+dropped() { # name want job conclusions
+  is "$1" "$(JOBS=$3 "$S" dropped 5 >/dev/null 2>&1; echo $?)" "$2"
+}
+export JOBS
+dropped "no runner came for the second phase" 0 "success cancelled skipped skipped"
+dropped "a phase failed" 1 "success failure skipped"
+dropped "a phase failed and the land job was cancelled" 1 "success failure cancelled"
+dropped "a phase ran out of time" 1 "success timed_out skipped"
+dropped "every job passed" 1 "success success"
+dropped "GitHub does not answer" 1 ""
 
 [ $fail -eq 0 ] && echo "chromium-bump.sh: ok"
 exit $fail

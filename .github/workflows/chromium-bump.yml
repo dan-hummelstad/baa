@@ -85,7 +85,9 @@ jobs:
                 say="bot/chromium-$v has a commit that was never built" ;;
               stuck)
                 say="bot/chromium-$v did not land: its chromium.yml run $x ended in $y. Fix it on the branch ($skill) and push; the next run builds the new commit"
-                exit 1 ;;
+                if [ "$y" != failure ] || ! .github/chromium-bump.sh dropped "$x"; then exit 1; fi
+                { echo "version=$v"; echo "commit=$(git rev-parse "origin/bot/chromium-$v")"; } >> "$GITHUB_OUTPUT"
+                say="GitHub ended chromium.yml run $x without a job failing (no runner came), so bot/chromium-$v is built again" ;;
             esac
           done <<< "$todo"
 
