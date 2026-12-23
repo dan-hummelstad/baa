@@ -33,16 +33,15 @@
    _historySwipeDirection =
        isRightScroll ? history_swiper::kForwards : history_swiper::kBackwards;
    _historySwipeDirectionInverted = event.directionInvertedFromDevice;
-@@ -487,6 +497,42 @@ constexpr CGFloat kCancelEventVerticalLo
+@@ -487,6 +497,34 @@ constexpr CGFloat kCancelEventVerticalLo
    }
  }
  
-+// baa: AppKit tracks the swipe (it has the settle animation) and //baa draws
-+// it. The navigation waits for the settle animation, so the page //baa slides
-+// never shows the destination mid-slide.
++// baa: AppKit tracks the swipe (it has the settle animation); //baa draws it
++// and navigates, part-way through.
 +- (void)baaTrackSwipe:(BOOL)forward event:(NSEvent*)event {
-+  NSView* view = [self.delegate viewThatWantsHistoryOverlay];
-+  void* key = (__bridge void*)view;
++  // Only a name: //baa reads it at the start, and the view may go mid-swipe.
++  void* key = (__bridge void*)[self.delegate viewThatWantsHistoryOverlay];
 +  // The hook as the swipe began: //baa may unset it meanwhile (reduce motion).
 +  BaaHistorySwipeFn hook = g_baa_history_swipe;
 +  __block BOOL committed = NO;
@@ -63,20 +62,13 @@
 +                         }
 +                         hook(key, committed ? 2 : 3, forward,
 +                                             committed ? 1.0 : 0.0);
-+                         if (committed) {
-+                           [self.delegate
-+                               navigateInDirection:forward
-+                                                       ? history_swiper::kForwards
-+                                                       : history_swiper::kBackwards
-+                                          onWindow:view.window];
-+                         }
 +                       }];
 +}
 +
  - (BOOL)updateTouchlessProgressBar {
    CGFloat deltaX = _touchlessScrollDelta.width;
    CGFloat progress = 0;
-@@ -597,7 +643,7 @@ constexpr CGFloat kCancelEventVerticalLo
+@@ -597,7 +635,7 @@ constexpr CGFloat kCancelEventVerticalLo
    // At this point, if there is a gesture phase but no touches, then this scroll
    // event is coming from a Magic Mouse or touchscreen, and usage of the
    // touchless delta tracking mechanism is required.
@@ -105,9 +97,9 @@
 +#define CHROME_BROWSER_RENDERER_HOST_BAA_HISTORY_SWIPE_HOOK_H_
 +
 +// A two-finger history swipe over the page whose RenderWidgetHostView NSView
-+// is `view`. `phase` is one of //baa's BAA_SWIPE_* (0 began, 1 changed, 2 done
-+// and the navigation follows, 3 cancelled); `amount` runs 0..1, how far across.
-+// The swipe never goes where the tab cannot (Chrome checks first).
++// is `view` when it begins. `phase` is one of //baa's BAA_SWIPE_* (0 began,
++// 1 changed, 2 done, 3 cancelled); `amount` runs 0..1, how far across. The hook
++// navigates; Chrome only checked that the tab can go that way.
 +using BaaHistorySwipeFn = void (*)(void* view,
 +                                   int phase,
 +                                   bool forward,

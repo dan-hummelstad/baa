@@ -33,7 +33,7 @@ extern "C" {
 #define BAA_EXPORT __attribute__((visibility("default")))
 
 // Bumped on every ABI change; the Rust loader refuses a mismatch.
-#define BAA_ABI_VERSION 17
+#define BAA_ABI_VERSION 18
 BAA_EXPORT int baa_abi_version(void);
 
 typedef struct BaaProfile BaaProfile;
@@ -337,10 +337,15 @@ typedef struct {
   // arrow overlay is off). Chrome starts one only where the tab can go.
   // `forward`: towards the next entry. `amount` 0..1 is how far across; AppKit
   // keeps sending CHANGED while it settles after the fingers lift, then DONE
-  // (amount 1; the tab goes back or forward right after) or CANCELLED (0).
-  // BEGAN carries the picture of the page the swipe goes to as it was left:
-  // BGRA, premultiplied, top row first, `width * 4` bytes a row, borrowed for
-  // the call. NULL when there is none (not visited in this run, or evicted).
+  // (amount 1) or CANCELLED (0). BEGAN carries the picture of the page the
+  // swipe goes to as it was left: BGRA, premultiplied, top row first,
+  // `width * 4` bytes a row, borrowed for the call. NULL when there is none
+  // (not visited in this run, or evicted).
+  // WENT, once and early in the swipe: the tab goes back or forward right
+  // after it, so the tab's view is the page the swipe goes to from here on.
+  // It carries the picture of the page being left (never NULL). A swipe
+  // CANCELLED after it returns to that page. Without a WENT (a page that may
+  // ask before it is left, or no picture) the tab goes right after DONE.
   void (*swipe)(void* ctx, BaaTabId tab, int phase, bool forward, float amount,
                 const uint8_t* bgra, int width, int height);
 
@@ -404,6 +409,7 @@ enum {
   BAA_SWIPE_CHANGED = 1,
   BAA_SWIPE_DONE = 2,
   BAA_SWIPE_CANCELLED = 3,
+  BAA_SWIPE_WENT = 4,
 };
 
 // ---- App -------------------------------------------------------------------

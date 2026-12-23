@@ -3,7 +3,7 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
-pub const ABI_VERSION: c_int = 17;
+pub const ABI_VERSION: c_int = 18;
 
 #[repr(C)]
 pub struct Profile {
@@ -108,6 +108,7 @@ pub const SWIPE_BEGAN: c_int = 0;
 pub const SWIPE_CHANGED: c_int = 1;
 pub const SWIPE_DONE: c_int = 2;
 pub const SWIPE_CANCELLED: c_int = 3;
+pub const SWIPE_WENT: c_int = 4;
 pub const DOCK_BOTTOM: c_int = 1;
 pub const DOCK_LEFT: c_int = 2;
 pub const DOCK_UNDOCKED: c_int = 3;
@@ -635,6 +636,7 @@ mod tests {
             ("BAA_SWIPE_CHANGED", SWIPE_CHANGED as i64),
             ("BAA_SWIPE_DONE", SWIPE_DONE as i64),
             ("BAA_SWIPE_CANCELLED", SWIPE_CANCELLED as i64),
+            ("BAA_SWIPE_WENT", SWIPE_WENT as i64),
             ("BAA_ACCOUNT_GOOGLE", ACCOUNT_GOOGLE as i64),
             ("BAA_ACCOUNT_MICROSOFT", ACCOUNT_MICROSOFT as i64),
             ("BAA_ACCOUNT_GITHUB", ACCOUNT_GITHUB as i64),

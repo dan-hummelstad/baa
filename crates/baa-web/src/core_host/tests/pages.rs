@@ -302,6 +302,9 @@ fn a_swipe_copies_its_picture_and_keeps_amount_in_range() {
     assert_eq!(began, PageEvent::Swipe { phase: SwipePhase::Began(Some(picture)), forward: true, amount: 1.0 });
     let none = super::super::dispatch::swipe_event(ffi::SWIPE_BEGAN, false, 0.0, std::ptr::null(), 0, 0);
     assert_eq!(none, PageEvent::Swipe { phase: SwipePhase::Began(None), forward: false, amount: 0.0 });
+    let went = super::super::dispatch::swipe_event(ffi::SWIPE_WENT, false, 0.2, pixels.as_ptr(), 2, 1);
+    let picture = SwipePicture { width: 2, height: 1, bgra: std::sync::Arc::new(pixels.to_vec()) };
+    assert_eq!(went, PageEvent::Swipe { phase: SwipePhase::Went(picture), forward: false, amount: 0.2 });
     let done = super::super::dispatch::swipe_event(ffi::SWIPE_DONE, false, 1.0, std::ptr::null(), 0, 0);
     assert_eq!(done, PageEvent::Swipe { phase: SwipePhase::Done, forward: false, amount: 1.0 });
     let cancelled = super::super::dispatch::swipe_event(ffi::SWIPE_CANCELLED, false, -0.1, std::ptr::null(), 0, 0);
