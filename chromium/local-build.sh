@@ -54,7 +54,7 @@ fi
 
 cd "$ROOT/helium-macos"
 source devutils/shared.sh
-# Siso regenerates build.ninja itself when a BUILD.gn or args.gn changes.
-[ -f "$_out_dir/build.ninja" ] || gn_gen
+# Every run: the tree keeps its out/, so an arg added to flags.gn reaches args.gn only here.
+configure_build arm64 dev
 cd "$_src_dir"
 SISO_PATH="$_siso_path" caffeinate -i python3 "$_depot_tools_dir/autoninja.py" -C "$_out_dir" chrome "$@"
