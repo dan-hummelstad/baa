@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline test of chromium-bump.sh; ci.yml runs it on every push.
 set -u
 cd "$(dirname "$0")" || exit
 S=$PWD/chromium-bump.sh
@@ -8,7 +7,6 @@ trap 'rm -rf "$T"' EXIT
 fail=0
 is() { [ "$2" = "$3" ] || { echo "FAIL $1: got '$2', want '$3'"; fail=1; }; }
 
-# --- decide ---
 A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 PIN=158.0.8127.90 W=160.0.8195.45 N=160.0.8195.50
@@ -49,13 +47,11 @@ decided "gh leaves a field out" "exit 1 " $W '[{"databaseId":7}]' "$A $W"
 decided "a version that is not one" "exit 1 " '160.0.1.2;id' "[$OLD_RUN]"
 got=$("$S" decide "" $W "$T/runs.json" 2>/dev/null </dev/null) && { echo "FAIL: no pin must fail"; fail=1; }
 
-# --- refused ---
 got=$(printf 'INFO: * Applying a.patch (1/3)\npatching file x\nINFO: * Applying b.patch (2/3)\nHunk #1 FAILED at 1.\n' | "$S" refused $W)
 is "the patch that stopped it is named" "${got%% *}" b.patch
 got=$(echo "fatal: unable to access" | "$S" refused $W)
 is "a check that never reached a patch blames none" "${got%% *}" xtask/check-patches.sh
 
-# --- carry ---
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 F=chromium/helium/chromium_version.txt
@@ -94,7 +90,6 @@ is "conflict: the commits stay as they were" "$(in_clone rev-parse bot/chromium-
 is "conflict: the pin" "$(in_clone show bot/chromium-$N:$F)" $N
 is "conflict: nothing left half done" "$(in_clone status --porcelain)" ""
 
-# --- base ---
 export GITHUB_REPOSITORY=o/r
 # Stands in for GitHub. $RUNS: "id commit branch" lines, newest first. $TREES: "id artifact" lines.
 # A commit is "<version>-<anything>".
@@ -139,7 +134,6 @@ RUNS="9 $W-x engine/x
 RUNS="" TREES="" base "no runs" ""
 BROKEN=9 TREES="8 $TREE-phase3" base "GitHub does not answer: no guess" "exit 1"
 
-# --- dropped ---
 dropped() { # name want job conclusions
   is "$1" "$(JOBS=$3 "$S" dropped 5 >/dev/null 2>&1; echo $?)" "$2"
 }

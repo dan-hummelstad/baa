@@ -36,7 +36,6 @@ for d in chromium/helium/patches chromium/helium-macos/patches chromium/patches;
   sed -E 's/(^| +)#.*//; /^ *$/d' "$d/series" | sed "s|^|$d/|"
 done > "$T/series"
 
-# The series entry <offset> lines from <patch>; nothing when there is none.
 entry() {
   local n
   n=$(grep -nxF "$1" "$T/series" | cut -d: -f1)
@@ -44,7 +43,6 @@ entry() {
   [ $((n + $2)) -lt 1 ] || sed -n "$((n + $2))p" "$T/series"
 }
 
-# The patch the next `go` applies, or the one the tree has stopped at.
 current() {
   local last
   last=$(tree log -1 --format=%s --grep='^patch ' | cut -d' ' -f2)

@@ -1,5 +1,4 @@
 # shellcheck shell=bash
-# Sourced by local-build.sh and local-check.sh.
 # Any account can create a directory in /Users/Shared first; build and run only
 # what is yours alone: no symlink, owned by you, not group/other writable.
 mine() { # mine <dir> <top>: <dir> and each parent up to <top>
