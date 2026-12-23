@@ -1254,7 +1254,7 @@ impl<H: WebHost> Browser<H> {
         self.with_page(cx, |p| p.set_zoom(level));
     }
 
-    fn gradient(&self) -> Stops {
+    pub(crate) fn gradient(&self) -> Stops {
         let (from, to, t) = (self.gradient_from, self.gradient_to, self.fade.value());
         // A middle stop fades in from (or out to) the halfway colour of the other side.
         let mid = (from.1.is_some() || to.1.is_some()) && !(t >= 1. && to.1.is_none());

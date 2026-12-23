@@ -144,8 +144,9 @@ fn the_ad_blocker_and_the_look_are_set_as_they_are_clicked(cx: &mut TestAppConte
         assert_eq!(b.store().unwrap().load_settings().unwrap().appearance, PageScheme::Dark);
     });
     click(cx, "onboarding-ascii");
-    click(cx, "onboarding-ascii");
-    b.read_with(cx, |b, _| assert_eq!(b.settings.chrome, baa_model::ChromeStyle::Arc, "the second click takes it back"));
+    b.read_with(cx, |b, _| assert_eq!(b.settings.chrome, baa_model::ChromeStyle::Ascii));
+    click(cx, "onboarding-arc");
+    b.read_with(cx, |b, _| assert_eq!(b.settings.chrome, baa_model::ChromeStyle::Arc));
 }
 
 #[gpui::test]

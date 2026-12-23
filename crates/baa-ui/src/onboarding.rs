@@ -372,20 +372,23 @@ impl<H: WebHost> Onboarding<H> {
                 )
         });
         let s = &b.settings;
-        let schemes = [("onboarding-system", "System", PageScheme::System), ("onboarding-light", "Light", PageScheme::Light), ("onboarding-dark", "Dark", PageScheme::Dark)];
-        let schemes = schemes.map(|(id, label, scheme)| {
-            let page = match scheme {
-                PageScheme::Light => vec![gpui::white()],
-                PageScheme::Dark => vec![rgb(0x1C1A22).into()],
-                PageScheme::System => vec![gpui::white(), rgb(0x1C1A22).into()],
-            };
-            self.tile((id, label), s.appearance == scheme, preview(theme, false, page, false), theme, move |b| b.settings.appearance = scheme, cx)
+        let (light, dark): (Hsla, Hsla) = (gpui::white(), rgb(0x1C1A22).into());
+        let page = if crate::theme::dark() { dark } else { light };
+        // The Space's own colours: in the terminal style `theme` has that style's.
+        let (top, _, bottom) = b.gradient();
+        let arc = |right, page| preview(theme, right, page, Some((top, bottom)));
+        let schemes = [
+            ("onboarding-system", "System", PageScheme::System, vec![light, dark]),
+            ("onboarding-light", "Light", PageScheme::Light, vec![light]),
+            ("onboarding-dark", "Dark", PageScheme::Dark, vec![dark]),
+        ];
+        let schemes = schemes.map(|(id, label, scheme, page)| {
+            self.tile((id, label), s.appearance == scheme, arc(false, page), theme, move |b| b.settings.appearance = scheme, cx)
         });
         let side = b.side();
-        let sides = [("onboarding-left", "Sidebar left", SidebarSide::Left), ("onboarding-right", "Sidebar right", SidebarSide::Right)];
+        let sides = [("onboarding-left", "Left", SidebarSide::Left), ("onboarding-right", "Right", SidebarSide::Right)];
         let sides = sides.map(|(id, label, to)| {
-            let preview = preview(theme, to == SidebarSide::Right, vec![surface::raised().into()], false);
-            self.tile((id, label), side == to, preview, theme, move |b| {
+            self.tile((id, label), side == to, arc(to == SidebarSide::Right, vec![page]), theme, move |b| {
                 b.settings.sidebar_side = to;
                 // A side of the Space's own would win.
                 if let Some(space) = b.session.active_space().and_then(|id| b.session.space_mut(id)) {
@@ -394,15 +397,30 @@ impl<H: WebHost> Onboarding<H> {
                 b.save();
             }, cx)
         });
-        let terminal = s.chrome == ChromeStyle::Ascii;
-        let style = self.tile(("onboarding-ascii", "Terminal"), terminal, preview(theme, false, vec![rgb(0x090C12).into()], true), theme, move |b| {
-            b.settings.chrome = if terminal { ChromeStyle::Arc } else { ChromeStyle::Ascii };
-        }, cx);
+        let right = side == SidebarSide::Right;
+        let styles = [
+            ("onboarding-arc", "Arc", ChromeStyle::Arc, arc(right, vec![page])),
+            ("onboarding-ascii", "Terminal", ChromeStyle::Ascii, preview(theme, right, vec![rgb(0x090C12).into()], None)),
+        ];
+        let styles = styles.map(|(id, label, style, preview)| {
+            self.tile((id, label), s.chrome == style, preview, theme, move |b| b.settings.chrome = style, cx)
+        });
+        let section = |name: &'static str| {
+            let name = div().px(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(surface::muted()).child(name);
+            div().px(px(12.)).pt(px(12.)).pb(px(8.)).flex().flex_col().gap(px(6.)).child(name)
+        };
+        let rule = || div().h(px(1.)).bg(surface::line());
+        let row = || div().flex().gap(px(6.));
         card()
-            .child(div().p(px(16.)).flex().justify_between().children(swatches))
-            .child(div().h(px(1.)).bg(surface::line()))
-            .child(div().px(px(12.)).pt(px(12.)).flex().gap(px(6.)).children(schemes))
-            .child(div().px(px(12.)).pt(px(6.)).pb(px(12.)).flex().gap(px(6.)).children(sides).child(style))
+            .child(
+                section("Colour theme")
+                    .child(div().px(px(4.)).pb(px(4.)).flex().justify_between().children(swatches))
+                    .child(row().children(schemes)),
+            )
+            .child(rule())
+            .child(section("Sidebar").child(row().children(sides)))
+            .child(rule())
+            .child(section("Style").child(row().children(styles)))
             .into_any_element()
     }
 
@@ -583,13 +601,15 @@ fn button(id: &'static str, label: &'static str, primary: bool, theme: &Theme) -
     crate::prompts::button_look((id, 0), label, primary, theme, 0., 0.).debug_selector(|| id.into()).cursor_pointer().hover(|d| d.opacity(0.85))
 }
 
-/// A window in small: the Space's colours, a sidebar's tabs and a page, split when it has two colours.
-fn preview(theme: &Theme, right: bool, page: Vec<Hsla>, terminal: bool) -> AnyElement {
+/// A window in small: a sidebar's tabs and a page, split when it has two colours, on `space`'s
+/// gradient or, without one, in the terminal style.
+fn preview(theme: &Theme, right: bool, page: Vec<Hsla>, space: Option<(gpui::Rgba, gpui::Rgba)>) -> AnyElement {
+    let terminal = space.is_none();
     let ink = if terminal { rgb(0x7F8DA6).into() } else { theme.ink_muted };
     let tabs = (0..3).map(|i| div().h(px(4.)).w(px([18., 22., 14.][i])).rounded(r(2.)).bg(fade(ink, 0.7)));
     div()
         .w_full()
-        .h(px(74.))
+        .h(px(66.))
         .p(px(5.))
         .flex()
         .when(right, |d| d.flex_row_reverse())
@@ -597,7 +617,10 @@ fn preview(theme: &Theme, right: bool, page: Vec<Hsla>, terminal: bool) -> AnyEl
         .rounded(r(8.))
         .border_1()
         .border_color(surface::border())
-        .map(|d| if terminal { d.bg(rgb(0x06080D)) } else { d.bg(gradient_fill(theme)) })
+        .map(|d| match space {
+            Some((top, bottom)) => d.bg(linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(bottom, 1.))),
+            None => d.bg(rgb(0x06080D)),
+        })
         .child(div().w(px(28.)).pt(px(8.)).pl(px(3.)).flex().flex_col().gap(px(5.)).children(tabs))
         .child(
             div()
