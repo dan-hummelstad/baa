@@ -88,22 +88,6 @@ impl<H: WebHost> SettingsView<H> {
                     .on_click(cx.listener(|this, _, _, cx| this.change(cx, |s| s.web.download_dir = None)))
             }))
             .into_any_element();
-        let arc = baa_model::import::arc_sidebar_path().is_some();
-        let mut imports = div().flex().flex_wrap().justify_end().gap(px(6.));
-        if arc {
-            imports = imports.child(
-                self.button("import-arc", "Spaces from Arc", false, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, false, |b, w, cx| b.import_arc(w, cx)))),
-            );
-        }
-        for (i, source) in baa_model::import::sources().into_iter().enumerate() {
-            let label = format!("History from {}", source.name);
-            let id: &'static str = ["import-history-0", "import-history-1", "import-history-2", "import-history-3"][i.min(3)];
-            imports = imports.child(self.button(id, label, false, cx).on_click(cx.listener(move |this, _, _, cx| {
-                let source = source.clone();
-                this.browser.update(cx, |b, cx| b.import_history(source, cx));
-            })));
-        }
         let default_detail = if default { "baa handles links from other apps." } else { "Open links from other apps in baa." };
         vec![
             self.row("default_browser", default_detail, default_control),
@@ -160,7 +144,13 @@ impl<H: WebHost> SettingsView<H> {
                     .into_any_element(),
             ),
             self.section("Import"),
-            self.row("import", "Each Space from Arc comes in as a new one.", imports.into_any_element()),
+            self.row(
+                "import",
+                "Bookmarks, history and signed-in accounts.",
+                self.button("import", "Import…", false, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.in_browser(cx, true, |b, w, cx| b.open_onboarding(crate::onboarding::IMPORT, w, cx))))
+                    .into_any_element(),
+            ),
         ]
     }
 

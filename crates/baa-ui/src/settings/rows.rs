@@ -158,7 +158,7 @@ pub(crate) static ROWS: &[Row] = &[
     row(General, "languages", "Preferred languages", "language accept"),
     row(General, "spellcheck", "Spell check", "spelling"),
     row(General, "more_languages", "More language settings…", "translate fonts"),
-    row(General, "import", "Import from Arc and other browsers", "arc history spaces"),
+    row(General, "import", "Import from another browser", "arc chrome firefox history spaces bookmarks accounts cookies set up onboarding"),
     row(Appearance, "appearance", "Appearance", "dark light mode theme baa system"),
     row(Appearance, "chrome", "Window style", "arc ascii terminal chrome"),
     row(Appearance, "side", "Sidebar side", "left right"),

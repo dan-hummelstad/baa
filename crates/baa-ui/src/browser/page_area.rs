@@ -405,7 +405,10 @@ impl<H: WebHost> Browser<H> {
     /// Hides every page but the shown ones, then activates the focused pane:
     /// Chromium's one active tab per window is the pane the user is on.
     pub(crate) fn show_pages(&self, cx: &mut Context<Self>) {
-        let (shown, active) = (self.shown_panes(), self.active_tab());
+        let (shown, active) = match self.onboarding {
+            Some(_) => (Vec::new(), None),
+            None => (self.shown_panes(), self.active_tab()),
+        };
         for (id, (page, _)) in &self.pages {
             if !shown.contains(id) {
                 page.read(cx).set_visible(false);
@@ -611,7 +614,7 @@ impl<H: WebHost> Browser<H> {
     /// right, at the header's left end.
     pub(super) fn lights_at(&self) -> (f32, f32) {
         // Docked, or at the header's left end: where the window put them at launch (main.rs, windows.rs).
-        if self.side() == baa_model::SidebarSide::Right || self.docked() {
+        if self.side() == baa_model::SidebarSide::Right || self.docked() || self.onboarding.is_some() {
             return (16., LIGHTS_TOP);
         }
         // The card's left edge as `render_reveal` places it; the lights sit as far inside its

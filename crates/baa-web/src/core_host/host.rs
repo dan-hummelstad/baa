@@ -4,12 +4,14 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     path::PathBuf,
+    rc::Rc,
+    time::Duration,
 };
 
 use gpui::{App, AppContext as _, Entity, Pixels, Window};
 
 use super::{
-    c_string, extensions, ffi,
+    c_string, cdp, extensions, ffi,
     ffi::Profile,
     dispatch::{Dispatch, ACCOUNTS},
     menu,
@@ -19,7 +21,7 @@ use super::{
     skin, Core, PageKind,
 };
 use crate::{
-    Account, Callback, ChromeTabs, ClearData, Downloads, Extension, ExtensionAction, ExtensionActionsChanged, ExtensionChange,
+    Account, Callback, ChromeTabs, ClearData, Cookie, Downloads, Extension, ExtensionAction, ExtensionActionsChanged, ExtensionChange,
     ExtensionCommand, ExtensionInfo, ExtensionPopups, MenuDone, MenuItem, PageHandle, Permission, PermissionState, ProfileId,
     SignIns, ExtensionsChanged, WebHost,
 };
@@ -488,6 +490,44 @@ impl WebHost for CoreWebHost {
             return self.dispatch.finish_unpacked(id, Err("This Space cannot have extensions".into()));
         }
         (self.core.profile_copy_extension)(to, id, from, c_string(ext).as_ptr());
+    }
+
+    fn import_cookies(&self, cookies: Vec<(ProfileId, Vec<Cookie>)>, window: &mut Window, cx: &mut App, done: Callback<usize>) {
+        let (answered, kept) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (mut pages, mut sent) = (Vec::new(), 0);
+        for (profile, cookies) in cookies {
+            if self.profile_handle(profile).is_null() {
+                continue;
+            }
+            let page = self.create_page(profile, "about:blank", true, window, cx);
+            page.read(cx).set_visible(false);
+            // One command each: `Network.setCookies` refuses all of them for one it does not like.
+            for cookie in &cookies {
+                let (answered, kept) = (answered.clone(), kept.clone());
+                page.read(cx).cdp("Network.setCookie", cdp::cookie(cookie), Some(Box::new(move |reply, _| {
+                    answered.set(answered.get() + 1);
+                    if reply.is_ok_and(|r| r["success"] == true) {
+                        kept.set(kept.get() + 1);
+                    }
+                })));
+            }
+            sent += cookies.len();
+            pages.push(page);
+        }
+        cx.spawn(async move |cx| {
+            // A page that dies answers nothing more.
+            let (mut last, mut quiet) = (0, 0);
+            while answered.get() < sent && quiet < 100 {
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+                quiet = if answered.get() == last { quiet + 1 } else { 0 };
+                last = answered.get();
+            }
+            cx.update(|cx| {
+                drop(pages);
+                done(kept.get(), cx);
+            });
+        })
+        .detach();
     }
 
     fn is_default_browser(&self) -> bool {

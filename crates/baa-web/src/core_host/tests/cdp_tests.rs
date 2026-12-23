@@ -134,3 +134,63 @@ fn media_and_mute_come_from_the_engine(cx: &mut TestAppContext) {
     page.read_with(cx, |page, _| page.set_media_action(MediaAction::PictureInPicture));
     assert_eq!(calls("tab_media_action"), [format!("tab_media_action {tab} {}", ffi::MEDIA_PICTURE_IN_PICTURE)]);
 }
+
+#[gpui::test]
+fn imported_cookies_go_one_by_one_into_a_page_that_then_closes(cx: &mut TestAppContext) {
+    let env = Env::new(cx);
+    let cookie = |host: &str| crate::Cookie {
+        host: host.into(),
+        name: "sid".into(),
+        value: "v".into(),
+        path: "/".into(),
+        expires: (host == ".a.test").then_some(2_000_000_000),
+        secure: true,
+        http_only: true,
+        same_site: Some("Lax"),
+        https: true,
+    };
+    let import = |hosts: &[&str], cx: &mut TestAppContext| {
+        let got = Rc::new(Cell::new(None));
+        let sink = got.clone();
+        let cookies = hosts.iter().map(|h| cookie(h)).collect();
+        env.window
+            .update(cx, |_, window, cx| env.host.import_cookies(vec![(ProfileId(1), cookies)], window, cx, Box::new(move |n, _| sink.set(Some(n)))))
+            .unwrap();
+        got
+    };
+    let got = import(&[".a.test", "b.test", "c.test"], cx);
+    let sent = calls("tab_cdp ");
+    let params: Vec<Value> = sent.iter().map(|c| serde_json::from_str::<Value>(c.splitn(4, ' ').nth(3).unwrap()).unwrap()["params"].take()).collect();
+    assert_eq!(
+        params[0],
+        json!({ "name": "sid", "value": "v", "domain": ".a.test", "path": "/", "secure": true, "httpOnly": true,
+                "sourceScheme": "Secure", "expires": 2_000_000_000, "sameSite": "Lax" })
+    );
+    assert_eq!((&params[1]["domain"], params[1].get("expires")), (&json!("b.test"), None), "this host alone, for this session");
+    let tab = self::sent()[0].0;
+    reply(&env, tab, 1, r#"{"id":1,"result":{"success":true}}"#);
+    reply(&env, tab, 2, r#"{"id":2,"error":{"message":"Invalid cookie fields"}}"#);
+    cx.run_until_parked();
+    assert_eq!(got.get(), None, "one answer is still out");
+    assert!(calls("tab_close").is_empty());
+    reply(&env, tab, 3, r#"{"id":3,"result":{"success":true}}"#);
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(got.get(), Some(2));
+    assert_eq!(calls("tab_close").len(), 1);
+
+    let got = import(&["d.test"], cx);
+    for _ in 0..101 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+    }
+    assert_eq!(got.get(), Some(0), "a page that never answers does not hold the import");
+}
+
+#[test]
+fn an_installed_app_has_an_icon() {
+    let png = crate::app_icon("com.apple.finder").unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "{:?}", &png[..8]);
+    assert_eq!(crate::app_icon("no.such.app"), None);
+}

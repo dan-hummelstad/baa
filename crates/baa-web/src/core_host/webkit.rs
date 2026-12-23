@@ -281,7 +281,7 @@ fn safari_tokens() -> String {
     format!("Version/{version} Safari/605.1.15")
 }
 
-fn ns_string(text: &str) -> Retained<AnyObject> {
+pub(super) fn ns_string(text: &str) -> Retained<AnyObject> {
     unsafe {
         let s: Allocated<AnyObject> = msg_send![class!(NSString), alloc];
         msg_send![s, initWithBytes: text.as_ptr().cast::<std::ffi::c_void>(), length: text.len(), encoding: 4usize]

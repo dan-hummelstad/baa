@@ -6,7 +6,7 @@ use gpui::{Entity, InputHandler, Keystroke, Modifiers, TestAppContext, VisualTes
 
 use crate::{lil_baa::LilBaa, mock::{MockHost, MockPage}, prompts::{wording, ACTIVATION_DELAY}, Browser};
 
-fn dialog(id: u64, kind: DialogKind) -> Dialog {
+pub(crate) fn dialog(id: u64, kind: DialogKind) -> Dialog {
     Dialog {
         id,
         kind,

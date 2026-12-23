@@ -86,7 +86,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// Back to the card layout; `tell_page` when the page did not leave by itself.
-    pub(super) fn end_fullscreen(&mut self, tell_page: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn end_fullscreen(&mut self, tell_page: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.fullscreen.take() else { return };
         if tell_page {
             if let Some((page, _)) = self.pages.get(&tab) {

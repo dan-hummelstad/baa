@@ -334,7 +334,7 @@ impl<H: WebHost> Browser<H> {
         if dialog && self.active_dialog().is_none() {
             self.close_overlays(window, cx);
         } else if dialog && self.bar.is_none() {
-            window.focus(&self.input_focus, cx);
+            self.focus_page(window, cx);
         }
         cx.notify();
     }

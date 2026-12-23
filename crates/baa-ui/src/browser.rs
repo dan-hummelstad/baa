@@ -23,6 +23,7 @@ use crate::{
     input::{self, Key, TextField},
     lil_baa::LilBaa,
     motion::{self, Feel, Motion, Spring},
+    onboarding::Onboarding,
     theme::{fade, lerp_oklch, mid_of, mix, space_gradient, surface, Stops, Theme},
 };
 
@@ -228,6 +229,7 @@ pub struct Browser<H: WebHost> {
     pub(crate) extensions: Vec<baa_web::Extension>,
     /// What each tab's page is waiting on the user for.
     pub(crate) asks: HashMap<TabId, crate::prompts::Asks>,
+    pub(crate) onboarding: Option<Entity<Onboarding<H>>>,
     /// Tabs a page or extension asked for, not yet given a page: theirs adopts
     /// the tab Chrome opened, so their URL is never re-issued as a browser load.
     // ponytail: not saved; a restart before such a background tab is shown
@@ -502,6 +504,7 @@ impl<H: WebHost> Browser<H> {
             favicons,
             extensions: Vec::new(),
             asks: HashMap::new(),
+            onboarding: None,
             supplied: HashSet::new(),
             autogroup: Default::default(),
             audible: HashSet::new(),
@@ -770,7 +773,8 @@ impl<H: WebHost> Browser<H> {
     /// tree, so focus left there would swallow every action. A prompt on screen
     /// keeps the keyboard, or keys typed for the page would land in it unseen.
     pub(crate) fn focus_page(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.active_dialog().is_some() || !self.agent.asks.is_empty() {
+        // No prompt is visible under the onboarding.
+        if self.onboarding.is_none() && (self.active_dialog().is_some() || !self.agent.asks.is_empty()) {
             return window.focus(&self.input_focus, cx);
         }
         window.focus(&self.page_focus(cx), cx);
@@ -778,6 +782,9 @@ impl<H: WebHost> Browser<H> {
 
     /// Where `focus_page` puts the keyboard: the page in front, else the window.
     pub(crate) fn page_focus(&self, cx: &gpui::App) -> FocusHandle {
+        if let Some(onboarding) = &self.onboarding {
+            return onboarding.read(cx).focus.clone();
+        }
         self.active_page()
             .map(|p| p.read(cx).focus_handle(cx))
             .unwrap_or_else(|| self.focus.clone())
@@ -1476,7 +1483,6 @@ impl<H: WebHost> Render for Browser<H> {
         if let Some(view) = self.fullscreen_view(window, cx) {
             return self.register_actions(view, cx);
         }
-        let theme = self.theme();
         let left = self.side() == SidebarSide::Left;
         let lights = self.lights_at();
         if self.lights != Some(lights) {
@@ -1484,6 +1490,10 @@ impl<H: WebHost> Render for Browser<H> {
             window.set_traffic_light_position(gpui::point(px(lights.0), px(lights.1)));
             refresh_lights_hover(window);
         }
+        if let Some(onboarding) = &self.onboarding {
+            return div().size_full().child(onboarding.clone());
+        }
+        let theme = self.theme();
         let card = !self.docked() && (self.reveal.value() > 0.001 || self.reveal_hovered());
         let sidebar = self.render_sidebar(&theme, window, cx);
         // The sidebar runs the window's full height: on the left it starts with the traffic

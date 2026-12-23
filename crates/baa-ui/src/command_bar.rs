@@ -19,6 +19,7 @@ use crate::{
     fuzzy,
     input::{Key, TextField},
     motion::{Feel, Spring},
+    onboarding,
 };
 
 mod keys;
@@ -75,7 +76,8 @@ pub enum Command {
     History,
     ClearHistory,
     Settings,
-    ImportFromArc,
+    Setup,
+    Import,
     SetUpPasswords,
     ClearToday,
     RoundUpTabs,
@@ -86,7 +88,7 @@ pub enum Command {
 }
 
 /// In the order an empty bar lists them.
-const COMMANDS: [(Command, &str); 35] = [
+const COMMANDS: [(Command, &str); 36] = [
     (Command::NewSpace, "New Space"),
     (Command::ToggleSidebar, "Toggle Sidebar"),
     (Command::CopyUrl, "Copy URL"),
@@ -114,7 +116,8 @@ const COMMANDS: [(Command, &str); 35] = [
     (Command::History, "History"),
     (Command::ClearHistory, "Clear Browsing Data…"),
     (Command::Settings, "Settings"),
-    (Command::ImportFromArc, "Import Spaces from Arc"),
+    (Command::Setup, "Set Up baa…"),
+    (Command::Import, "Import from Another Browser…"),
     (Command::SetUpPasswords, "Password Manager Extensions"),
     (Command::ClearToday, "Clear Today"),
     (Command::RoundUpTabs, "Round Up Tabs"),
@@ -177,7 +180,8 @@ impl Command {
             Command::History => "history",
             Command::ClearHistory => "trash-2",
             Command::Settings => "settings",
-            Command::ImportFromArc => "import",
+            Command::Setup => "sparkles",
+            Command::Import => "import",
             Command::SetUpPasswords => "key-round",
             Command::ClearToday | Command::Archive => "archive",
             Command::ClearDownloads => "arrow-down-to-line",
@@ -880,7 +884,8 @@ impl<H: WebHost> Browser<H> {
             Command::TranslatePage => self.translate_page(window, cx),
             Command::SiteSettings => self.toggle_popover(crate::prompts::Popover::Site, window, cx),
             Command::ClearHistory => self.open_settings_at(Some(crate::settings::Tab::Privacy), Some("clear_data"), cx),
-            Command::ImportFromArc => self.import_arc(window, cx),
+            Command::Setup => self.open_onboarding(onboarding::ALL, window, cx),
+            Command::Import => self.open_onboarding(onboarding::IMPORT, window, cx),
             Command::SetUpPasswords => self.set_up_passwords(window, cx),
             Command::ClearDownloads => self.clear_downloads(cx),
             // The rest have actions, dispatched above.

@@ -26,6 +26,7 @@ use gpui::{
     WindowOptions,
 };
 
+pub(crate) use controls::switch;
 pub(crate) use extensions::ExtensionsPage;
 pub use tabs::KeymapPath;
 #[cfg(test)]

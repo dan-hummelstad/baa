@@ -1,13 +1,21 @@
-//! Read history and Arc's sidebar from other browsers' files on this machine.
+//! Reads other browsers' files on this machine: history here, [`bookmarks`] and [`cookies`]
+//! in their own files, and Arc's sidebar.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::store::is_web;
 use crate::HistoryItem;
+
+mod bookmarks;
+mod cookies;
+
+pub use bookmarks::{read_bookmarks, Bookmarks};
+pub use cookies::{read_cookies, Cookie};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -18,147 +26,207 @@ const CHROMIUM_EPOCH: i64 = 11_644_473_600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceKind {
-    Chromium,
+    /// `keychain`: the Keychain item that holds the key its cookies are encrypted with.
+    Chromium { keychain: &'static str },
     Firefox,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub name: &'static str,
-    pub history: PathBuf,
+    /// Its macOS bundle id, for its icon.
+    pub bundle: &'static str,
+    pub profile: Option<String>,
+    /// The browser's own folder, which holds `dir`.
+    pub root: PathBuf,
+    pub dir: PathBuf,
     pub kind: SourceKind,
 }
 
-/// Browsers whose history file exists here. Only the default profile of each.
+impl Source {
+    /// macOS keeps the browser's files from baa until the user allows it.
+    pub fn denied(&self) -> bool {
+        is_denied(&self.dir)
+    }
+
+    /// Arc's own list of Spaces and pinned tabs; it keeps those instead of bookmarks.
+    pub fn arc_sidebar(&self) -> Option<PathBuf> {
+        (self.name == ARC).then(|| self.root.with_file_name("StorableSidebar.json"))
+    }
+}
+
+const ARC: &str = "Arc";
+
+/// (name, bundle id, folder, Keychain item)
+#[cfg(not(windows))]
+const CHROMIUM: &[(&str, &str, &str, &str)] = &[
+    (ARC, "company.thebrowser.Browser", "Arc/User Data", "Arc Safe Storage"),
+    ("Dia", "company.thebrowser.dia", "Dia/User Data", "Dia Safe Storage"),
+    ("Google Chrome", "com.google.Chrome", "Google/Chrome", "Chrome Safe Storage"),
+    ("Helium", "net.imput.helium", "net.imput.helium", "Helium Storage Key"),
+    ("Microsoft Edge", "com.microsoft.edgemac", "Microsoft Edge", "Microsoft Edge Safe Storage"),
+    ("Brave", "com.brave.Browser", "BraveSoftware/Brave-Browser", "Brave Safe Storage"),
+    ("Vivaldi", "com.vivaldi.Vivaldi", "Vivaldi", "Vivaldi Safe Storage"),
+];
+#[cfg(not(windows))]
+const GECKO: &[(&str, &str, &str)] =
+    &[("Firefox", "org.mozilla.firefox", "Firefox/Profiles"), ("Zen", "app.zen-browser.zen", "zen/Profiles")];
+
+// ponytail: Windows paths are from the browsers' docs, untested; Arc, Dia and Helium on
+// Windows are left out.
+#[cfg(windows)]
+const CHROMIUM: &[(&str, &str, &str, &str)] = &[
+    ("Google Chrome", "", "Local/Google/Chrome/User Data", ""),
+    ("Microsoft Edge", "", "Local/Microsoft/Edge/User Data", ""),
+    ("Brave", "", "Local/BraveSoftware/Brave-Browser/User Data", ""),
+    ("Vivaldi", "", "Local/Vivaldi/User Data", ""),
+];
+#[cfg(windows)]
+const GECKO: &[(&str, &str, &str)] =
+    &[("Firefox", "", "Roaming/Mozilla/Firefox/Profiles"), ("Zen", "", "Roaming/zen/Profiles")];
+
+/// The browsers on this machine, a [`Source`] per profile. A browser whose files macOS keeps
+/// from baa is listed with its default profile, [`Source::denied`]. Reads files, so not for
+/// the main thread: macOS may ask the user before it answers.
 pub fn sources() -> Vec<Source> {
-    use SourceKind::*;
     let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from) else {
         return Vec::new();
     };
-    #[cfg(not(windows))]
-    let (chromium, gecko, root) = (
-        [
-            ("Arc", "Arc/User Data/Default/History"),
-            ("Google Chrome", "Google/Chrome/Default/History"),
-            ("Helium", "net.imput.helium/Default/History"),
-            ("Microsoft Edge", "Microsoft Edge/Default/History"),
-            ("Brave", "BraveSoftware/Brave-Browser/Default/History"),
-            ("Vivaldi", "Vivaldi/Default/History"),
-        ],
-        [("Firefox", "Firefox/Profiles"), ("Zen", "zen/Profiles")],
-        home.join("Library/Application Support"),
-    );
-    // ponytail: Windows paths are from the browsers' docs, untested; Arc and Helium on
-    // Windows are left out.
-    #[cfg(windows)]
-    let (chromium, gecko, root) = (
-        [
-            ("Google Chrome", "Local/Google/Chrome/User Data/Default/History"),
-            ("Microsoft Edge", "Local/Microsoft/Edge/User Data/Default/History"),
-            ("Brave", "Local/BraveSoftware/Brave-Browser/User Data/Default/History"),
-            ("Vivaldi", "Local/Vivaldi/User Data/Default/History"),
-        ],
-        [("Firefox", "Roaming/Mozilla/Firefox/Profiles"), ("Zen", "Roaming/zen/Profiles")],
-        home.join("AppData"),
-    );
-    let mut out: Vec<Source> = chromium
-        .into_iter()
-        .map(|(name, rel)| Source { name, history: root.join(rel), kind: Chromium })
-        .filter(|s| s.history.is_file())
-        .collect();
-    out.extend(gecko.into_iter().filter_map(|(name, rel)| {
-        Some(Source { name, history: newest_places(&root.join(rel))?, kind: Firefox })
-    }));
+    sources_in(&home.join(if cfg!(windows) { "AppData" } else { "Library/Application Support" }))
+}
+
+fn sources_in(data: &Path) -> Vec<Source> {
+    let mut out = Vec::new();
+    for &(name, bundle, folder, keychain) in CHROMIUM {
+        let root = data.join(folder);
+        let kind = SourceKind::Chromium { keychain };
+        let source = |dir: &str, profile| Source { name, bundle, profile, dir: root.join(dir), root: root.clone(), kind };
+        let mut found: Vec<Source> = match name {
+            // Arc's Spaces come in whole, each with its own profile's cookies.
+            ARC => Vec::new(),
+            _ => chromium_profiles(&root).into_iter().map(|(dir, profile)| source(&dir, Some(profile))).collect(),
+        };
+        if found.is_empty() {
+            found.push(source("Default", None));
+        }
+        found.retain(|s| s.dir.join("History").is_file() || s.denied());
+        if let [only] = found.as_mut_slice() {
+            only.profile = None;
+        }
+        out.append(&mut found);
+    }
+    for &(name, bundle, folder) in GECKO {
+        let root = data.join(folder);
+        let dir = newest_profile(&root).or_else(|| is_denied(&root).then(|| root.clone()));
+        out.extend(dir.map(|dir| Source { name, bundle, profile: None, root, dir, kind: SourceKind::Firefox }));
+    }
     out
 }
 
-/// The profile whose places.sqlite was written last: the one in use.
-fn newest_places(profiles: &Path) -> Option<PathBuf> {
+fn is_denied(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// (folder, name) of each profile, as Chromium lists them for its own profile menu.
+fn chromium_profiles(root: &Path) -> Vec<(String, String)> {
+    let state = std::fs::read(root.join("Local State")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let Some(Value::Object(profiles)) = state.map(|mut s| s["profile"]["info_cache"].take()) else { return Vec::new() };
+    profiles
+        .into_iter()
+        .map(|(dir, info)| {
+            let name = info["name"].as_str().unwrap_or(&dir).to_string();
+            (dir, name)
+        })
+        .collect()
+}
+
+/// The Firefox profile whose places.sqlite was written last: the one in use.
+fn newest_profile(profiles: &Path) -> Option<PathBuf> {
     std::fs::read_dir(profiles)
         .ok()?
         .flatten()
-        .map(|e| e.path().join("places.sqlite"))
-        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .filter_map(|e| Some((e.path().join("places.sqlite").metadata().ok()?.modified().ok()?, e.path())))
         .max()
         .map(|(_, p)| p)
 }
 
-/// Newest first. Works while the browser runs: it reads a copy of the database.
-pub fn read_history(source: &Source) -> Result<Vec<HistoryItem>, Error> {
-    let dir = std::env::temp_dir().join(format!("baa-import-{}-{}", std::process::id(), crate::now()));
+/// Runs `read` on a copy of `file`, so it works while the browser that owns it runs.
+fn with_copy<T>(file: &Path, read: impl FnOnce(&Connection) -> Result<T, Error>) -> Result<T, Error> {
+    static COPIES: AtomicU64 = AtomicU64::new(0);
+    let n = COPIES.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("baa-import-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
-    let result = read_copy(source, &dir);
+    let result = (|| {
+        let db = dir.join("copy.sqlite");
+        std::fs::copy(file, &db)?;
+        let mut wal = file.to_path_buf().into_os_string();
+        wal.push("-wal");
+        if Path::new(&wal).is_file() {
+            std::fs::copy(&wal, dir.join("copy.sqlite-wal"))?;
+        }
+        // Opened writable, not read-only: SQLite must write the -shm to read a copied -wal.
+        // It is our throwaway copy.
+        read(&Connection::open(&db)?)
+    })();
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
 
-fn read_copy(source: &Source, dir: &Path) -> Result<Vec<HistoryItem>, Error> {
-    let db = dir.join("history.sqlite");
-    std::fs::copy(&source.history, &db)?;
-    let mut wal = source.history.clone().into_os_string();
-    wal.push("-wal");
-    if Path::new(&wal).is_file() {
-        std::fs::copy(&wal, dir.join("history.sqlite-wal"))?;
-    }
-    // Opened writable, not read-only: SQLite must write the -shm to read a copied -wal.
-    // It is our throwaway copy.
-    let conn = Connection::open(&db)?;
-    let sql = match source.kind {
-        SourceKind::Chromium => format!(
+/// Newest first.
+pub fn read_history(source: &Source) -> Result<Vec<HistoryItem>, Error> {
+    let (file, sql) = match source.kind {
+        SourceKind::Chromium { .. } => ("History", format!(
             "SELECT url, title, visit_count, last_visit_time / 1000000 - {CHROMIUM_EPOCH} FROM urls \
              WHERE hidden = 0 AND visit_count > 0 AND (url LIKE 'http://%' OR url LIKE 'https://%') \
              ORDER BY last_visit_time DESC LIMIT {HISTORY_CAP}"
-        ),
-        SourceKind::Firefox => format!(
+        )),
+        SourceKind::Firefox => ("places.sqlite", format!(
             "SELECT url, title, visit_count, last_visit_date / 1000000 FROM moz_places \
              WHERE hidden = 0 AND visit_count > 0 AND last_visit_date IS NOT NULL \
              AND (url LIKE 'http://%' OR url LIKE 'https://%') \
              ORDER BY last_visit_date DESC LIMIT {HISTORY_CAP}"
-        ),
+        )),
     };
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map([], |r| {
-        Ok(HistoryItem {
-            url: r.get(0)?,
-            title: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-            visits: r.get(2)?,
-            last_visit: r.get(3)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    with_copy(&source.dir.join(file), |conn| {
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |r| {
+            Ok(HistoryItem {
+                url: r.get(0)?,
+                title: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                visits: r.get(2)?,
+                last_visit: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArcTab {
+pub struct Link {
     pub url: String,
     pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ArcItem {
-    Tab(ArcTab),
-    /// Nested Arc folders stay nested.
-    Folder { name: String, items: Vec<ArcItem> },
+pub enum Item {
+    Tab(Link),
+    Folder { name: String, items: Vec<Item> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArcSpace {
     pub name: String,
     pub emoji: Option<String>,
+    /// The folder in `User Data` of the profile it browses with.
+    pub profile: String,
     /// The pinned section only; Arc's unpinned tabs are ephemeral.
-    pub pinned: Vec<ArcItem>,
+    pub pinned: Vec<Item>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ArcSidebar {
     pub spaces: Vec<ArcSpace>,
-    pub favorites: Vec<ArcTab>,
-}
-
-/// Arc's default sidebar file (macOS).
-pub fn arc_sidebar_path() -> Option<PathBuf> {
-    let p = PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/Arc/StorableSidebar.json");
-    p.is_file().then_some(p)
+    pub favorites: Vec<Link>,
 }
 
 /// Parses Arc's `StorableSidebar.json`. Its lists alternate `id, object`; items point
@@ -189,7 +257,8 @@ pub fn read_arc_sidebar(path: &Path) -> Result<ArcSidebar, Error> {
                 let c = char::from_u32(icon["emoji"].as_u64()?.try_into().ok()?)?;
                 Some(c.to_string())
             });
-            ArcSpace { name: s["title"].as_str().unwrap_or("Arc").into(), emoji, pinned }
+            let profile = s["profile"]["custom"]["_0"]["directoryBasename"].as_str().unwrap_or("Default").into();
+            ArcSpace { name: s["title"].as_str().unwrap_or("Arc").into(), emoji, profile, pinned }
         })
         .collect();
 
@@ -205,18 +274,18 @@ pub fn read_arc_sidebar(path: &Path) -> Result<ArcSidebar, Error> {
     Ok(ArcSidebar { spaces, favorites })
 }
 
-fn arc_item<'a>(item: &'a Value, children: &impl Fn(&str) -> Vec<&'a Value>) -> Option<ArcItem> {
+fn arc_item<'a>(item: &'a Value, children: &impl Fn(&str) -> Vec<&'a Value>) -> Option<Item> {
     if item["data"].get("list").is_some() {
         let name = item["title"].as_str().unwrap_or("Folder").into();
         let id = item["id"].as_str().unwrap_or_default();
         let items = children(id).into_iter().filter_map(|c| arc_item(c, children)).collect();
-        return Some(ArcItem::Folder { name, items });
+        return Some(Item::Folder { name, items });
     }
-    arc_tab(item).map(ArcItem::Tab)
+    arc_tab(item).map(Item::Tab)
 }
 
 /// The tab itself, or every tab under a folder, depth first.
-fn arc_tabs<'a>(item: &'a Value, children: &impl Fn(&str) -> Vec<&'a Value>) -> Vec<ArcTab> {
+fn arc_tabs<'a>(item: &'a Value, children: &impl Fn(&str) -> Vec<&'a Value>) -> Vec<Link> {
     match arc_tab(item) {
         Some(t) => vec![t],
         None => children(item["id"].as_str().unwrap_or_default())
@@ -226,17 +295,66 @@ fn arc_tabs<'a>(item: &'a Value, children: &impl Fn(&str) -> Vec<&'a Value>) -> 
     }
 }
 
-fn arc_tab(item: &Value) -> Option<ArcTab> {
+fn arc_tab(item: &Value) -> Option<Link> {
     let tab = item["data"].get("tab")?;
     let url = tab["savedURL"].as_str().filter(|u| is_web(u))?;
     // A renamed tab keeps its name in the item's own title.
     let title = item["title"].as_str().or(tab["savedTitle"].as_str()).unwrap_or_default();
-    Some(ArcTab { url: url.into(), title: title.into() })
+    Some(Link { url: url.into(), title: title.into() })
+}
+
+#[cfg(test)]
+pub(crate) fn test_source(dir: &Path, kind: SourceKind) -> Source {
+    Source { name: "Test", bundle: "", profile: None, root: dir.into(), dir: dir.into(), kind }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_browser_is_listed_per_profile_and_arc_once() {
+        let data = std::env::temp_dir().join(format!("baa-sources-{}", std::process::id()));
+        let touch = |rel: &str, text: &str| {
+            let file = data.join(rel);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        let two = r#"{"profile":{"info_cache":{"Default":{"name":"Me"},"Profile 1":{"name":"Work"},"Profile 2":{"name":"Empty"}}}}"#;
+        touch("Google/Chrome/Local State", two);
+        touch("Google/Chrome/Default/History", "");
+        touch("Google/Chrome/Profile 1/History", "");
+        touch("Arc/User Data/Local State", two);
+        touch("Arc/User Data/Default/History", "");
+        touch("Vivaldi/Default/History", "");
+        std::fs::create_dir_all(data.join("Microsoft Edge")).unwrap();
+        touch("Firefox/Profiles/a.default/places.sqlite", "");
+        let found: Vec<_> = sources_in(&data).into_iter().map(|s| (s.name, s.profile, s.dir.strip_prefix(&data).unwrap().display().to_string())).collect();
+        let _ = std::fs::remove_dir_all(&data);
+        assert_eq!(found, [
+            ("Arc", None, "Arc/User Data/Default".to_string()),
+            ("Google Chrome", Some("Me".to_string()), "Google/Chrome/Default".into()),
+            ("Google Chrome", Some("Work".into()), "Google/Chrome/Profile 1".into()),
+            ("Vivaldi", None, "Vivaldi/Default".into()),
+            ("Firefox", None, "Firefox/Profiles/a.default".into()),
+        ]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_macos_keeps_private_is_listed_as_denied() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let data = std::env::temp_dir().join(format!("baa-denied-{}", std::process::id()));
+        let dir = data.join("Google/Chrome/Default");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000);
+        let found = sources_in(&data);
+        let denied: Vec<_> = found.iter().map(|s| (s.name, s.denied())).collect();
+        mode(0o700);
+        let _ = std::fs::remove_dir_all(&data);
+        assert_eq!(denied, [("Google Chrome", true)]);
+    }
 
     #[test]
     fn arc_sidebar_fixture() {
@@ -270,7 +388,7 @@ mod tests {
             {"spaces": ["S1", {"id": "S1", "title": "Home", "profile": {"default": true},
                 "containerIDs": ["pinned", "P1", "unpinned", "U1"],
                 "customInfo": {"iconType": {"emoji": 128038, "emoji_v2": "🐦"}}},
-                "S2", {"id": "S2", "title": "Dev", "containerIDs": [], "customInfo": {"iconType": {"icon": "planet"}}}],
+                "S2", {"id": "S2", "title": "Dev", "profile": {"custom": {"_0": {"directoryBasename": "Profile 1"}}}, "containerIDs": [], "customInfo": {"iconType": {"icon": "planet"}}}],
              "topAppsContainerIDs": [{"default": true}, "TOP"],
              "items": items}
         ]}});
@@ -279,27 +397,28 @@ mod tests {
         let arc = read_arc_sidebar(&path).unwrap();
         let _ = std::fs::remove_file(&path);
 
-        let t = |url: &str, title: &str| ArcTab { url: url.into(), title: title.into() };
+        let t = |url: &str, title: &str| Link { url: url.into(), title: title.into() };
         assert_eq!(arc, ArcSidebar {
             spaces: vec![
                 ArcSpace {
                     name: "Home".into(),
                     emoji: Some("🐦".into()),
+                    profile: "Default".into(),
                     pinned: vec![
-                        ArcItem::Folder {
+                        Item::Folder {
                             name: "Work".into(),
                             items: vec![
-                                ArcItem::Tab(t("https://two", "saved T2")),
-                                ArcItem::Folder {
+                                Item::Tab(t("https://two", "saved T2")),
+                                Item::Folder {
                                     name: "Nested".into(),
-                                    items: vec![ArcItem::Tab(t("https://three", "saved T3"))]
+                                    items: vec![Item::Tab(t("https://three", "saved T3"))]
                                 },
                             ]
                         },
-                        ArcItem::Tab(t("https://one", "Renamed")),
+                        Item::Tab(t("https://one", "Renamed")),
                     ],
                 },
-                ArcSpace { name: "Dev".into(), emoji: None, pinned: vec![] },
+                ArcSpace { name: "Dev".into(), emoji: None, profile: "Profile 1".into(), pinned: vec![] },
             ],
             favorites: vec![t("https://fav", "saved FAV")],
         });
@@ -321,7 +440,7 @@ mod tests {
         )
         .unwrap();
         // The connection stays open, as when the browser is running: rows live in the -wal.
-        let got = read_history(&Source { name: "Test", history: path, kind: SourceKind::Chromium }).unwrap();
+        let got = read_history(&test_source(&dir, SourceKind::Chromium { keychain: "" })).unwrap();
         drop(conn);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(got, [HistoryItem {

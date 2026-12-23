@@ -82,6 +82,7 @@ Must-haves (in the brief) are bold.
 - Command bar (⌘T / ⌘L): URL, search, open tabs, history, bookmarks, commands, "switch to space".
 - Peek (built 2026-10-22): any link that would open a tab (target=_blank, window.open) and any shift-click opens in a floating card over a scrim; Esc, the scrim or ✕ dismiss, ⤢ or ⌘O promote it to a tab keeping the live page. Cmd/middle-click still opens a background tab.
 - lil-baa (Little Arc, built 2026-10-22): links from other apps (default browser, `open`, second launch) open in a small window; "Open in <Space>" (or ⌘O) moves the live page into the browser, the chevron picks another Space (which reloads it in that Space's storage). ⌘⌥N for an empty one is not built.
+- Onboarding (built 2026-12-23, after Arc's and Dia's): on the first launch the window is a stepper on the Space's gradient: welcome, import (one browser profile at a time: bookmarks or Arc's Spaces, history, accounts), ad blocker, appearance, default browser. `baa.db` keeps it pending until it is finished or skipped; an existing user never gets it unasked. Accounts are the other browser's cookies: Chromium's are decrypted with its Keychain key, which macOS asks the user for, and written into the Space's profile through `Network.setCookie` on a blank page. The first launch makes no request for any of this.
 - Split view (⌃⇧+ or drag tab onto page), 2–4 panes.
 - Back/forward by **two-finger swipe** on the page (standard macOS, must feel native), ⌘[ ⌘].
 

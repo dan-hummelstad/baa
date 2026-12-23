@@ -40,8 +40,10 @@ lil-baa (links from other apps open in a small window you can move into the brow
 (shared by every Space) and folders. Browser basics: a Library (the archive button, or swipe right past the first Space) with
 downloads kept across launches and archived tabs, a header downloads button, history
 (in ⌘T, and ⌘Y), permission prompts and per-site settings, page dialogs drawn over the page,
-print, view source, reader mode, Picture in Picture, translate, tab mute, Settings (⌘,), and import
-of Arc's Spaces and other browsers' history. Extensions have a toolbar and popups. Settings and
+print, view source, reader mode, Picture in Picture, translate, tab mute, and Settings (⌘,). The first
+launch walks through setting up (⌘T, "Set Up baa…" for it again): import of bookmarks, history and
+signed-in accounts (cookies) from Chrome, Arc, Dia, Edge, Brave, Vivaldi, Helium, Firefox and Zen,
+with Arc's Spaces and pinned tabs; the ad blocker; the look; the default browser. Extensions have a toolbar and popups. Settings and
 Extensions are baa's own window (⌘,; `baa://settings/...` routes there), and the rest of Chrome's
 pages (`baa://flags` and the like) open as tabs in baa's skin. DevTools dock beside the page. Chrome's own
 prompts (HTTP auth, external-protocol links, hung or crashed pages, extension install) are drawn by
@@ -64,8 +66,8 @@ by side.
 - No sync between Macs.
 - English only.
 - No VoiceOver support in the browser's own chrome (sidebar, command bar, settings).
-- Import brings in only history (from other browsers) and Arc's Spaces: no bookmarks or
-  passwords.
+- Import brings no passwords, nothing from Safari, and at most 500 bookmarks (they become pinned
+  tabs in a folder). A site that ties a sign-in to the old browser asks you to sign in again.
 - Apple silicon only, macOS 13 or later.
 - Claude is experimental and off by default.
 

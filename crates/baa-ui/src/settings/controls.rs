@@ -23,30 +23,8 @@ impl<H: WebHost> SettingsView<H> {
         .capture_any_mouse_up(move |e, w, cx| up(e, w, cx))
     }
 
-    /// The look of a switch; the caller adds the click.
     pub(crate) fn switch(&self, id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
-        let base = div().id(id).debug_selector(|| id.to_string()).flex_none();
-        if ascii() {
-            return base.text_color(if on { self.theme.accent } else { surface::icon().into() }).child(if on { "[x]" } else { "[ ]" });
-        }
-        // The knob springs once it has been flipped; before that it just sits.
-        let t = match self.motion.target((id, 0), Feel::Glide) {
-            Some(target) if (target > 0.5) == on => self.motion.get((id, 0), Feel::Glide),
-            _ => on as u8 as f32,
-        };
-        base.w(px(36.))
-            .h(px(22.))
-            .p(px(2.))
-            .rounded(r(11.))
-            .bg(mix(surface::line().into(), self.theme.accent, t.clamp(0., 1.)))
-            .child(
-                div()
-                    .size(px(18.))
-                    .ml(px(14. * t))
-                    .rounded(r(9.))
-                    .bg(gpui::white())
-                    .shadow(vec![shadow(gpui::rgba(0x00000033).into(), 1., 3.)]),
-            )
+        switch(id, on, &self.motion, self.theme.accent)
     }
 
     pub(crate) fn toggle(&self, id: &'static str, on: bool, set: fn(&mut Settings, bool), cx: &mut Context<Self>) -> AnyElement {
@@ -377,6 +355,32 @@ impl<H: WebHost> SettingsView<H> {
             }));
         self.feel(el, key, cx).into_any_element()
     }
+}
+
+/// The look of a switch; the caller adds the click, and moves `(id, 0)` in `motion` with it.
+pub(crate) fn switch(id: &'static str, on: bool, motion: &crate::motion::Motion, accent: Hsla) -> gpui::Stateful<gpui::Div> {
+    let base = div().id(id).debug_selector(|| id.to_string()).flex_none();
+    if ascii() {
+        return base.text_color(if on { accent } else { surface::icon().into() }).child(if on { "[x]" } else { "[ ]" });
+    }
+    // The knob springs once it has been flipped; before that it just sits.
+    let t = match motion.target((id, 0), Feel::Glide) {
+        Some(target) if (target > 0.5) == on => motion.get((id, 0), Feel::Glide),
+        _ => on as u8 as f32,
+    };
+    base.w(px(36.))
+        .h(px(22.))
+        .p(px(2.))
+        .rounded(r(11.))
+        .bg(mix(surface::line().into(), accent, t.clamp(0., 1.)))
+        .child(
+            div()
+                .size(px(18.))
+                .ml(px(14. * t))
+                .rounded(r(9.))
+                .bg(gpui::white())
+                .shadow(vec![shadow(gpui::rgba(0x00000033).into(), 1., 3.)]),
+        )
 }
 
 pub(crate) fn labeled(title: impl Into<SharedString>, detail: Option<AnyElement>) -> AnyElement {

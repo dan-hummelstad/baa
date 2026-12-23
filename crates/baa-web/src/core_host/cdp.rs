@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use crate::ConsoleLevel;
 
 /// Every CDP method baa sends. Nothing here reads cookies, storage, network
-/// traffic or files, or reaches another target.
+/// traffic or files, or reaches another target; one writes cookies.
 pub(super) const ALLOWED: &[&str] = &[
     // eval_value, watch_console
     "Runtime.evaluate",
@@ -23,6 +23,8 @@ pub(super) const ALLOWED: &[&str] = &[
     "Emulation.clearDeviceMetricsOverride",
     "Emulation.setTouchEmulationEnabled",
     "Emulation.setUserAgentOverride",
+    // CoreWebHost::import_cookies, on a blank page of its own
+    "Network.setCookie",
 ];
 
 /// The message for `baa_tab_cdp`, or `None` for a method not in [`ALLOWED`].
@@ -70,6 +72,22 @@ pub(super) fn parse(id: u64, json: &str) -> Incoming {
         Some("Baa.detached") => Incoming::Detached,
         _ => Incoming::Other,
     }
+}
+
+/// `Network.setCookie` params. The host goes as it is stored: with a leading dot Chrome keeps
+/// it for the subdomains too, without one for that host alone.
+pub(super) fn cookie(c: &baa_model::import::Cookie) -> Value {
+    let mut params = json!({
+        "name": c.name, "value": c.value, "domain": c.host, "path": c.path, "secure": c.secure, "httpOnly": c.http_only,
+        "sourceScheme": if c.https { "Secure" } else { "NonSecure" },
+    });
+    if let Some(expires) = c.expires {
+        params["expires"] = expires.into();
+    }
+    if let Some(same_site) = c.same_site {
+        params["sameSite"] = same_site.into();
+    }
+    params
 }
 
 /// `Runtime.evaluate`'s result: the value (`returnByValue`), or the exception.

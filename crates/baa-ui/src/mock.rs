@@ -56,6 +56,8 @@ pub struct MockHost {
     pub unpacked_result: RefCell<Result<String, String>>,
     /// Chrome refuses every rule.
     pub refuse_rules: Cell<bool>,
+    /// (profile, how many) of the `import_cookies` so far.
+    pub cookies: RefCell<Vec<(ProfileId, usize)>>,
     pub default_browser: Cell<bool>,
     pub made_default: Cell<u32>,
     /// The last `set_dark_reader`: `None` is off.
@@ -315,6 +317,7 @@ impl MockHost {
             unpacked: RefCell::default(),
             unpacked_result: RefCell::new(Ok("unpacked-id".into())),
             refuse_rules: Cell::default(),
+            cookies: RefCell::default(),
             default_browser: Cell::default(),
             made_default: Cell::default(),
             dark: RefCell::default(),
@@ -482,6 +485,11 @@ impl WebHost for MockHost {
     fn load_unpacked(&self, profile: ProfileId, path: &std::path::Path, cx: &mut App, done: baa_web::Callback<Result<String, String>>) {
         self.unpacked.borrow_mut().push((profile, path.into()));
         done(self.unpacked_result.borrow().clone(), cx)
+    }
+    fn import_cookies(&self, cookies: Vec<(ProfileId, Vec<baa_web::Cookie>)>, _: &mut Window, cx: &mut App, done: Callback<usize>) {
+        let counts = cookies.iter().map(|(profile, c)| (*profile, c.len()));
+        self.cookies.borrow_mut().extend(counts.clone());
+        done(counts.map(|(_, n)| n).sum(), cx)
     }
     fn is_default_browser(&self) -> bool {
         self.default_browser.get()

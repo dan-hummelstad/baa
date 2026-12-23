@@ -269,7 +269,7 @@ impl CorePage {
     }
 
     /// Sends `method` if `cdp.rs` allows it; `done` gets the reply's result.
-    fn cdp(&self, method: &str, params: Value, done: Option<Callback<Result<Value, String>>>) {
+    pub(super) fn cdp(&self, method: &str, params: Value, done: Option<Callback<Result<Value, String>>>) {
         let id = self.cdp.last_id.get() + 1;
         self.cdp.last_id.set(id);
         let Some(json) = cdp::command(id, method, params) else {

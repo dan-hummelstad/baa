@@ -17,6 +17,7 @@ mod library;
 mod markdown;
 mod lil_baa;
 mod motion;
+mod onboarding;
 mod pages;
 mod prompts;
 mod settings;
@@ -36,6 +37,8 @@ mod tests;
 mod tests_dialogs;
 #[cfg(test)]
 mod tests_settings;
+#[cfg(test)]
+mod tests_onboarding;
 #[cfg(test)]
 mod tests_dev;
 #[cfg(test)]

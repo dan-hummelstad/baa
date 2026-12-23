@@ -538,7 +538,7 @@ impl Session {
         for sp in &arc.spaces {
             let space = self.add_space(&sp.name, sp.emoji.as_deref().unwrap_or("🐑"), None);
             first.get_or_insert(space);
-            self.import_arc_items(space, None, &sp.pinned);
+            self.import_items(space, None, &sp.pinned);
         }
         if let Some(space) = first.or(self.active_space) {
             for t in &arc.favorites {
@@ -550,20 +550,29 @@ impl Session {
         self.tabs.len() - before
     }
 
-    fn import_arc_items(&mut self, space: SpaceId, folder: Option<FolderId>, items: &[import::ArcItem]) {
+    pub fn import_bookmarks(&mut self, space: SpaceId, name: &str, items: &[import::Item]) {
+        let before = self.folders.len();
+        let folder = self.push_folder(space, None, name, None);
+        self.import_items(space, Some(folder), items);
+        for f in &mut self.folders[before..] {
+            f.collapsed = true;
+        }
+    }
+
+    fn import_items(&mut self, space: SpaceId, folder: Option<FolderId>, items: &[import::Item]) {
         for item in items {
             match item {
-                import::ArcItem::Tab(t) => self.push_tab(space, Zone::Pinned, folder, t),
-                import::ArcItem::Folder { name, items } => {
+                import::Item::Tab(t) => self.push_tab(space, Zone::Pinned, folder, t),
+                import::Item::Folder { name, items } => {
                     let sub = self.push_folder(space, folder, name, None);
-                    self.import_arc_items(space, Some(sub), items);
+                    self.import_items(space, Some(sub), items);
                 }
             }
         }
     }
 
     /// Appends an inactive tab to the end of its list.
-    fn push_tab(&mut self, space: SpaceId, zone: Zone, folder: Option<FolderId>, t: &import::ArcTab) {
+    fn push_tab(&mut self, space: SpaceId, zone: Zone, folder: Option<FolderId>, t: &import::Link) {
         let id = TabId(self.alloc());
         let tab = Tab {
             id,
@@ -1192,8 +1201,8 @@ mod tests {
 
     #[test]
     fn import_arc_adds_spaces_folders_and_new_favorites() {
-        use import::{ArcItem, ArcSidebar, ArcSpace, ArcTab};
-        let t = |u: &str| ArcTab { url: u.into(), title: u.to_uppercase() };
+        use import::{ArcSidebar, ArcSpace, Item, Link};
+        let t = |u: &str| Link { url: u.into(), title: u.to_uppercase() };
         let mut s = Session::first_run();
         let home = s.active_space().unwrap();
         let fav = s.open_tab(home, "https://fav", 0);
@@ -1203,19 +1212,20 @@ mod tests {
                 ArcSpace {
                     name: "Work".into(),
                     emoji: Some("🐦".into()),
+                    profile: "Default".into(),
                     pinned: vec![
-                        ArcItem::Tab(t("https://a")),
-                        ArcItem::Folder {
+                        Item::Tab(t("https://a")),
+                        Item::Folder {
                             name: "Docs".into(),
                             items: vec![
-                                ArcItem::Tab(t("https://b")),
-                                ArcItem::Folder { name: "Specs".into(), items: vec![ArcItem::Tab(t("https://d"))] },
-                                ArcItem::Tab(t("https://c")),
+                                Item::Tab(t("https://b")),
+                                Item::Folder { name: "Specs".into(), items: vec![Item::Tab(t("https://d"))] },
+                                Item::Tab(t("https://c")),
                             ],
                         },
                     ],
                 },
-                ArcSpace { name: "Dev".into(), emoji: None, pinned: vec![] },
+                ArcSpace { name: "Dev".into(), emoji: None, profile: "Default".into(), pinned: vec![] },
             ],
             favorites: vec![t("https://fav"), t("https://new")],
         };
@@ -1235,6 +1245,21 @@ mod tests {
         assert_eq!(s.subfolders(work.id, None).count(), 1, "Specs is not top level");
         assert_eq!(urls(&s, home, Zone::Favorite), ["https://fav", "https://new"]);
         assert_eq!(s.active_space(), Some(home), "importing does not switch Space");
+    }
+
+    #[test]
+    fn imported_bookmarks_sit_in_one_closed_folder() {
+        use import::{Item, Link};
+        let link = |u: &str| Item::Tab(Link { url: u.into(), title: String::new() });
+        let mut s = Session::first_run();
+        let home = s.active_space().unwrap();
+        s.import_bookmarks(home, "Imported from Chrome", &[link("https://a"), Item::Folder { name: "Work".into(), items: vec![link("https://b")] }]);
+        let top = s.folders(home).find(|f| f.parent.is_none()).unwrap().clone();
+        assert_eq!(top.name, "Imported from Chrome");
+        assert_eq!(s.folder_tabs(top.id).map(|t| t.url.as_str()).collect::<Vec<_>>(), ["https://a"]);
+        let work = s.subfolders(home, Some(top.id)).next().unwrap();
+        assert_eq!(s.folder_tabs(work.id).map(|t| t.url.as_str()).collect::<Vec<_>>(), ["https://b"]);
+        assert!(s.folders(home).all(|f| f.collapsed && f.pinned));
     }
 
     #[test]

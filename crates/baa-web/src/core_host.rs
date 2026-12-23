@@ -2,6 +2,7 @@
 //! `chromium/baa/baa.h` (PLAN-chromium-phase3.md). Pages are Chrome tabs whose
 //! NSView sits under gpui's view, seen through the hole each page element punches.
 
+mod app_icon;
 mod cdp;
 mod dark;
 mod dispatch;
@@ -33,7 +34,7 @@ use self::{
     dispatch::{callbacks, Dispatch},
     ffi::{Core, Profile, TabId, TabState},
 };
-pub use self::{host::CoreWebHost, native::{hide_window, window_shown}, page::CorePage};
+pub use self::{app_icon::app_icon, host::CoreWebHost, native::{hide_window, window_shown}, page::CorePage};
 
 // objc2 looks classes up by name at run time; without this a test binary that
 // does not pull in gpui's backend has no NSView.

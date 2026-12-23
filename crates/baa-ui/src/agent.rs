@@ -641,7 +641,7 @@ impl<H: WebHost> Browser<H> {
                 });
                 // Focus never leaves a visible prompt.
                 if first {
-                    window.focus(&self.input_focus, cx);
+                    self.focus_page(window, cx);
                 }
                 cx.notify();
             }
@@ -1260,7 +1260,7 @@ impl<H: WebHost> Browser<H> {
         });
         // Focus never leaves a visible prompt: keys typed for the page must not land unseen.
         if first {
-            window.focus(&self.input_focus, cx);
+            self.focus_page(window, cx);
         }
         cx.notify();
     }

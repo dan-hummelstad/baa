@@ -134,6 +134,10 @@ fn launch<H: WebHost>(
 
     let (display_id, bounds) = window_place(store.window_frame().ok().flatten(), cx);
     let downloads = host.downloads();
+    let welcome = store.onboarding_pending().unwrap_or_else(|e| {
+        log::error!("reading whether the onboarding is done: {e}");
+        false
+    });
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id,
@@ -181,6 +185,10 @@ fn launch<H: WebHost>(
     })
     .detach();
     dock_menu::<H>(cx);
+
+    if welcome {
+        window.update(cx, |browser, window, cx| browser.welcome(window, cx)).ok();
+    }
 
     // To look at the sidebar's update card: otherwise it shows only once an update is downloaded.
     if std::env::var_os("BAA_SHOW_UPDATE_CARD").is_some() {

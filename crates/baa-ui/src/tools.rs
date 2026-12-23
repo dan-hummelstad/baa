@@ -1,9 +1,8 @@
 //! Page tools and one-off jobs run from the command bar or settings: view
-//! source, reader mode, Picture in Picture, translate, history import and
-//! clearing, Arc import, password manager setup. Results show as a toast.
+//! source, reader mode, Picture in Picture, translate, history clearing, Arc
+//! import, password manager setup. Results show as a toast.
 
 use crate::theme::r;
-use baa_model::import;
 use baa_web::{PageHandle, WebHost};
 use gpui::{div, prelude::*, px, Context, SharedString, Window};
 
@@ -16,7 +15,6 @@ use crate::{
 const TOAST_FOR: std::time::Duration = std::time::Duration::from_millis(2600);
 /// A toast with Undo stays longer, so there is time to reach it.
 pub(crate) const UNDO_FOR: std::time::Duration = std::time::Duration::from_secs(6);
-pub(crate) const IMPORT_PRIVATE: &str = "Import from a normal window";
 
 /// The page's main text in a clean column; run again (or reload) to go back.
 // ponytail: a "most paragraph text wins" heuristic, not Readability.js. Pages
@@ -280,27 +278,10 @@ impl<H: WebHost> Browser<H> {
         self.navigate(&target, true, window, cx);
     }
 
-    /// Arc's Spaces, pinned tabs, folders and favourites, as new Spaces.
-    pub(crate) fn import_arc(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.import_arc_from(import::arc_sidebar_path(), window, cx);
-    }
-
-    pub(crate) fn import_arc_from(&mut self, path: Option<std::path::PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        // An incognito session numbers profiles on its own and deletes them when it closes: an
-        // imported Space's profile there could be a regular Space's.
-        if self.private {
-            return self.show_toast(IMPORT_PRIVATE, cx);
-        }
-        let arc = path.ok_or_else(|| "Arc's data was not found".into()).and_then(|p| import::read_arc_sidebar(&p));
-        let arc = match arc {
-            Ok(arc) => arc,
-            Err(e) => {
-                log::error!("importing from Arc: {e}");
-                return self.show_toast(format!("Couldn't import from Arc: {e}"), cx);
-            }
-        };
+    /// Arc's Spaces, pinned tabs, folders and favourites, as new Spaces: their ids, and how many tabs.
+    pub(crate) fn import_arc(&mut self, arc: &baa_model::import::ArcSidebar) -> (Vec<baa_model::SpaceId>, usize) {
         let before: Vec<_> = self.session.spaces().iter().map(|s| s.id).collect();
-        let tabs = self.session.import_arc(&arc);
+        let tabs = self.session.import_arc(arc);
         let added: Vec<_> = self.session.spaces().iter().map(|s| s.id).filter(|id| !before.contains(id)).collect();
         for (i, id) in added.iter().enumerate() {
             if let Some(space) = self.session.space_mut(*id) {
@@ -308,48 +289,7 @@ impl<H: WebHost> Browser<H> {
                 (space.accent, space.accent_to) = (top, Some(bottom));
             }
         }
-        self.sync(window, cx);
-        let spaces = added.len();
-        self.show_toast(
-            format!(
-                "Imported {spaces} Space{} and {tabs} tab{} from Arc",
-                if spaces == 1 { "" } else { "s" },
-                if tabs == 1 { "" } else { "s" }
-            ),
-            cx,
-        );
-    }
-
-    /// Another browser's history, read off the main thread.
-    pub(crate) fn import_history(&mut self, source: import::Source, cx: &mut Context<Self>) {
-        // An incognito window keeps nothing to import into.
-        if self.private {
-            return self.show_toast(IMPORT_PRIVATE, cx);
-        }
-        let name = source.name;
-        let read = cx.background_spawn(async move { import::read_history(&source).map_err(|e| e.to_string()) });
-        cx.spawn(async move |this, cx| {
-            let result = read.await;
-            let _ = this.update(cx, |this, cx| {
-                let saved = result.and_then(|items| {
-                    let n = items.len();
-                    this.store()
-                        .map(|s| s.import_history(&items))
-                        .transpose()
-                        .map(|_| n)
-                        .map_err(|e| e.to_string())
-                });
-                let message = match saved {
-                    Ok(n) => format!("Imported {n} pages of history from {name}"),
-                    Err(e) => {
-                        log::error!("importing history from {name}: {e}");
-                        format!("Couldn't import history from {name}")
-                    }
-                };
-                this.show_toast(message, cx);
-            });
-        })
-        .detach();
+        (added, tabs)
     }
 
     /// Password manager extensions; baa-web connects them to their Mac apps.

@@ -151,6 +151,21 @@ impl Store {
         self.put("settings", settings)
     }
 
+    /// Whether the welcome flow is still to be finished: on a first launch, and on later ones
+    /// until it is. Remembers a first launch, which the next one could not tell.
+    pub fn onboarding_pending(&self) -> Result<bool> {
+        if let Some(v) = self.get("onboarding")? {
+            return Ok(v == "true");
+        }
+        let first = self.get("session")?.is_none();
+        self.set_onboarding_pending(first)?;
+        Ok(first)
+    }
+
+    pub fn set_onboarding_pending(&self, pending: bool) -> Result<()> {
+        self.put("onboarding", &pending)
+    }
+
     /// Where the browser window was last left; nothing saved, or unreadable, is `None`. An
     /// unreadable frame is overwritten by the next save: it is only a window position.
     pub fn window_frame(&self) -> Result<Option<WindowFrame>> {
@@ -702,6 +717,20 @@ mod tests {
         assert!(has(&bak, "https://kept.example/"), "the backup holds the session");
         assert!(!has(&bak, "secret.example"));
         assert!(!has(&std::fs::read(dir.db()).unwrap(), "secret.example"));
+    }
+
+    #[test]
+    fn onboarding_waits_until_it_is_finished_and_never_for_an_existing_user() {
+        let new = Store::open(":memory:").unwrap();
+        assert!(new.onboarding_pending().unwrap());
+        new.save_session(&Session::first_run()).unwrap();
+        assert!(new.onboarding_pending().unwrap(), "quit half-way: it comes back");
+        new.set_onboarding_pending(false).unwrap();
+        assert!(!new.onboarding_pending().unwrap());
+
+        let old = Store::open(":memory:").unwrap();
+        old.save_session(&Session::first_run()).unwrap();
+        assert!(!old.onboarding_pending().unwrap(), "used baa before the flow existed");
     }
 
     #[test]

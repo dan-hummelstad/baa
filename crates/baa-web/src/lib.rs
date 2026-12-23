@@ -6,9 +6,10 @@ mod core_host;
 
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Window};
 
-pub use baa_model::{Account, Permission, PermissionState, ProfileId};
+pub use baa_model::{import::Cookie, Account, Permission, PermissionState, ProfileId};
 #[cfg(target_os = "macos")]
 pub use core_host::{
+    app_icon,
     chrome_argv,
     hide_window,
     profiles::{migrate_cef_profiles, purge_deleted_profiles, share_native_messaging_hosts},
@@ -489,6 +490,8 @@ pub trait WebHost: 'static {
     /// Installs `from`'s extension `id` into `to` without a prompt (see `baa_profile_copy_extension`).
     /// `Ok` with the id, also when `to` already has it.
     fn copy_extension(&self, to: ProfileId, from: ProfileId, id: &str, cx: &mut App, done: Callback<Result<String, String>>);
+    /// Puts another browser's cookies into each profile; `done` gets how many Chrome took in all.
+    fn import_cookies(&self, cookies: Vec<(ProfileId, Vec<Cookie>)>, window: &mut Window, cx: &mut App, done: Callback<usize>);
     /// Whether baa is the system's default browser for http and https.
     fn is_default_browser(&self) -> bool;
     /// macOS asks the user; check again with `is_default_browser` later.
