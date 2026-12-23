@@ -27,3 +27,4 @@ baa/win-context-menu-hook.patch
 baa/win-child-view.patch
 baa/win-dialog-place.patch
 baa/win-crash-upload-url.patch
+baa/win-extensions-prefs.patch

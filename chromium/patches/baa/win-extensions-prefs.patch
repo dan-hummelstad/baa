@@ -1,0 +1,71 @@
+--- a/extensions/browser/api/storage/BUILD.gn
++++ b/extensions/browser/api/storage/BUILD.gn
+@@ -54,6 +54,8 @@ source_set("storage") {
+     "//base",
+     "//components/helium_services",
+     "//components/keyed_service/content",
++    "//components/prefs",
++    "//components/user_prefs",
+     "//components/value_store",
+     "//content/public/browser",
+     "//extensions/browser:browser_sources",
+--- a/extensions/browser/api/storage/storage_frontend.cc
++++ b/extensions/browser/api/storage/storage_frontend.cc
+@@ -21,8 +21,9 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/trace_event/trace_event.h"
+-#include "chrome/browser/profiles/profile.h"
+ #include "components/helium_services/helium_services_helpers.h"
++#include "components/prefs/pref_service.h"
++#include "components/user_prefs/user_prefs.h"
+ #include "components/value_store/value_store_factory.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/browser_thread.h"
+@@ -281,11 +282,12 @@ void StorageFrontend::OnReadFinished(
+   if (success) {
+     get_result.data = result.PassSettings();
+ 
+-    Profile* profile_ = Profile::FromBrowserContext(browser_context_);
++    // baa: not Profile, which this layer cannot link in a component build.
++    PrefService* prefs = user_prefs::UserPrefs::Get(browser_context_);
+ 
+     if (Manifest::IsUBlockComponent(extension_id)
+         && storage_area == StorageAreaNamespace::kManaged
+-        && helium::ShouldAccessUBlockAssets(*profile_->GetPrefs())) {
++        && helium::ShouldAccessUBlockAssets(*prefs)) {
+ 
+       if (!get_result.data->FindDict("adminSettings")) {
+         get_result.data->Set("adminSettings", base::DictValue());
+@@ -295,7 +297,7 @@ void StorageFrontend::OnReadFinished(
+ 
+       if (!adminSettings->Find("assetsBootstrapLocation")) {
+         adminSettings->Set("assetsBootstrapLocation",
+-          base::Value(helium::GetUBlockAssetsURL(*profile_->GetPrefs()).spec()));
++          base::Value(helium::GetUBlockAssetsURL(*prefs).spec()));
+       }
+     }
+   }
+--- a/extensions/browser/pending_extension_manager.cc
++++ b/extensions/browser/pending_extension_manager.cc
+@@ -14,7 +14,8 @@
+ #include "build/build_config.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "components/helium_services/helium_services_helpers.h"
+-#include "chrome/browser/profiles/profile.h"
++#include "components/prefs/pref_service.h"
++#include "components/user_prefs/user_prefs.h"
+ #include "extensions/browser/extension_prefs.h"
+ #include "extensions/browser/extension_registry.h"
+ #include "extensions/browser/pending_extension_manager_factory.h"
+@@ -233,8 +234,8 @@ std::list<std::string> PendingExtensionManager::GetPendingIdsForUpdateCheck() {
+     }
+ 
+     if (it.second.update_url().host() == baseUrl.host()) {
+-      Profile* profile = Profile::FromBrowserContext(context_.get());
+-      PrefService* prefs = profile->GetPrefs();
++      // baa: not Profile, which this layer cannot link in a component build.
++      PrefService* prefs = user_prefs::UserPrefs::Get(context_.get());
+ 
+       if (prefs && helium::ShouldAccessExtensionService(*prefs)) {
+         it.second.OverrideURL(helium::GetExtensionUpdateURL(*prefs));
