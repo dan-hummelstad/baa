@@ -48,8 +48,11 @@
    }
 --- a/extensions/browser/pending_extension_manager.cc
 +++ b/extensions/browser/pending_extension_manager.cc
-@@ -14,7 +14,8 @@
+@@ -12,9 +12,11 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/version.h"
  #include "build/build_config.h"
++#include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_thread.h"
  #include "components/helium_services/helium_services_helpers.h"
 -#include "chrome/browser/profiles/profile.h"
@@ -58,7 +61,7 @@
  #include "extensions/browser/extension_prefs.h"
  #include "extensions/browser/extension_registry.h"
  #include "extensions/browser/pending_extension_manager_factory.h"
-@@ -233,8 +234,8 @@ std::list<std::string> PendingExtensionManager::GetPendingIdsForUpdateCheck() {
+@@ -233,8 +235,8 @@ std::list<std::string> PendingExtensionManager::GetPendingIdsForUpdateCheck() {
      }
  
      if (it.second.update_url().host() == baseUrl.host()) {
