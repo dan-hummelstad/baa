@@ -224,7 +224,6 @@ struct Shared {
     core: &'static Core,
     kind: PageKind,
     profile: *mut Profile,
-    /// Holds the tab's view.
     container: native::Container,
     /// 0 once the tab is gone (Chrome closed it, or baa did).
     tab: Cell<TabId>,

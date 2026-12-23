@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline test of win-inputs.sh.
 set -u
 cd "$(dirname "$0")" || exit
 fail=0
