@@ -853,8 +853,11 @@ impl<H: WebHost> Browser<H> {
             self.swipe_landed(id, cx);
             self.stale_titles.insert(id);
         }
-        if matches!(event, PageEvent::TitleChanged(_)) {
-            self.stale_titles.remove(&id);
+        if let PageEvent::TitleChanged(new) = event {
+            // Some pages set the title they have, over and over.
+            if !self.stale_titles.remove(&id) && self.session.tab(id).is_some_and(|t| t.title == *new) {
+                return;
+            }
         }
         if matches!(event, PageEvent::LoadingChanged(false)) {
             self.top_color_load_ended(id, cx);

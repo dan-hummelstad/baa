@@ -78,6 +78,35 @@ pub(crate) fn plural(n: usize, one: &str) -> String {
 
 pub(super) const ROW_H: f32 = 52.;
 
+/// A row `h` high, built only while it is in sight. The whole window is laid out again on every
+/// frame, and a long list's rows were most of that.
+pub(super) fn lazy<H: WebHost>(
+    h: f32,
+    cx: &mut Context<Browser<H>>,
+    build: impl FnOnce(&Browser<H>, &mut Context<Browser<H>>) -> AnyElement + 'static,
+) -> AnyElement {
+    let this = cx.entity();
+    gpui::canvas(
+        move |bounds, window, cx| {
+            bounds.intersects(&window.content_mask().bounds).then(|| {
+                let row = this.update(cx, |this, cx| build(this, cx));
+                let mut row = div().size_full().flex().flex_col().child(row).into_any_element();
+                row.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                row
+            })
+        },
+        |_, row, window, cx| {
+            if let Some(mut row) = row {
+                row.paint(window, cx);
+            }
+        },
+    )
+    .flex_none()
+    .w_full()
+    .h(px(h))
+    .into_any_element()
+}
+
 /// A row's thumbnail, title and detail. The detail ends in a host where it has one, so it is
 /// cut on the left.
 pub(super) fn row_body<E: ParentElement + Styled>(el: E, thumb: AnyElement, title: gpui::Div, detail: String, theme: &Theme) -> E {
@@ -170,7 +199,7 @@ impl<H: WebHost> Browser<H> {
                 running.chain(self.saved_shown().into_iter().map(|d| Item::Saved(saved_key(&d.path)))).collect()
             }
             Some(Section::Archive) => self.archived_shown().into_iter().map(|t| Item::Archived(t.id)).collect(),
-            Some(Section::Trails) => self.trail_items().into_iter().map(|(_, item)| item).collect(),
+            Some(Section::Trails) => self.trail_items().iter().map(|(_, item)| *item).collect(),
             Some(Section::Shelf) => self.shelf_items(),
             Some(Section::Chat) | None => Vec::new(),
         }

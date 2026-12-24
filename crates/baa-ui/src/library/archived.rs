@@ -50,27 +50,30 @@ impl<H: WebHost> Browser<H> {
             let id = t.id;
             let at = t.archived_at.unwrap_or(t.last_active) as i64;
             let (title, url, favicon) = (tab_title(t).to_string(), t.url.clone(), t.favicon.clone());
-            // The mock's site tile: the favicon on a raised square.
-            let thumb = div()
-                .size(px(30.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(r(8.))
-                .bg(theme.glass_strong)
-                .child(self.favicon_thumb(favicon.as_deref(), "globe", theme))
-                .into_any_element();
             let hl = focused && library.highlight == Some(n);
-            let key = ("library-archived", id.0);
-            let sel = self.follow(("library-hl-archived", id.0), hl, cx);
-            let shown = self.lit(key).max(sel);
-            let row = self
-                .library_row(key, thumb, (div().truncate().child(title), host_of(&url)), sel, theme, cx)
-                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.restore_archived_tab(id, e.modifiers().secondary(), window, cx)))
-                .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.restore_archived_tab(id, true, window, cx)))
-                .child(self.more_button(("library-tab-more", id.0), key, MenuKind::ArchivedTab(id), theme, cx).opacity(shown));
-            let row = self.with_menu(row, key, MenuKind::ArchivedTab(id), cx);
-            rows.push((at, Row::new(ago(now, at), row.into_any_element(), hl)));
+            let theme = *theme;
+            let row = lazy(ROW_H, cx, move |this, cx| {
+                // The mock's site tile: the favicon on a raised square.
+                let thumb = div()
+                    .size(px(30.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(r(8.))
+                    .bg(theme.glass_strong)
+                    .child(this.favicon_thumb(favicon.as_deref(), "globe", &theme))
+                    .into_any_element();
+                let key = ("library-archived", id.0);
+                let sel = this.follow(("library-hl-archived", id.0), hl, cx);
+                let shown = this.lit(key).max(sel);
+                let row = this
+                    .library_row(key, thumb, (div().truncate().child(title), host_of(&url)), sel, &theme, cx)
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.restore_archived_tab(id, e.modifiers().secondary(), window, cx)))
+                    .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.restore_archived_tab(id, true, window, cx)))
+                    .child(this.more_button(("library-tab-more", id.0), key, MenuKind::ArchivedTab(id), &theme, cx).opacity(shown));
+                this.with_menu(row, key, MenuKind::ArchivedTab(id), cx).into_any_element()
+            });
+            rows.push((at, Row::new(ago(now, at), row, hl)));
         }
         rows.extend(self.leaving_rows(library, now, theme));
         rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

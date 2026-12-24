@@ -61,12 +61,13 @@ impl Store {
         Ok(Some(self.conn.last_insert_rowid()))
     }
 
-    /// Newest first. What has been here longer than `days` leaves; with 0 nothing does.
+    /// Newest first. What has been here longer than `days` leaves; with 0 nothing does. A
+    /// picture comes without its bytes, which are many: [`Store::shelf_picture`] has them.
     pub fn shelf(&self, now: i64, days: u32) -> Result<Vec<ShelfItem>> {
         if days > 0 {
             self.conn.execute("DELETE FROM shelf WHERE NOT kept AND at < ?1", [now - days as i64 * 86_400])?;
         }
-        let mut q = self.conn.prepare("SELECT id, kind, thing, title, page, page_title, visit, at, kept FROM shelf ORDER BY at DESC, id DESC")?;
+        let mut q = self.conn.prepare("SELECT id, kind, CASE kind WHEN 2 THEN x'' ELSE thing END, title, page, page_title, visit, at, kept FROM shelf ORDER BY at DESC, id DESC")?;
         let rows = q.query_map([], |r| {
             let bytes: Vec<u8> = r.get(2)?;
             let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
@@ -87,6 +88,10 @@ impl Store {
             })
         })?;
         rows.collect()
+    }
+
+    pub fn shelf_picture(&self, id: i64) -> Result<Vec<u8>> {
+        self.conn.query_row("SELECT thing FROM shelf WHERE id = ?1 AND kind = 2", [id], |r| r.get(0))
     }
 
     /// One let go of again has its days from now.
@@ -116,7 +121,9 @@ mod tests {
         let things = [Thing::Link("https://a/".into()), Thing::Text("ø 2 450 kr".into()), Thing::Image(vec![0, 159, 255]), Thing::File("/tmp/a".into())];
         let ids: Vec<i64> = things.iter().map(|t| s.shelve(&item(t.clone(), day)).unwrap().unwrap()).collect();
         let back = s.shelf(8 * day, 7).unwrap();
-        assert_eq!(back.iter().rev().map(|i| &i.thing).collect::<Vec<_>>(), things.iter().collect::<Vec<_>>());
+        let listed = [things[0].clone(), things[1].clone(), Thing::Image(Vec::new()), things[3].clone()];
+        assert_eq!(back.iter().rev().map(|i| &i.thing).collect::<Vec<_>>(), listed.iter().collect::<Vec<_>>());
+        assert_eq!(s.shelf_picture(ids[2]).unwrap(), [0, 159, 255]);
         assert_eq!(back[3], ShelfItem { id: ids[0], ..item(things[0].clone(), day) });
         s.keep(ids[1], true, 8 * day).unwrap();
         let left = s.shelf(8 * day + 1, 7).unwrap();

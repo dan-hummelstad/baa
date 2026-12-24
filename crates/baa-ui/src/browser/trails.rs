@@ -157,10 +157,11 @@ impl<H: WebHost> Browser<H> {
     /// The page's title or icon arrived.
     pub(super) fn walk_described(&mut self, tab: TabId, title: &str, icon: &str, cx: &mut Context<Self>) {
         let (Some(visit), Some(store)) = (self.walk.here.filter(|h| h.tab == tab).and_then(|h| h.visit), self.walk_store()) else { return };
-        if let Err(e) = store.describe_visit(visit, title, icon) {
-            log::error!("recording a trail: {e}");
+        match store.describe_visit(visit, title, icon) {
+            Ok(true) => self.trails_changed(cx),
+            Ok(false) => {}
+            Err(e) => log::error!("recording a trail: {e}"),
         }
-        self.trails_changed(cx);
     }
 
     /// The next address of `tab` is one the user typed or picked.
@@ -188,21 +189,25 @@ impl<H: WebHost> Browser<H> {
     }
 
     pub(super) fn walk_closed(&mut self, tabs: &[TabId], cx: &mut Context<Self>) {
+        let mut told = false;
         for tab in tabs {
             self.walk.openers.remove(tab);
             self.walk.typed.remove(tab);
             self.walk.entries.remove(tab);
             let Some(from) = self.walk_visit(*tab) else { continue };
-            self.walk_event(&from, How::Closed, "", cx);
+            self.walk_event(&from, How::Closed, "");
+            told = true;
+        }
+        if told {
+            self.trails_changed(cx);
         }
     }
 
-    fn walk_event(&mut self, from: &Visit, how: How, name: &str, cx: &mut Context<Self>) {
+    fn walk_event(&mut self, from: &Visit, how: How, name: &str) {
         let Some(store) = self.walk_store() else { return };
         if let Err(e) = store.trail_event(from, how, name, self.walk_now()) {
             log::error!("recording a trail: {e}");
         }
-        self.trails_changed(cx);
     }
 
     /// `tab`'s page started the newest download.
@@ -219,7 +224,8 @@ impl<H: WebHost> Browser<H> {
             return;
         }
         if let Some(from) = self.walk.downloads.remove(&d.id) {
-            self.walk_event(&from, How::Download, &crate::library::file_name(&d.path), cx);
+            self.walk_event(&from, How::Download, &crate::library::file_name(&d.path));
+            self.trails_changed(cx);
         }
     }
 }

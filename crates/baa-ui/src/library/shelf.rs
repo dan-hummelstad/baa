@@ -205,19 +205,28 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn shelf_changed(&mut self, cx: &mut Context<Self>) {
         let days = self.settings.shelf_days;
         let found = self.store().map_or(Ok(Vec::new()), |s| s.shelf(now() as i64, days));
-        let mut items = found.unwrap_or_else(|e| {
+        let items = found.unwrap_or_else(|e| {
             log::error!("reading the Shelf: {e}");
             Vec::new()
         });
-        self.shelf.pictures.clear();
-        for item in &mut items {
-            if let Thing::Image(bytes) = &mut item.thing {
-                if let Some((format, _)) = picture_format(bytes) {
-                    self.shelf.pictures.insert(item.id, Arc::new(Image::from_bytes(format, std::mem::take(bytes))));
+        let was = std::mem::take(&mut self.shelf.items);
+        // An id may be another thing's by now, if another window took this one off.
+        self.shelf.pictures.retain(|id, _| items.iter().any(|i| i.id == *id && was.contains(i)));
+        for item in items.iter().filter(|i| matches!(i.thing, Thing::Image(_))) {
+            if self.shelf.pictures.contains_key(&item.id) {
+                continue;
+            }
+            match self.store().map_or(Ok(Vec::new()), |s| s.shelf_picture(item.id)) {
+                Ok(bytes) => {
+                    if let Some((format, _)) = picture_format(&bytes) {
+                        self.shelf.pictures.insert(item.id, Arc::new(Image::from_bytes(format, bytes)));
+                    }
                 }
+                Err(e) => log::error!("reading the Shelf: {e}"),
             }
         }
         self.shelf.items = items;
+        self.trails.listed.take();
         self.clamp_highlight(cx);
         cx.notify();
     }
@@ -496,13 +505,19 @@ impl<H: WebHost> Browser<H> {
             for pair in tiles.chunks(2) {
                 let tall = pair.iter().any(|i| what(i) == What::Pictures);
                 let lit: Vec<bool> = pair.iter().map(|_| hl()).collect();
-                let tiles: Vec<AnyElement> = pair.iter().zip(&lit).map(|(i, hl)| self.shelf_tile(i, tall, *hl, theme, cx)).collect();
-                let el = div().flex_none().mt(px(4.)).mb(px(4.)).flex().gap(px(8.)).children(tiles).into_any_element();
+                let ids: Vec<(i64, bool)> = pair.iter().map(|i| i.id).zip(lit.iter().copied()).collect();
+                // ponytail: tiles of text only are as high as their text, so they are always built.
+                let el = if tall {
+                    let theme = *theme;
+                    lazy(TILE_H + 8., cx, move |this, cx| this.shelf_tiles(&ids, true, &theme, cx))
+                } else {
+                    self.shelf_tiles(&ids, false, theme, cx)
+                };
                 rows.push(Row { counted: pair.len(), trail, ..Row::new(name.clone(), el, lit.contains(&true)) });
             }
             for item in lines {
                 let hl = hl();
-                rows.push(Row { trail, ..Row::new(name.clone(), self.shelf_row(item, hl, theme, cx), hl) });
+                rows.push(Row { trail, ..Row::new(name.clone(), self.fold_row(Item::Shelf(item.id), hl, theme, cx), hl) });
             }
         }
         let searching = !library.search.text.trim().is_empty() || only.is_some();
@@ -605,6 +620,12 @@ impl<H: WebHost> Browser<H> {
         DraggedThing { name: shelf_title(item), glyph, file, picture, theme: *theme }
     }
 
+    fn shelf_tiles(&self, ids: &[(i64, bool)], tall: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let items = ids.iter().filter_map(|(id, hl)| Some((self.shelf.items.iter().find(|i| i.id == *id)?, *hl)));
+        let tiles: Vec<AnyElement> = items.map(|(i, hl)| self.shelf_tile(i, tall, hl, theme, cx)).collect();
+        div().flex_none().mt(px(4.)).mb(px(4.)).flex().gap(px(8.)).children(tiles).into_any_element()
+    }
+
     fn shelf_tile(&self, item: &ShelfItem, tall: bool, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let id = item.id;
         let key = ("shelf-tile", id as u64);
@@ -655,10 +676,10 @@ impl<H: WebHost> Browser<H> {
                 None => el.flex().items_center().justify_center().child(icon("image", 22., theme.ink_faint)),
             },
         };
-        let actions = self.shelf_actions(item, theme, cx);
+        let actions = (shown > 0.).then(|| self.shelf_actions(item, theme, cx));
         let label = left(item, self.settings.shelf_days, now() as i64);
         let el = el
-            .child(div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten()))
+            .child(div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten().flatten()))
             .when(item.kept, |d| {
                 d.child(
                     div()
@@ -714,7 +735,7 @@ impl<H: WebHost> Browser<H> {
             _ => div().truncate(),
         };
         let label = left(item, self.settings.shelf_days, now() as i64);
-        let actions = self.shelf_actions(item, theme, cx);
+        let actions = (shown > 0.).then(|| self.shelf_actions(item, theme, cx));
         let row = self
             .library_row(key, thumb, (title.child(shelf_title(item)), detail), sel, theme, cx)
             .relative()
@@ -723,7 +744,7 @@ impl<H: WebHost> Browser<H> {
                 this.open_shelf_item(id, e.modifiers().secondary(), window, cx)
             }))
             .child(div().flex_none().text_size(px(11.5)).text_color(ink_soft(theme)).opacity(1. - shown).child(label))
-            .child(div().absolute().right(px(9.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten()))
+            .child(div().absolute().right(px(9.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten().flatten()))
             .on_drag(self.dragged_thing(item, theme), |d, _, _, cx| cx.new(|_| d.clone()))
             .external_drag_payload(|d: &DraggedThing, _, _| d.payload());
         self.with_menu(row, key, MenuKind::ShelfItem(id), cx).into_any_element()
@@ -779,8 +800,12 @@ impl<H: WebHost> Browser<H> {
 
     pub(super) fn take_off_shelf(&mut self, id: i64, cx: &mut Context<Self>) {
         let Some(mut was) = self.shelf.items.iter().find(|i| i.id == id).cloned() else { return };
-        if let (Thing::Image(bytes), Some(picture)) = (&mut was.thing, self.shelf.pictures.get(&id)) {
-            *bytes = picture.bytes.clone();
+        if let (Thing::Image(bytes), Some(store)) = (&mut was.thing, self.store()) {
+            match store.shelf_picture(id) {
+                Ok(found) => *bytes = found,
+                // It could not be put back.
+                Err(e) => return log::error!("reading the Shelf: {e}"),
+            }
         }
         if let Some(Err(e)) = self.store().map(|s| s.unshelve(id)) {
             log::error!("taking off the Shelf: {e}");

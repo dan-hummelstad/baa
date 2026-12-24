@@ -205,14 +205,16 @@ impl Store {
     }
 
     /// The page's title or icon, which arrive after its address. Empty ones change nothing.
-    pub fn describe_visit(&self, visit: i64, title: &str, icon: &str) -> Result<()> {
+    /// Returns whether it says something else now: pages set the same title again and again.
+    pub fn describe_visit(&self, visit: i64, title: &str, icon: &str) -> Result<bool> {
         self.conn
             .execute(
                 "UPDATE visits SET title = CASE ?2 WHEN '' THEN title ELSE ?2 END, \
-                 icon = CASE ?3 WHEN '' THEN icon ELSE ?3 END WHERE id = ?1",
+                 icon = CASE ?3 WHEN '' THEN icon ELSE ?3 END \
+                 WHERE id = ?1 AND (?2 NOT IN ('', title) OR ?3 NOT IN ('', icon))",
                 params![visit, title, icon],
             )
-            .map(drop)
+            .map(|n| n > 0)
     }
 
     /// What happened on the page of `from`: its tab was closed ([`How::Closed`]), or the file
@@ -396,8 +398,9 @@ mod tests {
         let c = s.trail_step(&step(1, "https://c/", 20)).unwrap().unwrap();
         s.stay(b, 40).unwrap();
         s.stay(b, 9 * 3600).unwrap();
-        s.describe_visit(b, "B", "https://b/i.png").unwrap();
-        s.describe_visit(b, "", "").unwrap();
+        assert!(s.describe_visit(b, "B", "https://b/i.png").unwrap());
+        assert!(!s.describe_visit(b, "", "").unwrap());
+        assert!(!s.describe_visit(b, "B", "").unwrap(), "the same again");
         s.name_trail(a, " Mine ").unwrap();
         let t = s.trails().unwrap().remove(0);
         assert_eq!((t.name.as_str(), t.visits[1].secs), ("Mine", 40 + STAY_MAX));

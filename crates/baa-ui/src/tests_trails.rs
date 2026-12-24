@@ -1,6 +1,6 @@
 //! Trails, their map and the Shelf: what is recorded, what never is, and what the views do.
 
-use baa_model::{How, ShelfItem, Store, TabId, Thing, Trail};
+use baa_model::{How, ShelfItem, Step, Store, TabId, Thing, Trail};
 use baa_web::PageEvent;
 use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
 
@@ -231,7 +231,7 @@ fn trails_replace_the_history_list(cx: &mut TestAppContext) {
     // Typing on the list searches pages, trails and what came before.
     cx.simulate_input("ferr");
     cx.run_until_parked();
-    let groups: Vec<String> = b.read_with(cx, |b, _| b.trail_items().into_iter().map(|(g, _)| g).collect());
+    let groups: Vec<String> = b.read_with(cx, |b, _| b.trail_items().iter().map(|(g, _)| g.clone()).collect());
     assert_eq!(groups, ["Pages", "Trails", "Older pages"]);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -470,10 +470,12 @@ fn put_on_shelf_takes_what_was_under_the_pointer(cx: &mut TestAppContext) {
         [
             (Thing::Text("Two nights minimum".into()), ""),
             (Thing::Link("https://c.example/room".into()), "The room"),
-            (Thing::Image(png(3, 2)), "A cabin"),
+            (Thing::Image(Vec::new()), "A cabin"),
             (Thing::Link("https://b.example/times".into()), "times"),
         ]
     );
+    let picture = on.iter().find(|i| matches!(i.thing, Thing::Image(_))).unwrap().id;
+    assert_eq!(b.read_with(cx, |b, _| b.store().unwrap().shelf_picture(picture).unwrap()), png(3, 2));
     let visit = b.update(cx, |b, _| b.walk_visit(tab).unwrap().id);
     assert!(on.iter().all(|i| i.visit == Some(visit) && i.page == "https://b.example/times"));
 
@@ -487,9 +489,18 @@ fn put_on_shelf_takes_what_was_under_the_pointer(cx: &mut TestAppContext) {
     let shot = page.read_with(cx, |p, _| p.screenshots.borrow_mut().remove(0));
     cx.update(|_, cx| shot(Ok(STANDARD.encode(png(20, 10))), cx));
     cx.run_until_parked();
-    let Thing::Image(bytes) = &shelf(&b, cx)[0].thing else { panic!("a picture") };
-    let cut = image::load_from_memory(bytes).unwrap();
+    let newest = shelf(&b, cx)[0].id;
+    let bytes = b.read_with(cx, |b, _| b.store().unwrap().shelf_picture(newest).unwrap());
+    let cut = image::load_from_memory(&bytes).unwrap();
     assert_eq!((cut.width(), cut.height()), (10, 5));
+
+    // Taken off and put back, it is the same picture.
+    b.update_in(cx, |b, window, cx| b.open_library(Section::Shelf, window, cx));
+    cx.simulate_keystrokes("down backspace");
+    cx.run_until_parked();
+    assert!(shelf(&b, cx).iter().all(|i| i.id != newest));
+    b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
+    assert_eq!(b.read_with(cx, |b, _| b.store().unwrap().shelf_picture(newest).unwrap()), bytes);
 }
 
 #[gpui::test]
@@ -584,4 +595,74 @@ fn a_drag_at_the_edge_brings_a_hidden_sidebar_out(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(shelf(&b, cx)[0].thing, Thing::File("/tmp/plan.pdf".into()));
     assert!(!out(cx));
+}
+
+#[gpui::test]
+fn only_the_rows_in_sight_are_built(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let now = baa_model::now() as i64;
+    let space = b.read_with(cx, |b, _| b.session.active_space().unwrap());
+    let ids: Vec<i64> = b.read_with(cx, |b, _| {
+        let step = |n: i64| Step {
+            tab: TabId(9000 + n as u64),
+            space,
+            url: "https://a.example/",
+            title: "A",
+            icon: "",
+            at: now - 1000 + n,
+            opener: None,
+            typed: true,
+            in_place: false,
+            back: false,
+        };
+        (0..50).map(|n| b.store().unwrap().trail_step(&step(n)).unwrap().unwrap()).collect()
+    });
+    b.update_in(cx, |b, window, cx| b.open_library(Section::Trails, window, cx));
+    settle(cx);
+    let row = |id: i64, cx: &mut VisualTestContext| {
+        let name: &'static str = Box::leak(format!("library-trail-{id}").into_boxed_str());
+        cx.debug_bounds(name)
+    };
+    let (oldest, newest) = (ids[0], ids[49]);
+    let list = cx.debug_bounds("library-list").unwrap();
+    let first = row(newest, cx).unwrap();
+    assert!(list.contains(&first.center()) && first.size.width > list.size.width - gpui::px(30.), "{first:?} in {list:?}");
+    assert!(row(oldest, cx).is_none());
+
+    // ↑ from the search goes to the last one.
+    cx.simulate_keystrokes("up");
+    settle(cx);
+    assert!(list.contains(&row(oldest, cx).unwrap().center()));
+    assert!(row(newest, cx).is_none());
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(b.read_with(cx, |b, _| b.trails.map.as_ref().unwrap().trail), oldest);
+}
+
+#[gpui::test]
+fn a_page_that_repeats_its_title_changes_nothing(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let (_, tab) = walked(&b, cx);
+    b.update_in(cx, |b, window, cx| b.open_library(Section::Trails, window, cx));
+    settle(cx);
+    let told = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = told.clone();
+    cx.update(|_, cx| cx.observe(&b, move |_, _| count.set(count.get() + 1)).detach());
+    let read = b.read_with(cx, |b, _| b.trail_items());
+    let page = page(&b, tab, cx);
+    let says = |title: &str, cx: &mut VisualTestContext| {
+        page.update(cx, |_, cx| cx.emit(PageEvent::TitleChanged(title.into())));
+        cx.run_until_parked();
+    };
+    says("times", cx);
+    assert_eq!(told.get(), 0);
+    // What says nothing of the trail does not read it again.
+    page.update(cx, |_, cx| cx.emit(PageEvent::FaviconChanged(None)));
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| std::rc::Rc::ptr_eq(&read, &b.trail_items())));
+
+    says("New times", cx);
+    assert!(told.get() > 0);
+    let named = |b: &Browser<MockHost>| b.trails.list.iter().any(|w| w.trail.visits.iter().any(|v| v.title == "New times"));
+    assert!(b.read_with(cx, |b, _| named(b) && !std::rc::Rc::ptr_eq(&read, &b.trail_items())));
 }

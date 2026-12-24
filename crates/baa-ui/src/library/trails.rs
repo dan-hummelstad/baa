@@ -5,6 +5,7 @@ use super::*;
 use crate::browser::clean_title;
 use baa_model::{HistoryItem, How, Map, Mark, SpaceId, Trail, Visit, TRAIL_DAYS};
 use gpui::{point, Bounds, PathBuilder, Pixels, Point};
+use std::{cell::RefCell, rc::Rc};
 
 /// Trails listed before "Show More".
 const SHOWN: usize = 60;
@@ -31,7 +32,12 @@ pub(crate) struct Trails {
     pub(crate) space: Option<SpaceId>,
     pub(crate) map: Option<map::OpenMap>,
     all: bool,
+    pub(super) listed: RefCell<Option<Listed>>,
 }
+
+/// The rows, and what they were made for: the search, the Space, whether all show, the live
+/// trail, and the time to a quarter of an hour (a day begins on one everywhere).
+pub(super) type Listed = ((String, Option<SpaceId>, bool, Option<i64>, i64), Rc<Vec<(String, Item)>>);
 
 /// A page taken from the map to the Shelf.
 #[derive(Clone)]
@@ -160,8 +166,8 @@ fn thumb(map: &Map, theme: &Theme) -> AnyElement {
 
 impl<H: WebHost> Browser<H> {
     /// A step was taken or taken back: whatever shows the trails reads them again.
-    // ponytail: reads all 90 days, some 20 ms for a heavy user, and only while they are on
-    // screen. Read the one trail that changed if that shows.
+    // ponytail: reads all 90 days, 4 ms for 10 000 pages (30 in a debug build), and only while
+    // they are on screen. Read the one trail that changed if that shows.
     pub(crate) fn trails_changed(&mut self, cx: &mut Context<Self>) {
         let listed = self.library.as_ref().is_some_and(|l| matches!(l.section, Section::Trails | Section::Shelf));
         if !listed && self.trails.map.is_none() {
@@ -180,6 +186,7 @@ impl<H: WebHost> Browser<H> {
 
     /// The history no trail tells: older than all of them, or, in a search, on none.
     pub(super) fn read_older(&mut self) {
+        self.trails.listed.take();
         let query = self.library.as_ref().filter(|l| l.section == Section::Trails).map(|l| l.search.text.trim().to_string());
         let (Some(query), Some(store)) = (query, self.store()) else { return };
         let found = if query.is_empty() { store.recent_history(4 * FOUND) } else { store.search_history(&query, 2 * FOUND) };
@@ -195,7 +202,7 @@ impl<H: WebHost> Browser<H> {
     }
 
     pub(crate) fn visit(&self, id: i64) -> Option<(&Walked, &Visit)> {
-        self.trails.list.iter().find_map(|w| w.trail.visits.iter().find(|v| v.id == id).map(|v| (w, v)))
+        self.trails.list.iter().find_map(|w| Some((w, &w.trail.visits[w.trail.visits.binary_search_by_key(&id, |v| v.id).ok()?])))
     }
 
     /// The trail you are on, while it has a stop to show.
@@ -209,13 +216,22 @@ impl<H: WebHost> Browser<H> {
     }
 
     /// The rows under the live trail, each with its group, in the order they show.
-    pub(crate) fn trail_items(&self) -> Vec<(String, Item)> {
+    pub(crate) fn trail_items(&self) -> Rc<Vec<(String, Item)>> {
         let query = self.library.as_ref().map_or("", |l| l.search.text.trim());
         let now = now() as i64;
+        let key = (query.to_string(), self.trails.space, self.trails.all, self.live_trail().map(|w| w.trail.id), now / 900);
+        if let Some((_, rows)) = self.trails.listed.borrow().as_ref().filter(|(k, _)| *k == key) {
+            return rows.clone();
+        }
+        let rows = Rc::new(self.list_trails(query, key.3, now));
+        *self.trails.listed.borrow_mut() = Some((key, rows.clone()));
+        rows
+    }
+
+    fn list_trails(&self, query: &str, live: Option<i64>, now: i64) -> Vec<(String, Item)> {
         let trails = self.trails.list.iter().filter(|w| self.in_space(w));
         let older = |group: &str| (0..self.trails.older.len()).map(|i| (group.to_string(), Item::Older(i))).collect::<Vec<_>>();
         if query.is_empty() {
-            let live = self.live_trail().map(|w| w.trail.id);
             let mut rows: Vec<_> = trails
                 .filter(|w| Some(w.trail.id) != live)
                 .take(if self.trails.all { usize::MAX } else { SHOWN })
@@ -276,7 +292,7 @@ impl<H: WebHost> Browser<H> {
             .enumerate()
             .map(|(n, (group, item))| {
                 let hl = focused && library.highlight == Some(n);
-                Row::new(group.clone(), self.trail_row(*item, hl, theme, cx), hl)
+                Row::new(group.clone(), self.fold_row(*item, hl, theme, cx), hl)
             })
             .collect();
         let hidden = !searching && !self.trails.all && self.trails.list.len() > SHOWN;
@@ -414,6 +430,11 @@ impl<H: WebHost> Browser<H> {
             .child(head)
             .child(div().relative().flex().flex_col().child(lines.absolute().size_full()).children(rows))
             .into_any_element()
+    }
+
+    pub(super) fn fold_row(&self, item: Item, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let theme = *theme;
+        lazy(ROW_H, cx, move |this, cx| this.trail_row(item, hl, &theme, cx))
     }
 
     fn trail_row(&self, item: Item, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {

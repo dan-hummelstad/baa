@@ -215,7 +215,8 @@ impl<H: WebHost> Browser<H> {
         let mut done: Vec<(i64, Row)> = Vec::new();
         for (n, d) in saved.iter().enumerate() {
             let hl = hl(running.len() + n);
-            let el = self.saved_row(d, library.opened, hl, theme, cx);
+            let (record, opened, theme) = ((*d).clone(), library.opened, *theme);
+            let el = lazy(ROW_H, cx, move |this, cx| this.saved_row(&record, opened, hl, &theme, cx));
             done.push((d.finished_at, Row::new(ago(now, d.finished_at), el, hl)));
         }
         done.extend(self.leaving_rows(library, now, theme));
@@ -265,7 +266,7 @@ impl<H: WebHost> Browser<H> {
         crate::browser::drop_in(card, ("library-new-running", id)).into_any_element()
     }
 
-    pub(super) fn saved_row(&self, d: &DownloadRecord, opened: i64, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn saved_row(&self, d: &DownloadRecord, opened: i64, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let id = saved_key(&d.path);
         let item = Item::Saved(id);
         let path = PathBuf::from(&d.path);
