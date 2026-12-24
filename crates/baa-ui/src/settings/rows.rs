@@ -196,7 +196,7 @@ pub(crate) static ROWS: &[Row] = &[
     row(Privacy, "revocation_updates", "Update certificate revocation list", "crlset revoked certificates https tls google"),
     row(Privacy, "dnt", "Send Do Not Track", "tracking"),
     row(Privacy, "gpc", "Global Privacy Control", "tracking"),
-    row(Privacy, "clear_data", "Clear browsing data…", "history cache cookies delete"),
+    row(Privacy, "clear_data", "Clear browsing data…", "history trails cache cookies delete"),
     row(Sites, "site.location", "Location", "geolocation gps"),
     row(Sites, "site.camera", "Camera", "video"),
     row(Sites, "site.microphone", "Microphone", "audio mic"),

@@ -505,7 +505,7 @@ impl<H: WebHost> SettingsView<H> {
                 },
                 cx,
             ))
-            .child(check("clear-history", "Browsing history", sheet.history, |s, v| s.history = v, cx))
+            .child(check("clear-history", "Browsing history and trails", sheet.history, |s, v| s.history = v, cx))
             .child(check("clear-downloads", "Download history", sheet.downloads, |s, v| s.downloads = v, cx))
             .child(check("clear-site-data", "Cookies and site data", sheet.site_data, |s, v| s.site_data = v, cx))
             .child(check("clear-cache", "Cached images and files", sheet.cache, |s, v| s.cache = v, cx))
@@ -599,16 +599,16 @@ impl<H: WebHost> Browser<H> {
         }
         let secs = since.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
         if let Some(store) = self.store() {
-            let cleared = [(what.history, store.clear_history_since(secs)), (what.downloads, store.clear_downloads_since(secs))];
-            for (_, result) in cleared.iter().filter(|(on, _)| *on) {
-                if let Err(e) = result {
-                    log::error!("clearing browsing data: {e}");
-                }
+            let history = if what.history { store.clear_history_since(secs) } else { Ok(()) };
+            let downloads = if what.downloads { store.clear_downloads_since(secs) } else { Ok(()) };
+            if let Err(e) = history.and(downloads) {
+                log::error!("clearing browsing data: {e}");
             }
         }
         if what.downloads {
             self.saved_downloads = self.store().and_then(|s| s.downloads().ok()).unwrap_or_default();
         }
+        self.trails_changed(cx);
     }
 
     /// The profiles of the stored (non-incognito) Spaces among `spaces`, each once.

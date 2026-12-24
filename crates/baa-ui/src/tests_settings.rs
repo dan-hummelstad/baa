@@ -243,6 +243,16 @@ fn clearing_data_asks_each_stored_space_and_forgets_recent_history(cx: &mut Test
         assert_eq!(left, ["https://old.example"]);
     });
     assert!(!drawn(&mut s, "clear-sheet"), "the sheet closes");
+
+    // Unticked, history stays.
+    b.read_with(&s, |b, _| b.store().unwrap().record_visit("https://new.example", "", now - 60).unwrap());
+    click(&mut s, "clear-open");
+    click(&mut s, "clear-history");
+    click(&mut s, "clear-confirm");
+    b.read_with(&s, |b, _| {
+        assert_eq!(b.host.clears.borrow().last().unwrap().2, ClearData { site_data: true, cache: true, ..Default::default() });
+        assert_eq!(b.store().unwrap().recent_history(10).unwrap().len(), 2);
+    });
 }
 
 #[gpui::test]
