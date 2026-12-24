@@ -5,8 +5,11 @@
 #
 # A tree's out/ is run by the next build, and any pull request can upload an artifact under any
 # name, so only the producer counts: chromium-win.yml, of this repository, on a commit of this
-# repository, started by hand. While chromium-win.yml has its temporary push trigger, a run that
-# a push to engine-win/** started counts too: only someone who can push here can start one.
+# repository, started by hand.
+# ponytail: a run that a push to engine-win/** started counts too. Before the workflow was on
+# main that was how it ran, and only someone who can push here could start one; the trees of
+# those runs are what a first dev or check chain from main goes on from. The last of them
+# expires on 2027-01-22; then the push case goes.
 set -eu
 cd "$(dirname "$0")"
 R=$1 want=$3

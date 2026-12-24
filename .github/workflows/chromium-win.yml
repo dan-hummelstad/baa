@@ -9,7 +9,7 @@
 # nothing compiled is dropped, and a run that stopped is gone on from with base_run=<its id>.
 # Do not cancel a chain to push a fix: a cancelled phase cannot pack.
 name: chromium-win
-run-name: chromium-win ${{ inputs.mode || github.ref_name }}
+run-name: chromium-win ${{ inputs.mode }}${{ inputs.budget_minutes && format(' (test, {0} min)', inputs.budget_minutes) || '' }}
 
 on:
   workflow_dispatch:
@@ -24,19 +24,13 @@ on:
       budget_minutes:
         description: "test the phase hand-off: compile only this long per phase"
         default: ""
-  # TEMPORARY, to be removed when this file is on main: GitHub offers workflow_dispatch only for a
-  # workflow on the default branch, and the port stays off main until it is approved. The branch
-  # name is the inputs (.github/win-inputs.sh). Nothing but a push to engine-win/** matches.
-  # With it goes the push case in .github/win-base-tree.sh.
-  push:
-    branches: ["engine-win/**"]
 
 permissions: {}
 
-# One chain per mode, or per engine-win branch, at a time. A waiting run is replaced by a newer
-# one, never a running one cancelled. chromium.yml's group is chromium-<mode>.
+# One chain per mode at a time. A waiting run is replaced by a newer one, never a running one
+# cancelled. chromium.yml's group is chromium-<mode>.
 concurrency:
-  group: chromium-win-${{ inputs.mode || github.ref_name }}
+  group: chromium-win-${{ inputs.mode }}
   cancel-in-progress: false
 
 jobs:
@@ -63,14 +57,10 @@ jobs:
       - name: Read the inputs
         id: inputs
         env:
-          EVENT: ${{ github.event_name }}
-          BRANCH: ${{ github.ref_name }}
           MODE: ${{ inputs.mode }}
           BASE_RUN: ${{ inputs.base_run }}
           BUDGET: ${{ inputs.budget_minutes }}
-        run: |
-          if [ "$EVENT" = push ]; then set -- push "$BRANCH"; else set -- "$EVENT" "$MODE" "$BASE_RUN" "$BUDGET"; fi
-          .github/win-inputs.sh "$@" | tee -a "$GITHUB_OUTPUT"
+        run: .github/win-inputs.sh "$MODE" "$BASE_RUN" "$BUDGET" | tee -a "$GITHUB_OUTPUT"
       - name: Pick the base tree
         id: base
         if: steps.inputs.outputs.base_run != 'none'
