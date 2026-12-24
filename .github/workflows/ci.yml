@@ -72,8 +72,6 @@ jobs:
   # The app shell on Windows, without an engine: the same checks, then the DLL that the engine's
   # exe loads. The release build is also what compiles gpui's shaders, with the SDK's fxc.exe.
   windows:
-    # A release ships macOS only, so its tag does not wait for this.
-    if: github.ref_type != 'tag'
     runs-on: windows-2022
     timeout-minutes: 60
     permissions:

@@ -4,6 +4,13 @@
 # Chromium's signer, run the privacy test on the signed app, notarise a DMG and publish a
 # GitHub Release. This workflow builds no engine and nothing here starts without the tag.
 #
+# Windows: when the tag's chromium/ tree also has a release engine from chromium-win.yml
+# (mode=release), the release carries baa-<version>-windows-x64.zip, the engine with
+# baa_shell.dll in it, to unpack and run baa.exe from. Without that engine the release is
+# macOS only, as the bump bot's are: it builds no Windows engine.
+# ponytail: a zip, with no installer and no Authenticode signature (there is no certificate),
+# so SmartScreen warns on first run. Both come with a Windows installer.
+#
 # Secrets, by name:
 #   MACOS_CERT_P12_BASE64   "Developer ID Application" certificate + private key (.p12), base64
 #   MACOS_CERT_PASSWORD     password of that .p12
@@ -52,6 +59,8 @@ jobs:
     outputs:
       run: ${{ steps.engine.outputs.run }}
       name: ${{ steps.engine.outputs.name }}
+      windows_run: ${{ steps.windows.outputs.run }}
+      windows_name: ${{ steps.windows.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +69,10 @@ jobs:
         uses: ./.github/actions/engine
         with:
           required: true
+      - id: windows
+        uses: ./.github/actions/engine
+        with:
+          platform: windows
 
   # The same checks a push to main gets, on the tagged commit: a tag on a commit that fails
   # them is not signed. (A tag the land job pushed started no ci.yml run of its own.)
@@ -218,8 +231,75 @@ jobs:
           path: netlog.json
           if-no-files-found: ignore
 
+  # Holds no secret and signs nothing, so it does not wait in the `release` environment; what it
+  # builds is published only by `publish`, after the macOS job the owner approved.
+  windows:
+    needs: [version, engine, checks]
+    if: needs.engine.outputs.windows_run != ''
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The image's git writes CRLF, which would end up in the files the crates embed.
+      - run: |
+          git config --system core.autocrlf false
+          git config --system core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Not the setup action, as for macOS: what ships links nothing a cache handed it.
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.engine.outputs.windows_name }}
+          run-id: ${{ needs.engine.outputs.windows_run }}
+          github-token: ${{ github.token }}
+          path: engine-zip
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.engine.outputs.windows_name }}.sha256
+          run-id: ${{ needs.engine.outputs.windows_run }}
+          github-token: ${{ github.token }}
+          path: engine-zip
+      - name: Unpack engine, add the Rust DLL
+        run: |
+          set -eu
+          (cd engine-zip && sha256sum -c engine.zip.sha256)
+          7z x -bso0 -bsp0 -oengine engine-zip/engine.zip
+          cargo bundle --release --engine engine
+      - name: Rust crate notices
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked --features cli
+          # about.toml's targets are the Mac's.
+          cargo about generate --target x86_64-pc-windows-msvc about.hbs > target/bundle/baa/rust-credits.html
+      - name: Package
+        env:
+          VER: ${{ needs.version.outputs.version }}
+        run: |
+          set -eu
+          cd target/bundle/baa
+          for f in baa.exe baa_shell.dll chrome.dll engine.json; do
+            [ -f "$f" ] || { echo "::error::the bundle has no $f"; exit 1; }
+          done
+          powershell -NoProfile -Command "(Get-Item baa.exe).VersionInfo | Format-List ProductName, ProductVersion"
+          Z="$GITHUB_WORKSPACE/baa-$VER-windows-x64.zip"
+          # Under a baa folder, so that unpacking beside other files makes one directory.
+          (cd .. && 7z a -tzip -mx=9 -bso0 -bsp0 "$Z" baa)
+          (cd "$GITHUB_WORKSPACE" && sha256sum "baa-$VER-windows-x64.zip" | tee "baa-$VER-windows-x64.zip.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            baa-*.zip
+            baa-*.zip.sha256
+          if-no-files-found: error
+
   publish:
-    needs: [version, macos]
+    needs: [version, macos, windows]
+    # A release without a Windows engine skips `windows`; a failed one stops the release.
+    if: ${{ !cancelled() && needs.macos.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -227,6 +307,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos
+          path: dist
+      - if: needs.windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
           path: dist
       - name: Release
         env:
@@ -239,6 +324,8 @@ jobs:
           # ponytail: GitHub Release only; mirroring to baa.me/dl (§13) waits until baa.me hosts anything.
           # Releases are immutable once published (repository setting, 2026-11-22): a draft takes
           # the files, and publishing is the last step.
-          gh release create "$GITHUB_REF_NAME" dist/baa-*.dmg dist/engine/engine.json dist/appcast.xml --repo "$GITHUB_REPOSITORY" \
+          # dist/baa-*.zip* is there only when `windows` ran.
+          shopt -s nullglob
+          gh release create "$GITHUB_REF_NAME" dist/baa-*.dmg dist/baa-*.zip dist/baa-*.zip.sha256 dist/engine/engine.json dist/appcast.xml --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "baa $VER" --notes "$notes" --generate-notes
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

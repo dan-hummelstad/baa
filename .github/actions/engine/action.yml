@@ -1,12 +1,16 @@
-# Finds the release engine (baa-engine-<key>) built from this checkout's chromium/
-# build inputs (engine-key.sh). Any run can upload
+# Finds the release engine built from this checkout's chromium/ build inputs: for macOS
+# baa-engine-<key> (engine-key.sh, made by chromium.yml), for Windows baa-win-engine-<key>
+# (engine-key-win.sh, made by chromium-win.yml). Any run can upload
 # an artifact by that name (a fork PR's ci.yml too), so only one whose run passes
-# trusted.sh (a chromium.yml workflow_dispatch in this repo) and that also holds
+# trusted.sh (a workflow_dispatch of that workflow in this repo) and that also holds
 # the <name>.sha256 the producer records counts. Empty `run` when none does,
 # or a failure with `required: true`. Needs a checkout first.
 name: engine
 description: Find the trusted baa-engine artifact for this commit's engine key
 inputs:
+  platform:
+    description: macos or windows
+    default: macos
   required:
     description: fail instead of returning an empty run when no trusted engine exists
     default: "false"
@@ -28,26 +32,33 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         REQUIRED: ${{ inputs.required }}
+        PLATFORM: ${{ inputs.platform }}
         TRUSTED: ${{ github.action_path }}/trusted.sh
       run: |
         set -eu
-        T=$(.github/engine-key.sh)
+        case $PLATFORM in
+          macos)
+            T=$(.github/engine-key.sh) workflow=chromium.yml
+            # ponytail: the second name is the key engines had before 2026-11-22, the tree hash of all
+            # of chromium/. The last of those expires (90 days) in February 2027; then it goes.
+            names="baa-engine-$T baa-engine-$(git rev-parse HEAD:chromium)" ;;
+          windows) T=$(.github/engine-key-win.sh) workflow=chromium-win.yml names="baa-win-engine-$T" ;;
+          *) echo "::error::platform is macos or windows, not $PLATFORM"; exit 1 ;;
+        esac
         run= rejected=
-        # ponytail: the second name is the key engines had before 2026-11-22, the tree hash of all
-        # of chromium/. The last of those expires (90 days) in February 2027; then it goes.
-        for N in "baa-engine-$T" "baa-engine-$(git rev-parse HEAD:chromium)"; do
+        for N in $names; do
           for r in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$N&per_page=100" \
               -q '.artifacts[] | select(.expired | not) | .workflow_run.id' | sort -run); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r" | "$TRUSTED" "$GITHUB_REPOSITORY" &&
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r" | "$TRUSTED" "$GITHUB_REPOSITORY" "$workflow" &&
               [ -n "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts?name=$N.sha256" -q '.artifacts[] | select(.expired | not) | .id')" ]; then
               run=$r; break 2
             fi
             rejected="$rejected $r"
           done
         done
-        [ -z "$rejected" ] || echo "::warning::ignored engines from runs that are not a chromium.yml workflow_dispatch in $GITHUB_REPOSITORY with a recorded checksum:$rejected"
+        [ -z "$rejected" ] || echo "::warning::ignored engines from runs that are not a $workflow workflow_dispatch in $GITHUB_REPOSITORY with a recorded checksum:$rejected"
         if [ -z "$run" ] && [ "$REQUIRED" = true ]; then
-          echo "::error::no trusted engine for engine key $T; run: gh workflow run chromium.yml -f mode=release --ref $GITHUB_REF_NAME, then re-run this workflow"
+          echo "::error::no trusted engine for engine key $T; run: gh workflow run $workflow -f mode=release --ref $GITHUB_REF_NAME, then re-run this workflow"
           exit 1
         fi
         {
