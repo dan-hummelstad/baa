@@ -24,7 +24,7 @@ motion, on baa's own Chromium build.
   brightness, contrast, sepia, grayscale, font and text stroke, the four theme generation modes,
   settings per site and lists of sites to always or never recolour. Limits for now: the page's
   main frame only, and not a page whose content security policy forbids inline styles.
-- Targets: macOS (Apple silicon). Windows (x64) is being ported ("Windows" under Build), through the same `//baa`. The patch set
+- Targets: macOS (Apple silicon), and Windows (x64) through the same `//baa` ("Windows" under Build; it starts and shows pages, and little else has been tried). The patch set
   (ungoogled-chromium's, Helium's privacy core, baa's) is baa's own. A bot follows every
   Chrome stable build, new milestones included, and builds it by itself; it asks for a hand only when
   a patch stops applying or the build fails.
@@ -210,8 +210,10 @@ not survive that move, so sign in to sites once more.
 
 ### Windows
 
-The port is under way: there is no Windows release, and nobody has run baa on Windows yet. CI
-compiles, lints and tests the Rust code there (`ci.yml`, job `windows`).
+baa starts on Windows, draws its window and shows pages (first run 2026-12-24, on a `dev`
+engine); most of the rest has not been tried there yet. CI compiles, lints and tests the Rust code
+(`ci.yml`, job `windows`), `chromium-win.yml` builds the engine, and a release carries a Windows
+zip when its commit has a Windows release engine ("Release" below).
 
 On Windows the process is the engine's own `chrome.exe`, renamed `baa.exe`: Chromium's sandbox
 starts child processes only from the exe that has the sandbox's broker in it. The Rust app is a
@@ -221,7 +223,8 @@ engine's files and that DLL.
 You need Rust, and Visual Studio 2022 (or its Build Tools) with "Desktop development with C++" and
 a Windows SDK; a release build runs the SDK's `fxc.exe`. Set `git config core.autocrlf false` in
 the clone. For an engine, unpack the `engine.zip` of a `chromium-win.yml` run, after you check it
-against its `engine.zip.sha256`, into `target\engine`. Then:
+against its `engine.zip.sha256`, into `target\engine`; its `engine.json` names the `baa.h` ABI,
+which must be the checkout's. Then:
 
 ```sh
 cargo bundle --run                                      # target\bundle\baa\baa.exe
@@ -244,14 +247,15 @@ offers as the default, which takes an installer.
 
 ## CI
 
-Five workflows in `.github/workflows`. The rules behind them, and every way an engine build has
+Six workflows in `.github/workflows`. The rules behind them, and every way an engine build has
 lost work with what now prevents it, are in `PLAN-ci-testing.md`.
 
 | Workflow | What it is | Starts by itself on | Start it by hand |
 |---|---|---|---|
-| `ci.yml` | the checks: `lint`, `test`, `windows` and `privacy` side by side; about 5 minutes without `windows`, which a release tag skips | a push to `main`, a pull request, every release | `gh workflow run ci.yml --ref <branch>` |
+| `ci.yml` | the checks: `lint`, `test`, `windows` and `privacy` side by side; about 5 minutes without `windows` | a push to `main`, a pull request, every release | `gh workflow run ci.yml --ref <branch>` |
 | `harness.yml` | the engine tests (above), 25 minutes; nothing waits for it | a push to `main` that changes `chromium/`, `crates/baa-chromium`, `vendor/gpui_apple`, `Cargo.lock` or the harness's own workflow files; a finished release engine build | `gh workflow run harness.yml --ref <branch>` |
 | `chromium.yml` | the engine build: up to 12 chained phases of about 4.75 h each | never a push; the Chromium bump starts one | `gh workflow run chromium.yml --ref <branch> -f mode=release` (or `mode=dev`) |
+| `chromium-win.yml` | the Windows engine build, in the same chained phases on `windows-2022`: `check` compiles `//baa` and the patched files only, `dev` is the component build, `release` the official one | never; the Chromium bump builds no Windows engine | `gh workflow run chromium-win.yml -f mode=release` (or `check`, `dev`) |
 | `chromium-bump.yml` | every new Chrome stable build, any milestone, goes on a `bot/chromium-*` branch, is built, lands and is released | every six hours | `gh workflow run chromium-bump.yml` |
 | `release.yml` | signs and publishes ("Release" below) | a `v*` tag | push the tag |
 
@@ -298,6 +302,14 @@ release fails in its first step when any of these seven secrets is missing; ther
 release: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `MACOS_SIGN_IDENTITY`, `APPLE_ID`,
 `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD`, `SPARKLE_ED_PRIVATE_KEY`.
 
+A release also carries `baa-X.Y.Z-windows-x64.zip` (with its `.sha256`) when the tagged commit
+has a Windows release engine: `baa-win-engine-<key>`, built by `gh workflow run chromium-win.yml
+-f mode=release`. The `windows` job unpacks that engine, adds `baa_shell.dll` and zips the
+folder; unpack it anywhere and run `baa.exe`. Without the engine the release is macOS only, and
+the Chromium bump's releases are: build the Windows engine on the commit before tagging it by
+hand. The zip is not code-signed (there is no certificate), so Windows SmartScreen warns on its
+first run, and it does not update itself.
+
 The secrets live in the `release` environment, which has a required reviewer and can only be
 asked for from a `v*` tag, and only the `macos` job uses it. A published release is immutable
 (repository setting): its files and its tag cannot be changed afterwards, so a bad release is
@@ -306,7 +318,8 @@ anything is signed or published. That job compiles the Rust binary from nothing:
 compiler output from a cache.
 
 CI trusts an artifact by the run that made it, never by its name: only a `workflow_dispatch` of
-`chromium.yml` in this repository with a recorded `.sha256` counts (`.github/actions/engine/trusted.sh`).
+`chromium.yml` (for the Windows engine, `chromium-win.yml`) in this repository with a recorded
+`.sha256` counts (`.github/actions/engine/trusted.sh`).
 `ci.yml` runs on fork pull requests with no token permissions beyond what each job declares. The
 repository setting Settings → Actions → General → "Require approval for all outside collaborators"
 is on, so a fork's workflow changes do not run until a maintainer approves them.
