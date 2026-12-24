@@ -533,3 +533,55 @@ fn a_drag_over_the_sidebar_brings_the_shelf_up(cx: &mut TestAppContext) {
     drag(link(true), cx);
     assert_eq!(shelf(&b, cx)[0].page, "https://b.example/times");
 }
+
+/// Lets the springs come to rest.
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..30 {
+        cx.executor().advance_clock(std::time::Duration::from_millis(33));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_drag_at_the_edge_brings_a_hidden_sidebar_out(cx: &mut TestAppContext) {
+    use gpui::{point, px, ExternalPaths, FileDropEvent};
+    let (b, cx) = browser(cx);
+    walked(&b, cx);
+    cx.dispatch_action(ToggleSidebar);
+    settle(cx);
+    let out = |cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.reveal_hovered());
+    let reach = |cx: &mut VisualTestContext| b.read_with(cx, |b, _| b.shelf_drop_width());
+    assert!(!out(cx));
+    assert_eq!(reach(cx), 20.);
+
+    let drag = |dragged: Dragged, cx: &mut VisualTestContext| {
+        b.update_in(cx, |b, _, cx| b.on_dragged(dragged, cx));
+        settle(cx);
+    };
+    drag(Dragged::Over(true), cx);
+    assert!(out(cx) && cx.debug_bounds("shelf-well").is_some());
+    assert!(reach(cx) > 200., "the whole card takes the drop");
+    drag(Dragged::Over(false), cx);
+    assert!(!out(cx));
+    assert_eq!(reach(cx), 20.);
+
+    drag(Dragged::Over(true), cx);
+    drag(Dragged::Put { thing: Thing::Text("Two nights".into()), title: String::new(), own: true }, cx);
+    assert!(!out(cx), "it goes again after the drop");
+    assert_eq!(shelf(&b, cx).len(), 1);
+
+    // Files are gpui's own drags.
+    let at = |x: f32| point(px(x), px(300.));
+    cx.simulate_event(FileDropEvent::Entered { position: at(3.), paths: ExternalPaths(vec!["/tmp/plan.pdf".into()].into()) });
+    settle(cx);
+    assert!(out(cx));
+    cx.simulate_event(FileDropEvent::Pending { position: at(120.) });
+    settle(cx);
+    assert!(cx.debug_bounds("shelf-well").is_some());
+    cx.simulate_event(FileDropEvent::Submit { position: at(120.) });
+    cx.simulate_event(FileDropEvent::Exited);
+    settle(cx);
+    assert_eq!(shelf(&b, cx)[0].thing, Thing::File("/tmp/plan.pdf".into()));
+    assert!(!out(cx));
+}

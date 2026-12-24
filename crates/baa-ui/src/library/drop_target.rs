@@ -11,7 +11,7 @@ use objc2::{
     extern_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, NSObject},
-    AnyThread, DefinedClass,
+    AnyThread, DefinedClass, Message,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -197,13 +197,14 @@ fn read(from: &AnyObject, own: bool) -> Option<Dragged> {
     Some(Dragged::Put { thing, title, own })
 }
 
-pub(crate) struct DropTarget(Retained<DropView>);
+pub(crate) struct DropTarget {
+    view: Retained<DropView>,
+    gpui_view: Retained<AnyObject>,
+}
 
 impl DropTarget {
     /// Under gpui's view, as the pages are: AppKit asks the topmost view that takes the type, and
     /// the mouse stays gpui's.
-    // ponytail: a page opened later lies above it where the sidebar floats over the page, so
-    // a drop there is the page's. Put it back on top while the sidebar floats if that matters.
     pub(crate) fn new(window: &Window, tell: UnboundedSender<Dragged>) -> Option<Self> {
         let Ok(RawWindowHandle::AppKit(handle)) = HasWindowHandle::window_handle(window).map(|h| h.as_raw()) else {
             return None;
@@ -224,25 +225,44 @@ impl DropTarget {
             }
             let _: () = msg_send![&*view, registerForDraggedTypes: &*types];
             let _: () = msg_send![&*content, addSubview: &*view, positioned: NS_WINDOW_BELOW, relativeTo: gpui_view];
-            Some(Self(view))
+            Some(Self { view, gpui_view: gpui_view.retain() })
         }
     }
 
-    /// Over `bounds`, in gpui's window coordinates.
-    pub(crate) fn place(&self, bounds: Bounds<Pixels>) {
+    /// Above the pages opened since, where it lies over them.
+    fn raise(&self, content: &AnyObject) {
+        unsafe {
+            let views: Retained<AnyObject> = msg_send![content, subviews];
+            let at: usize = msg_send![&*views, indexOfObject: &*self.gpui_view];
+            let count: usize = msg_send![&*views, count];
+            if at == 0 || at >= count {
+                return;
+            }
+            let top: Retained<AnyObject> = msg_send![&*views, objectAtIndex: at - 1];
+            if !std::ptr::addr_eq(&*top, &*self.view) {
+                let _: () = msg_send![content, addSubview: &*self.view, positioned: NS_WINDOW_BELOW, relativeTo: &*self.gpui_view];
+            }
+        }
+    }
+
+    /// Over `bounds`, in gpui's window coordinates; `over_page` where a page is there too.
+    pub(crate) fn place(&self, bounds: Bounds<Pixels>, over_page: bool) {
         let px = |p: Pixels| f32::from(p) as f64;
         unsafe {
-            let content: Option<Retained<AnyObject>> = msg_send![&*self.0, superview];
+            let content: Option<Retained<AnyObject>> = msg_send![&*self.view, superview];
             let Some(content) = content else { return };
+            if over_page {
+                self.raise(&content);
+            }
             // The content view is not flipped: y grows upwards.
             let whole: Rect = msg_send![&*content, bounds];
             let at = Rect {
                 origin: Point(px(bounds.origin.x), whole.size.1 - px(bounds.bottom())),
                 size: Point(px(bounds.size.width), px(bounds.size.height)),
             };
-            let was: Rect = msg_send![&*self.0, frame];
+            let was: Rect = msg_send![&*self.view, frame];
             if was != at {
-                let _: () = msg_send![&*self.0, setFrame: at];
+                let _: () = msg_send![&*self.view, setFrame: at];
             }
         }
     }
@@ -250,7 +270,7 @@ impl DropTarget {
 
 impl Drop for DropTarget {
     fn drop(&mut self) {
-        unsafe { msg_send![&*self.0, removeFromSuperview] }
+        unsafe { msg_send![&*self.view, removeFromSuperview] }
     }
 }
 
@@ -316,18 +336,32 @@ mod tests {
         let _: () = unsafe { msg_send![&*content, addSubview: &*gpui_view] };
         let (tell, mut told) = futures::channel::mpsc::unbounded();
         let target = DropTarget::below(&gpui_view, tell).unwrap();
-        target.place(Bounds::new(point(px(0.), px(10.)), size(px(240.), px(580.))));
-        let frame: Rect = unsafe { msg_send![&*target.0, frame] };
+        target.place(Bounds::new(point(px(0.), px(10.)), size(px(240.), px(580.))), false);
+        let frame: Rect = unsafe { msg_send![&*target.view, frame] };
         assert!(frame == Rect { origin: Point(0., 10.), size: Point(240., 580.) });
+
+        // A page opened since lies over it, until the sidebar floats over the page.
+        let page = view(800., 600.);
+        let _: () = unsafe { msg_send![&*content, addSubview: &*page, positioned: NS_WINDOW_BELOW, relativeTo: &*gpui_view] };
+        let on_top = || {
+            let views: Retained<AnyObject> = unsafe { msg_send![&*content, subviews] };
+            let top: Retained<AnyObject> = unsafe { msg_send![&*views, objectAtIndex: 1usize] };
+            std::ptr::addr_eq(&*top, &*target.view)
+        };
+        let edge = Bounds::new(point(px(0.), px(0.)), size(px(20.), px(600.)));
+        target.place(edge, false);
+        assert!(!on_top());
+        target.place(edge, true);
+        assert!(on_top());
 
         let board = board(&[(TEXT, "Two nights minimum")]);
         let info = Info::alloc().set_ivars(board.clone());
         let info: Retained<Info> = unsafe { msg_send![super(info), init] };
-        let entered: usize = unsafe { msg_send![&*target.0, draggingEntered: &*info] };
-        let updated: usize = unsafe { msg_send![&*target.0, draggingUpdated: &*info] };
-        let _: () = unsafe { msg_send![&*target.0, draggingExited: &*info] };
-        let taken: bool = unsafe { msg_send![&*target.0, performDragOperation: &*info] };
-        let _: () = unsafe { msg_send![&*target.0, concludeDragOperation: &*info] };
+        let entered: usize = unsafe { msg_send![&*target.view, draggingEntered: &*info] };
+        let updated: usize = unsafe { msg_send![&*target.view, draggingUpdated: &*info] };
+        let _: () = unsafe { msg_send![&*target.view, draggingExited: &*info] };
+        let taken: bool = unsafe { msg_send![&*target.view, performDragOperation: &*info] };
+        let _: () = unsafe { msg_send![&*target.view, concludeDragOperation: &*info] };
         assert_eq!((entered, updated, taken), (COPY, COPY, true));
         let _: () = unsafe { msg_send![&*board, releaseGlobally] };
         let said: Vec<_> = std::iter::from_fn(|| told.try_recv().ok()).collect();
@@ -337,7 +371,7 @@ mod tests {
         drop(target);
         let left: Retained<AnyObject> = unsafe { msg_send![&*content, subviews] };
         let left: usize = unsafe { msg_send![&*left, count] };
-        assert_eq!(left, 1, "gone with the sidebar");
+        assert_eq!(left, 2, "gone with the sidebar");
     }
 
     #[test]

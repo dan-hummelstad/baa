@@ -539,7 +539,7 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    pub(super) fn set_reveal(&mut self, hovered: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_reveal(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.reveal_hover = hovered;
         if self.reveal_hovered() {
             self.reveal.set_target(1.0);
@@ -557,6 +557,16 @@ impl<H: WebHost> Browser<H> {
             .ok();
         })
         .detach();
+    }
+
+    /// How far in from the window's edge a drag is over the sidebar, or brings it out.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn shelf_drop_width(&self) -> f32 {
+        match (self.docked(), self.reveal_hover) {
+            (true, _) => self.sidebar_w.value().max(0.),
+            (false, true) => INSET + self.reveal_w.value(),
+            (false, false) => REVEAL_DRAG_EDGE,
+        }
     }
 
     /// The collapsed sidebar: an edge hot zone, and the sidebar as a floating card

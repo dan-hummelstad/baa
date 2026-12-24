@@ -328,6 +328,10 @@ impl<H: WebHost> Browser<H> {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn on_dragged(&mut self, dragged: Dragged, cx: &mut Context<Self>) {
         self.shelf.over = matches!(dragged, Dragged::Over(true));
+        // gpui hears no mouse during the drag, so nothing else brings a hidden sidebar out.
+        if !self.docked() {
+            self.set_reveal(self.shelf.over, cx);
+        }
         cx.notify();
         let Dragged::Put { thing, title, own } = dragged else { return };
         let from = self.active_tab().filter(|_| own).and_then(|t| self.tab_source(t)).unwrap_or_default();
@@ -336,8 +340,8 @@ impl<H: WebHost> Browser<H> {
 
     /// Each frame. `shown`: there is a sidebar to drop on.
     pub(crate) fn track_shelf_drags(&mut self, shown: bool, window: &Window, cx: &mut Context<Self>) {
-        if !cx.has_active_drag() {
-            self.shelf.files_over = false;
+        if !cx.has_active_drag() && std::mem::take(&mut self.shelf.files_over) && !self.docked() {
+            self.set_reveal(false, cx);
         }
         #[cfg(target_os = "macos")]
         if !shown || self.shelf_store().is_none() {
@@ -361,14 +365,25 @@ impl<H: WebHost> Browser<H> {
         let _ = (shown, window);
     }
 
-    /// The whole sidebar takes what is dragged onto it.
-    pub(crate) fn shelf_drop_area(&self, sidebar: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+    /// Where a drag that is not files is the Shelf's: the sidebar, and while that is hidden the
+    /// window's edge it comes out of.
+    pub(crate) fn shelf_drop_edge(&self) -> Option<impl IntoElement> {
         #[cfg(target_os = "macos")]
-        let sidebar = sidebar.children(self.shelf.drop_target.clone().map(|target| {
-            gpui::canvas(move |bounds, window, _| target.place(bounds.intersect(&window.content_mask().bounds)), |_, _, _, _| {})
+        return self.shelf.drop_target.clone().map(|target| {
+            let (w, over_page) = (self.shelf_drop_width(), !self.docked() && self.peek.is_none());
+            gpui::canvas(move |bounds, _, _| target.place(bounds, over_page), |_, _, _, _| {})
                 .absolute()
-                .inset_0()
-        }));
+                .top_0()
+                .bottom_0()
+                .w(px(w))
+                .map(|d| if self.side() == baa_model::SidebarSide::Right { d.right_0() } else { d.left_0() })
+        });
+        #[cfg(not(target_os = "macos"))]
+        None::<gpui::Div>
+    }
+
+    /// The whole sidebar takes files.
+    pub(crate) fn shelf_drop_area(&self, sidebar: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
         sidebar
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
                 let over = e.bounds.contains(&e.event.position) && this.shelf_store().is_some();

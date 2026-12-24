@@ -91,6 +91,10 @@ const PEEK_RADIUS: f32 = 12.0;
 /// revealed card lingers after the pointer leaves: about the moment it does,
 /// with a frame or two of grace for crossing from the edge onto the card.
 const REVEAL_EDGE: f32 = 8.0;
+/// The same for a drag, which is asked about only a few times on its way: a quick one would
+/// pass over the pointer's zone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const REVEAL_DRAG_EDGE: f32 = 20.0;
 /// How far past the revealed card the pointer may stray before it closes.
 const REVEAL_SLACK: f32 = 24.0;
 const REVEAL_LINGER: std::time::Duration = std::time::Duration::from_millis(40);
@@ -1551,7 +1555,7 @@ impl<H: WebHost> Render for Browser<H> {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(sidebar));
-        let sidebar = self.shelf_drop_area(sidebar.relative(), cx).into_any_element();
+        let sidebar = self.shelf_drop_area(sidebar, cx).into_any_element();
         // A prompt is about the page, so it never shows over a map, nor under one. A trail that is
         // gone (forgotten, cleared) has none.
         if self.trails.map.is_some() && (self.prompt_shown() || self.open_trail().is_none()) {
@@ -1643,6 +1647,7 @@ impl<H: WebHost> Render for Browser<H> {
                     .child(div().flex_1().min_w_0().h_full().flex().flex_col().child(header).child(page)),
             )
             .children(reveal.into_iter().flatten())
+            .children(self.shelf_drop_edge())
             .children(peek)
             .children(hover_card)
             .children(bar)
