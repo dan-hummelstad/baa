@@ -1490,10 +1490,11 @@ impl<H: WebHost> Render for Browser<H> {
             self.lights = Some(lights);
             move_lights(window, lights);
         }
-        if let Some(onboarding) = &self.onboarding {
-            return div().size_full().child(onboarding.clone());
-        }
         let theme = self.theme();
+        let strip = crate::sidebar::title_strip(&self.window_title, &theme, window);
+        if let Some(onboarding) = &self.onboarding {
+            return div().size_full().relative().child(onboarding.clone()).children(strip);
+        }
         let card = !self.docked() && (self.reveal.value() > 0.001 || self.reveal_hovered());
         let sidebar = self.render_sidebar(&theme, window, cx);
         // The sidebar runs the window's full height: on the left it starts with the traffic
@@ -1541,11 +1542,7 @@ impl<H: WebHost> Render for Browser<H> {
         };
         self.tick_glow(window, cx);
         self.sync_top_color(window, cx);
-        // Windows' caption buttons are at the window's top right, whatever is under them there.
-        let beside = if right { docked_w } else { INSET };
-        let header = self.render_header(&theme, controls, (crate::sidebar::CAPTION_W - beside).max(0.), cx);
-        let caption_theme = if right && self.docked() { theme } else { self.page_bar(&theme, cx).map_or(theme, |bar| bar.theme) };
-        let caption = crate::sidebar::caption_buttons(&caption_theme, window);
+        let header = self.render_header(&theme, controls, cx);
         let root = div()
             .key_context("Browser")
             .track_focus(&self.focus)
@@ -1581,6 +1578,7 @@ impl<H: WebHost> Render for Browser<H> {
                     .min_h_0()
                     .flex()
                     .when(right, |d| d.flex_row_reverse())
+                    .pt(px(crate::sidebar::CAPTION_H))
                     .pb(px(INSET))
                     .when(right, |d| d.pl(px(INSET)).pr(px(edge)))
                     .when(!right, |d| d.pr(px(INSET)).pl(px(edge)))
@@ -1605,7 +1603,7 @@ impl<H: WebHost> Render for Browser<H> {
             .children(self.space_picker.as_ref().map(|p| p.render()))
             .children(self.render_agent_ask(&theme, cx))
             .children(self.render_tosses(&theme, cx))
-            .children(caption);
+            .children(strip);
         let has_field = self.input_field().is_some();
         let root = input::wire(root, &self.input_focus, has_field, window, cx, Self::input_field, Self::on_input_key);
         let has_field = self.library.is_some();

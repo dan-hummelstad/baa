@@ -136,11 +136,10 @@ impl Render for Tip {
 
 impl<H: WebHost> Browser<H> {
     /// The row above the page: `controls` (with that much room for the traffic lights) at the
-    /// left, then the address, extensions at the right, and `caption` left empty beyond them for
-    /// Windows' caption buttons. Empty space drags the window.
+    /// left, then the address, and extensions at the right. Empty space drags the window.
     /// With a page colour the bar is the top of the page's card: its fill, the card's corners
     /// above, a hairline below. Nothing in it moves when the colour comes or goes.
-    pub(super) fn render_header(&self, theme: &Theme, controls: Option<f32>, caption: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_header(&self, theme: &Theme, controls: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = self.page_bar(theme, cx);
         let card = bar.map(|bar| {
             div()
@@ -167,7 +166,7 @@ impl<H: WebHost> Browser<H> {
             // The page column starts INSET in: the controls start 16 from the window edge.
             // Without them the field sits as far inside the card's edge as at the right (Dia).
             .pl(px(if controls.is_some() { 16. - INSET } else { FIELD_INSET }))
-            .pr(px(FIELD_INSET + caption))
+            .pr(px(FIELD_INSET))
             .flex()
             .items_center()
             .gap(px(FIELD_INSET))

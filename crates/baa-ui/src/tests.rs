@@ -430,7 +430,7 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
     cx.run_until_parked();
     let toolbar = cx.debug_bounds("toolbar").expect("the sidebar brings the toolbar");
     let header = cx.debug_bounds("header").expect("the URL row stays, above the page");
-    assert_eq!(f32::from(toolbar.top()), 0., "the sidebar starts at the window's top");
+    assert_eq!(f32::from(toolbar.top()), crate::sidebar::CAPTION_H, "the sidebar starts at the window's top, or under Windows' title strip");
     assert!(header.left() >= toolbar.right(), "the URL row is over the page, not the sidebar");
     assert_eq!(b.read_with(cx, |b, _| b.lights), Some((16., crate::browser::LIGHTS_TOP)), "in the sidebar's top row, where launch put them");
 
@@ -456,14 +456,15 @@ fn a_left_sidebar_runs_the_full_height_with_the_traffic_lights(cx: &mut TestAppC
 
 #[cfg(target_os = "windows")]
 #[gpui::test]
-fn the_caption_buttons_stay_clear_of_the_header(cx: &mut TestAppContext) {
+fn the_title_strip_is_above_the_sidebar_and_the_page(cx: &mut TestAppContext) {
     let (_b, cx) = browser(cx);
     cx.run_until_parked();
-    let first = cx.debug_bounds("caption-minimize").expect("minimize is drawn").left();
-    let (last, header) = (cx.debug_bounds("caption-close").unwrap(), cx.debug_bounds("header").unwrap());
-    assert!(last.right() >= header.right(), "in the window's corner");
-    let address = cx.debug_bounds("address-host").map_or(header.left(), |a| a.right());
-    assert!(address <= first, "{address:?} runs under {first:?}");
+    let (strip, close) = (cx.debug_bounds("title-strip").expect("the strip is drawn"), cx.debug_bounds("caption-close").unwrap());
+    assert_eq!(close.right(), strip.right(), "close is in the window's corner");
+    for under in ["toolbar", "header"] {
+        let top = cx.debug_bounds(under).unwrap().top();
+        assert!(strip.bottom() <= top, "{under} starts at {top:?}, over the strip");
+    }
 }
 
 #[gpui::test]

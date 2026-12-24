@@ -391,7 +391,7 @@ fn the_bar_takes_the_pages_colour_and_fades_to_it(cx: &mut TestAppContext) {
     assert!(colour.a == 1. && (colour.r - 200. / 255.).abs() < 0.01 && (colour.g - 30. / 255.).abs() < 0.01, "{colour:?}");
     let bar = bounds(cx, "page-bar");
     assert_eq!(bounds(cx, "address"), address, "nothing moves");
-    assert!(bar.top() == px(crate::browser::INSET) && bar.bottom() == bounds(cx, "header").bottom(), "{bar:?}");
+    assert!(bar.top() == px(crate::sidebar::CAPTION_H + crate::browser::INSET) && bar.bottom() == bounds(cx, "header").bottom(), "{bar:?}");
     assert_eq!(p.read_with(cx, |p, _| p.square.get()), 1 | 2, "the page's top corners are the bar's");
     assert!(asked(&p, cx), "and asked again, to hear of the next change");
 

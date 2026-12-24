@@ -104,20 +104,23 @@ pub(crate) fn drag_strip<E: InteractiveElement>(el: E) -> E {
     }
 }
 
-/// The width of [`caption_buttons`], as Windows 11 draws them.
-pub(crate) const CAPTION_W: f32 = if MAC { 0. } else { 3. * 46. };
+/// The height of [`title_strip`]: a caption button's, as Windows 11 draws them. The window's
+/// content starts under it.
+pub(crate) const CAPTION_H: f32 = if MAC { 0. } else { 32. };
+const CAPTION_W: f32 = 46.;
 
-/// Minimize, maximize and close, for the browser window, whose titlebar baa draws. gpui tells
-/// Windows which is which, so it does the work, and shows its snap menu over maximize. Above
-/// everything else: a window can be closed whatever is open in it.
-pub(crate) fn caption_buttons(theme: &Theme, window: &Window) -> Option<Div> {
+/// Windows' title strip across the top of the browser window, whose titlebar baa draws: the
+/// title in the middle, then minimize, maximize and close. gpui tells Windows which is which,
+/// so it drags the window, does the buttons' work, and shows its snap menu over maximize.
+/// Above everything else: a window can be closed whatever is open in it.
+pub(crate) fn title_strip(title: &str, theme: &Theme, window: &Window) -> Option<Div> {
     let button = |id: &'static str, glyph: &'static str, area, hover: Hsla, ink: Hsla| {
         div()
             .id(id)
             .debug_selector(move || id.into())
             .occlude()
             .window_control_area(area)
-            .w(px(CAPTION_W / 3.))
+            .w(px(CAPTION_W))
             .h_full()
             .flex()
             .items_center()
@@ -128,19 +131,42 @@ pub(crate) fn caption_buttons(theme: &Theme, window: &Window) -> Option<Div> {
     let hover = fade(theme.ink, 0.1);
     let (max, close_red) = (if window.is_maximized() { "\u{e923}" } else { "\u{e922}" }, gpui::rgb(0xC42B1C).into());
     (!MAC).then(|| {
-        div()
+        drag_strip(div())
+            .debug_selector(|| "title-strip".into())
             .absolute()
             .top_0()
+            .left_0()
             .right_0()
-            .h(px(32.))
+            .h(px(CAPTION_H))
             .flex()
-            // On Windows 10 and 11 alike; 11's own Fluent font has the same code points.
-            .font_family("Segoe MDL2 Assets")
-            .text_size(px(10.))
-            .text_color(theme.ink)
-            .child(button("caption-minimize", "\u{e921}", WindowControlArea::Min, hover, theme.ink))
-            .child(button("caption-maximize", max, WindowControlArea::Max, hover, theme.ink))
-            .child(button("caption-close", "\u{e8bb}", WindowControlArea::Close, close_red, gpui::white()))
+            .justify_end()
+            .child(
+                // As far from the left edge as the buttons take at the right, so it is centred.
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(3. * CAPTION_W))
+                    .right(px(3. * CAPTION_W))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(12.))
+                    .text_color(theme.ink_muted)
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title.to_owned())),
+            )
+            .child(
+                div()
+                    .h_full()
+                    .flex()
+                    // On Windows 10 and 11 alike; 11's own Fluent font has the same code points.
+                    .font_family("Segoe MDL2 Assets")
+                    .text_size(px(10.))
+                    .text_color(theme.ink)
+                    .child(button("caption-minimize", "\u{e921}", WindowControlArea::Min, hover, theme.ink))
+                    .child(button("caption-maximize", max, WindowControlArea::Max, hover, theme.ink))
+                    .child(button("caption-close", "\u{e8bb}", WindowControlArea::Close, close_red, gpui::white())),
+            )
     })
 }
 

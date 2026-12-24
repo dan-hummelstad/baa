@@ -584,7 +584,7 @@ impl<H: WebHost> Browser<H> {
         let offset = INSET + (shown - 1.0) * (width + INSET * 2.0);
         let card = sidebar.map(|sidebar| {
             // On the left it runs the full height, the traffic lights in its top row (Arc).
-            edge(div().absolute().top(px(if right { HEADER_H } else { INSET })).bottom(px(INSET)), offset)
+            edge(div().absolute().top(px(crate::sidebar::CAPTION_H + if right { HEADER_H } else { INSET })).bottom(px(INSET)), offset)
                 .id("reveal-card")
                 .occlude()
                 .w(px(width))

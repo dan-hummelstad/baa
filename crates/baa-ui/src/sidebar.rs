@@ -13,7 +13,7 @@ mod window_controls;
 
 pub(crate) use drag::{DragState, DraggedFolder, DraggedTab};
 pub(crate) use hover_card::HoverCard;
-pub(crate) use window_controls::{caption_buttons, drag_strip, CAPTION_W};
+pub(crate) use window_controls::{drag_strip, title_strip, CAPTION_H};
 use flip::{flip_origin, Flip, FlipKey};
 
 use crate::theme::r;

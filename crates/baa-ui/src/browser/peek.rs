@@ -78,7 +78,7 @@ impl<H: WebHost> Browser<H> {
         (t > 0.01).then(|| {
             div()
                 .absolute()
-                .top(px(HEADER_H + 8.))
+                .top(px(crate::sidebar::CAPTION_H + HEADER_H + 8.))
                 .right(px(INSET + 12.))
                 .mt(px(-8. * (1. - t)))
                 .opacity(t.clamp(0., 1.))
@@ -377,7 +377,7 @@ impl<H: WebHost> Browser<H> {
                             // Clicks in the popup are not clicks on the backdrop.
                             .occlude()
                             .absolute()
-                            .top(px(HEADER_H + 2.))
+                            .top(px(crate::sidebar::CAPTION_H + HEADER_H + 2.))
                             .right(px(INSET))
                             .mt(px((1.0 - t) * -8.0))
                             .w(px(size.map_or(380., |s| s.0)))
