@@ -332,6 +332,8 @@ pub struct Settings {
     pub extension_updates: bool,
     pub revocation_updates: bool,
     pub dark: crate::DarkReader,
+    /// No trail is recorded until this is off again.
+    pub trails_paused: bool,
 }
 
 /// Tab groups that make themselves (PLAN-dia.md §2.7, §5.3).
@@ -446,6 +448,7 @@ impl Default for Settings {
             extension_updates: true,
             revocation_updates: true,
             dark: crate::DarkReader::default(),
+            trails_paused: false,
         }
     }
 }

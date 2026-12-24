@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Session, Settings, SpaceId};
 
+pub(crate) mod shelf;
+pub(crate) mod trails;
+
 /// One history row per URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryItem {
@@ -15,7 +18,7 @@ pub struct HistoryItem {
     pub last_visit: i64,
 }
 
-pub(crate) fn is_web(url: &str) -> bool {
+pub fn is_web(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
@@ -106,7 +109,10 @@ impl Store {
         if stored != SCHEMA {
             conn.pragma_update(None, "user_version", SCHEMA)?;
         }
-        Ok(Store { conn })
+        let store = Store { conn };
+        store.init_trails()?;
+        store.init_shelf()?;
+        Ok(store)
     }
 
     /// No stored Space → [`Session::first_run`]. An unreadable session is an error, not a
@@ -246,13 +252,17 @@ impl Store {
         self.conn.execute("DELETE FROM history WHERE url = ?1", [url]).map(drop)
     }
 
+    /// The trails go too.
     pub fn clear_history(&self) -> Result<()> {
-        self.conn.execute("DELETE FROM history", []).map(drop)
+        self.conn.execute("DELETE FROM history", [])?;
+        self.clear_trails_since(i64::MIN)
     }
 
-    /// Removes rows last visited at or after `since` (unix seconds, like the rows).
+    /// Removes rows last visited at or after `since` (unix seconds, like the rows), and the
+    /// steps of trails taken since then.
     pub fn clear_history_since(&self, since: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM history WHERE last_visit >= ?1", [since]).map(drop)
+        self.conn.execute("DELETE FROM history WHERE last_visit >= ?1", [since])?;
+        self.clear_trails_since(since)
     }
 
     /// Merges into what is there: visit counts add up, the newest visit wins, a known

@@ -14,6 +14,7 @@ mod permission;
 mod settings;
 mod store;
 mod tolerant;
+mod trail_map;
 
 pub use dark::{DarkAuto, DarkEngine, DarkMode, DarkReader, DarkTheme};
 pub use group::Entry;
@@ -26,7 +27,10 @@ pub use settings::{
 };
 pub use live::{LiveItem, LiveSource};
 pub use settings::{Env, Project};
-pub use store::{ChatRecord, DownloadRecord, HistoryItem, Store, WindowFrame};
+pub use store::shelf::{ShelfItem, Thing, SHELF_DAYS};
+pub use trail_map::{Lane, Map, Mark, Stop};
+pub use store::trails::{How, Step, Trail, Visit, TRAIL_DAYS};
+pub use store::{is_web, ChatRecord, DownloadRecord, HistoryItem, Store, WindowFrame};
 
 use serde::{Deserialize, Serialize};
 use tolerant::{known, known_or_none};
