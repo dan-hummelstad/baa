@@ -188,6 +188,7 @@ fn imported_cookies_go_one_by_one_into_a_page_that_then_closes(cx: &mut TestAppC
     assert_eq!(got.get(), Some(0), "a page that never answers does not hold the import");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn an_installed_app_has_an_icon() {
     let png = crate::app_icon("com.apple.finder").unwrap();

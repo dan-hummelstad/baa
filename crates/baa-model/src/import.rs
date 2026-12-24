@@ -313,6 +313,8 @@ pub(crate) fn test_source(dir: &Path, kind: SourceKind) -> Source {
 mod tests {
     use super::*;
 
+    // The folders are the Mac's; Windows' list has other ones, and no Arc.
+    #[cfg(not(windows))]
     #[test]
     fn a_browser_is_listed_per_profile_and_arc_once() {
         let data = std::env::temp_dir().join(format!("baa-sources-{}", std::process::id()));

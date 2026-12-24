@@ -8,7 +8,7 @@ use baa_model::{ChromeStyle, Cookies, PageScheme, SidebarSide};
 use baa_web::{ExtensionChange, WebHost};
 use gpui::{
     div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, AnyElement, Context, FocusHandle, FontWeight, Hsla,
-    KeyDownEvent, MouseButton, SharedString, Stateful, WeakEntity, Window,
+    KeyDownEvent, SharedString, Stateful, WeakEntity, Window,
 };
 
 use crate::{
@@ -550,13 +550,12 @@ impl<H: WebHost> Render for Onboarding<H> {
             .when(ascii(), |d| d.font_family(crate::theme::MONO).text_size(px(12.5)))
             .children(mid_stop(&theme, 0.))
             .child(
-                div()
+                crate::sidebar::drag_strip(div())
                     .flex_none()
                     .h(px(HEADER_H))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .on_mouse_down(MouseButton::Left, crate::sidebar::drag_or_zoom)
                     .children(dots),
             )
             .child(

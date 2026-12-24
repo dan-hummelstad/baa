@@ -7,9 +7,10 @@ mod core_host;
 use gpui::{AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Window};
 
 pub use baa_model::{import::Cookie, Account, Permission, PermissionState, ProfileId};
+#[cfg(target_os = "macos")]
+pub use core_host::app_icon;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use core_host::{
-    app_icon,
     chrome_argv,
     hide_window,
     profiles::{migrate_cef_profiles, purge_deleted_profiles, share_native_messaging_hosts},
