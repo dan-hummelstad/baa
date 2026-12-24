@@ -36,25 +36,11 @@ impl<H: WebHost> Browser<H> {
             168 => "a week".to_string(),
             h => format!("{h}h"),
         };
-        div()
-            .flex_none()
-            .mt(px(8.))
-            .h(px(33.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(r(9.))
-            .bg(fade(theme.accent, 0.12))
-            .text_size(px(12.))
-            .child(icon("hourglass", 15., theme.accent))
-            .child(div().flex_1().min_w_0().truncate().text_color(theme.ink_muted).child(format!("Tabs fold away after {after} idle")))
-            .child(
-                self.pressable(("library-archive-change", 0), Look::Text, true, theme, cx)
-                    .child("Change")
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(crate::settings::Tab::General), Some("archive"), cx))),
-            )
-            .into_any_element()
+        let change = self
+            .pressable(("library-archive-change", 0), Look::Text, true, theme, cx)
+            .child("Change")
+            .on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(crate::settings::Tab::General), Some("archive"), cx)));
+        fold_banner("hourglass", format!("Tabs fold away after {after} idle"), Some(change.into_any_element()), theme)
     }
 
     pub(super) fn archive_rows(&self, library: &Library, tabs: &[&baa_model::Tab], focused: bool, theme: &Theme, cx: &mut Context<Self>) -> Vec<Row> {
@@ -84,7 +70,7 @@ impl<H: WebHost> Browser<H> {
                 .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.restore_archived_tab(id, true, window, cx)))
                 .child(self.more_button(("library-tab-more", id.0), key, MenuKind::ArchivedTab(id), theme, cx).opacity(shown));
             let row = self.with_menu(row, key, MenuKind::ArchivedTab(id), cx);
-            rows.push((at, Row { group: ago(now, at), el: row.into_any_element(), counted: true, hl }));
+            rows.push((at, Row::new(ago(now, at), row.into_any_element(), hl)));
         }
         rows.extend(self.leaving_rows(library, now, theme));
         rows.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

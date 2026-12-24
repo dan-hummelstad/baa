@@ -15,6 +15,7 @@ use crate::{
 const PASSWORDS_APP: &str = "/System/Applications/Passwords.app";
 
 /// Archive choices, in hours (0 = never).
+const SHELF_DAYS: [(u32, &str); 4] = [(1, "A day"), (7, "A week"), (30, "A month"), (0, "Never")];
 const ARCHIVE_AFTER: [(u32, &str); 4] = [(12, "12 hours"), (24, "A day"), (24 * 7, "A week"), (0, "Never")];
 
 /// Where `keymap.json` lives, set by the app shell.
@@ -101,6 +102,11 @@ impl<H: WebHost> SettingsView<H> {
                 "archive",
                 "Pinned tabs and favourites are never archived.",
                 self.segments("pref-archive", labels(&ARCHIVE_AFTER), s.archive_after_hours, |v, s| s.archive_after_hours = v, cx),
+            ),
+            self.row(
+                "shelf",
+                "What you keep stays.",
+                self.segments("pref-shelf", labels(&SHELF_DAYS), s.shelf_days, |v, s| s.shelf_days = v, cx),
             ),
             self.section("Links"),
             self.row(
@@ -668,7 +674,8 @@ fn shortcuts() -> Vec<(&'static str, Box<dyn gpui::Action>)> {
         ("Split view", Box::new(SplitView)),
         ("Responsive view", Box::new(ResponsiveView)),
         ("Downloads", Box::new(ShowDownloads)),
-        ("History", Box::new(ShowHistory)),
+        ("Trails (history)", Box::new(ShowHistory)),
+        ("Shelf", Box::new(ShowShelf)),
         ("Clear Today", Box::new(ClearToday)),
         ("Round Up tabs", Box::new(RoundUpTabs)),
         ("The Fold (last section)", Box::new(ToggleLibrary)),

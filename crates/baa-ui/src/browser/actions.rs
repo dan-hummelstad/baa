@@ -107,23 +107,14 @@ impl<H: WebHost> Browser<H> {
                 this.toggle_mute(id, cx);
             }
         }))
-        .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| {
-            match this.library.as_ref().map(|l| l.section) {
-                Some(crate::library::Section::Downloads) => this.close_library(window, cx),
-                _ => this.open_library(crate::library::Section::Downloads, window, cx),
-            }
-        }))
+        .on_action(cx.listener(|this, _: &ShowDownloads, window, cx| this.toggle_section(crate::library::Section::Downloads, window, cx)))
         .on_action(cx.listener(|this, _: &ToggleAgent, window, cx| this.toggle_agent_panel(window, cx)))
         .on_action(cx.listener(|this, _: &ToggleLibrary, window, cx| this.toggle_library(window, cx)))
-        .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.open_bar(Mode::History, window, cx)))
+        .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.toggle_section(crate::library::Section::Trails, window, cx)))
+        .on_action(cx.listener(|this, _: &ShowShelf, window, cx| this.toggle_section(crate::library::Section::Shelf, window, cx)))
         .on_action(cx.listener(|this, _: &ClearToday, window, cx| this.clear_today(window, cx)))
         .on_action(cx.listener(|this, _: &RoundUpTabs, window, cx| this.round_up(window, cx)))
-        .on_action(cx.listener(|this, _: &ShowArchive, window, cx| {
-            match this.library.as_ref().map(|l| l.section) {
-                Some(crate::library::Section::Archive) => this.close_library(window, cx),
-                _ => this.open_library(crate::library::Section::Archive, window, cx),
-            }
-        }))
+        .on_action(cx.listener(|this, _: &ShowArchive, window, cx| this.toggle_section(crate::library::Section::Archive, window, cx)))
         .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings_at(None, None, cx)))
         .on_action(cx.listener(|this, _: &ManageExtensions, window, cx| { this.open_own_page("baa://extensions", window, cx); }))
         .on_action(cx.listener(|this, _: &KeyboardShortcuts, _, cx| this.open_settings_at(Some(crate::settings::Tab::Keyboard), None, cx)))

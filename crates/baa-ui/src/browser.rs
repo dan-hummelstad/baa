@@ -33,6 +33,7 @@ pub(crate) mod windows;
 mod nav;
 mod swipe;
 mod toss;
+pub(crate) mod trails;
 pub(crate) mod menus;
 mod spaces;
 mod actions;
@@ -64,8 +65,9 @@ mod tests_toss;
 #[cfg(test)]
 mod tests_m3_page;
 pub(crate) use header::{AddressGeometry, Tip, FIELD_RADIUS};
+pub(crate) use header::clean_title;
 #[cfg(test)]
-pub(crate) use header::{address_parts, clean_title, AddressState};
+pub(crate) use header::{address_parts, AddressState};
 #[cfg(test)]
 pub(crate) use top_color::{parse_colour, SCRIPT as TOP_COLOR_SCRIPT};
 pub(crate) use nav::HistoryMenu;
@@ -126,6 +128,15 @@ pub(crate) enum MenuKind {
     ArchivedTab(TabId),
     /// The Library's Downloads filter.
     LibraryFilter,
+    Trail(i64),
+    /// A page on a trail.
+    Visit(i64),
+    /// The address of one from before the trails.
+    OlderPage(String),
+    TrailSpaces,
+    TrailsForget,
+    ShelfItem(i64),
+    ShelfFilter,
     Folder(FolderId),
     Sidebar,
     /// The Space's name at the top of the sidebar.
@@ -144,7 +155,7 @@ pub struct Browser<H: WebHost> {
     pub(crate) host: std::rc::Rc<H>,
     /// `None` after an unreadable session (run on a fresh one without overwriting the file)
     /// and in an incognito window, which keeps nothing.
-    store: Option<std::rc::Rc<Store>>,
+    pub(crate) store: Option<std::rc::Rc<Store>>,
     /// An incognito window: its own session of one ephemeral Space, never saved or shared.
     pub(crate) private: bool,
     /// The session changed here and the other windows have not been sent it (`windows.rs`).
@@ -268,6 +279,10 @@ pub struct Browser<H: WebHost> {
     /// Where ToggleLibrary reopens it.
     pub(crate) library_last: crate::library::Section,
     pub(crate) library_focus: FocusHandle,
+    /// Where you are, for the trails.
+    pub(crate) walk: trails::Walk,
+    pub(crate) trails: crate::library::trails::Trails,
+    pub(crate) shelf: crate::library::shelf::Shelf,
     /// Finished downloads, newest first, kept across launches.
     pub(crate) saved_downloads: Vec<DownloadRecord>,
     /// This session's downloads already saved.
@@ -425,10 +440,11 @@ impl<H: WebHost> Browser<H> {
         window.focus(&focus, cx);
         let downloads = cx.observe(&host.downloads(), |this: &mut Self, list, cx| {
             let items = list.read(cx).items.clone();
-            this.remember_downloads(&items);
+            this.remember_downloads(&items, cx);
             this.downloads_changed(items.len(), cx)
         });
         cx.observe_window_bounds(window, Self::window_moved).detach();
+        cx.observe_window_activation(window, |this, window, cx| this.walk_to_tab(!window.is_window_active(), cx)).detach();
         // Taken by whichever window sees them first; never an incognito one, as they come
         // from regular profiles.
         let chrome_tabs = (!private).then(|| cx.observe_in(&host.chrome_tabs(), window, |this: &mut Self, list, window, cx| {
@@ -523,8 +539,11 @@ impl<H: WebHost> Browser<H> {
             library_at: Default::default(),
             settings_window: None,
             library: None,
-            library_last: crate::library::Section::Downloads,
+            library_last: crate::library::Section::Trails,
             library_focus: cx.focus_handle(),
+            walk: Default::default(),
+            trails: Default::default(),
+            shelf: Default::default(),
             saved_downloads,
             recorded_downloads: HashSet::new(),
             toast: None,
@@ -680,6 +699,8 @@ impl<H: WebHost> Browser<H> {
         }
         self.retheme();
 
+        let closed: Vec<TabId> = self.pages.keys().copied().filter(|id| self.session.tab(*id).is_none()).collect();
+        self.walk_closed(&closed, cx);
         let session = &self.session;
         self.pages.retain(|id, _| session.tab(*id).is_some());
         self.devtools.retain(|id, _| session.tab(*id).is_some());
@@ -698,7 +719,9 @@ impl<H: WebHost> Browser<H> {
                 }
             }
             self.shown_tab = active;
+            self.trails.map = None;
         }
+        self.walk_to_tab(!window.is_window_active(), cx);
         if self.fullscreen.is_some_and(|t| Some(t) != active) {
             self.end_fullscreen(true, window, cx);
         }
@@ -785,6 +808,9 @@ impl<H: WebHost> Browser<H> {
         if let Some(onboarding) = &self.onboarding {
             return onboarding.read(cx).focus.clone();
         }
+        if let Some(map) = &self.trails.map {
+            return if map.name.is_some() { map.name_focus.clone() } else { map.focus.clone() };
+        }
         self.active_page()
             .map(|p| p.read(cx).focus_handle(cx))
             .unwrap_or_else(|| self.focus.clone())
@@ -843,6 +869,7 @@ impl<H: WebHost> Browser<H> {
                     if let Some(Err(e)) = self.store.as_ref().map(|s| s.record_visit(new, "", now() as i64)) {
                         log::error!("recording history: {e}");
                     }
+                    self.walk_moved(id, &url, new, cx);
                 }
             }
             PageEvent::TitleChanged(new) => {
@@ -851,13 +878,17 @@ impl<H: WebHost> Browser<H> {
                     if let Some(Err(e)) = self.store.as_ref().map(|s| s.set_history_title(&url, new)) {
                         log::error!("recording history: {e}");
                     }
+                    self.walk_described(id, new, "", cx);
                 }
                 self.on_title_for_group(id, cx);
             }
             // The engine reports no icon whenever a navigation starts. A pinned tab keeps the
             // one it has, also when the page never brings another (offline, an error page).
             PageEvent::FaviconChanged(None) if tab.zone != Zone::Today => return,
-            PageEvent::FaviconChanged(favicon) => tab.favicon = favicon.clone(),
+            PageEvent::FaviconChanged(favicon) => {
+                tab.favicon = favicon.clone();
+                self.walk_described(id, "", favicon.as_deref().unwrap_or_default(), cx);
+            }
             PageEvent::FaviconImage { url, png } => {
                 // An incognito page's icon is kept in memory only, like its history.
                 if !private {
@@ -874,9 +905,11 @@ impl<H: WebHost> Browser<H> {
                 url, background, ..
             } => {
                 let space = tab.space;
+                let from = self.walk_visit(id);
                 if *background {
                     // In its opener's group the new tab shows in the sidebar; elsewhere a cue says it exists.
                     let new = self.open_background_tab(space, url);
+                    self.walk_opened(from, Some(new));
                     if self.group_with_opener(id, new, cx).is_none() {
                         self.cue_new_tab(cx);
                     }
@@ -885,7 +918,8 @@ impl<H: WebHost> Browser<H> {
                     // previews over the page instead, unless settings say tab.
                     let url = url.clone();
                     if !self.settings.peek_links {
-                        return self.open_supplied_in(space, &url, window, cx);
+                        self.open_supplied_in(space, &url, window, cx);
+                        return self.walk_opened(from, self.active_tab());
                     }
                     return self.open_peek(space, &url, window, cx);
                 }
@@ -935,6 +969,7 @@ impl<H: WebHost> Browser<H> {
                 let blank = tab.title.is_empty()
                     && self.pages.get(&id).is_some_and(|(p, _)| !p.read(cx).can_go_back());
                 self.toss_download(window, cx);
+                self.walk_download(id, cx);
                 if !blank {
                     return;
                 }
@@ -1007,6 +1042,7 @@ impl<H: WebHost> Browser<H> {
     pub(crate) fn return_to_pin(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
         // The URL the user pinned; restoring the session loads it the same way.
         if let Some(url) = self.session.return_to_pin(id) {
+            self.walk_typed(id);
             if let Some((page, _)) = self.pages.get(&id) {
                 page.read(cx).load_url(&url);
             }
@@ -1075,9 +1111,11 @@ impl<H: WebHost> Browser<H> {
         }
         match self.active_tab().filter(|_| in_place) {
             Some(id) => {
+                self.close_map(window, cx);
                 if let Some(tab) = self.session.tab_mut(id) {
                     tab.url = url.into();
                 }
+                self.walk_typed(id);
                 self.with_page(cx, |p| p.load_url(url));
                 self.sync(window, cx);
             }
@@ -1110,7 +1148,6 @@ impl<H: WebHost> Browser<H> {
         }
         bar.keyed = command_bar::keyed(window, &self.page_focus(cx), cx);
         self.bar = Some(bar);
-        command_bar::refresh_history(self);
         self.closing_bar = None;
         self.find = None;
         window.focus(&self.input_focus, cx);
@@ -1511,7 +1548,15 @@ impl<H: WebHost> Render for Browser<H> {
             .child(top)
             .child(div().flex_1().min_h_0().child(sidebar))
             .into_any_element();
-        let page = self.render_page(&theme, window, cx);
+        // A prompt is about the page, so it never shows over a map, nor under one.
+        if self.trails.map.is_some() && self.prompt_shown() {
+            cx.defer_in(window, |this, window, cx| this.close_map(window, cx));
+        }
+        let map = if self.prompt_shown() { None } else { self.render_trail_map(&theme, window, cx) };
+        let page = match map {
+            Some(map) => map,
+            None => self.render_page(&theme, window, cx).into_any_element(),
+        };
         // One sidebar element: docked, or in the reveal card while that is out.
         let (docked, reveal) = if self.docked() {
             (Some(sidebar), None)
@@ -1608,6 +1653,11 @@ impl<H: WebHost> Render for Browser<H> {
         let root = input::wire(root, &self.input_focus, has_field, window, cx, Self::input_field, Self::on_input_key);
         let has_field = self.library.is_some();
         let root = input::wire(root, &self.library_focus, has_field, window, cx, |b| b.library.as_mut().map(|l| &mut l.search), Self::on_library_key);
+        let naming = self.trails.map.as_ref().filter(|m| m.name.is_some()).map(|m| m.name_focus.clone());
+        let root = match naming {
+            Some(focus) => input::wire(root, &focus, true, window, cx, |b| b.trails.map.as_mut()?.name.as_mut(), Self::on_trail_name_key),
+            None => root,
+        };
         let root = self.register_actions(root, cx);
         if self.peek.as_ref().is_some_and(|p| p.asks.dialog.is_none()) {
             root.on_action(cx.listener(|this, _: &ClosePeek, window, cx| {

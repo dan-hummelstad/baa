@@ -67,6 +67,8 @@ mod tests_sidebar_motion;
 mod tests_address;
 #[cfg(test)]
 mod tests_groups;
+#[cfg(test)]
+mod tests_trails;
 
 pub use agent::{AgentPeer, AgentSwitch};
 pub use browser::Browser;

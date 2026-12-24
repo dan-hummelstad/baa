@@ -406,8 +406,8 @@ impl<H: WebHost> Browser<H> {
     /// Chromium's one active tab per window is the pane the user is on.
     pub(crate) fn show_pages(&self, cx: &mut Context<Self>) {
         let (shown, active) = match self.onboarding {
-            Some(_) => (Vec::new(), None),
-            None => (self.shown_panes(), self.active_tab()),
+            None if self.trails.map.is_none() => (self.shown_panes(), self.active_tab()),
+            _ => (Vec::new(), None),
         };
         for (id, (page, _)) in &self.pages {
             if !shown.contains(id) {

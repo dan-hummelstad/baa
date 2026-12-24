@@ -14,13 +14,42 @@ pub(crate) enum Item {
     Running(u64),
     Saved(u64),
     Archived(TabId),
+    Trail(i64),
+    /// A page on a trail, by its visit.
+    Visit(i64),
+    /// Its place in `Trails::older`.
+    Older(usize),
+    Shelf(i64),
 }
 
 pub(super) struct Row {
     pub(super) group: String,
     pub(super) el: AnyElement,
-    pub(super) counted: bool,
+    /// Things in it: two for a pair of tiles, none for one on its way out.
+    pub(super) counted: usize,
     pub(super) hl: bool,
+    /// The trail its group is.
+    pub(super) trail: Option<i64>,
+}
+
+impl Row {
+    pub(super) fn new(group: String, el: AnyElement, hl: bool) -> Self {
+        Self { group, el, counted: 1, hl, trail: None }
+    }
+}
+
+/// A section's part of the list's frame.
+pub(super) struct Frame {
+    pub(super) placeholder: &'static str,
+    /// Beside the search, and in a row of its own under it.
+    pub(super) beside: Option<AnyElement>,
+    pub(super) tools: Option<AnyElement>,
+    pub(super) before: Vec<AnyElement>,
+    pub(super) rows: Vec<Row>,
+    pub(super) after: Option<AnyElement>,
+    pub(super) empty: Option<AnyElement>,
+    pub(super) summary: String,
+    pub(super) action: Option<AnyElement>,
 }
 
 /// Arc's buckets: "Today", "Yesterday", "3 days ago", "2 weeks ago", ...
@@ -52,6 +81,10 @@ pub(super) const ROW_H: f32 = 52.;
 /// A row's thumbnail, title and detail. The detail ends in a host where it has one, so it is
 /// cut on the left.
 pub(super) fn row_body<E: ParentElement + Styled>(el: E, thumb: AnyElement, title: gpui::Div, detail: String, theme: &Theme) -> E {
+    row_with(el, thumb, title, cut_left(div()).child(detail), theme)
+}
+
+pub(super) fn row_with<E: ParentElement + Styled>(el: E, thumb: AnyElement, title: gpui::Div, detail: gpui::Div, theme: &Theme) -> E {
     el.px(px(10.))
         .gap(px(10.))
         .child(div().size(px(30.)).flex_none().flex().items_center().justify_center().child(thumb))
@@ -63,8 +96,45 @@ pub(super) fn row_body<E: ParentElement + Styled>(el: E, thumb: AnyElement, titl
                 .flex_col()
                 .gap(px(2.))
                 .child(title.text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD))
-                .child(cut_left(div()).text_size(px(11.5)).text_color(ink_soft(theme)).child(detail)),
+                .child(detail.text_size(px(11.5)).text_color(ink_soft(theme))),
         )
+}
+
+pub(super) fn group_header(label: &str, glyph: Option<&'static str>, theme: &Theme) -> gpui::Div {
+    div()
+        .flex_none()
+        .mt(px(8.))
+        .pt(px(5.))
+        .pb(px(5.))
+        .px(px(6.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(r(6.))
+        .text_size(px(10.5))
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_color(ink_soft(theme))
+        .children(glyph.map(|g| icon(g, 12., theme.accent)))
+        .child(div().flex_1().min_w_0().truncate().child(label.to_uppercase()))
+}
+
+/// Why the list is as it is, and the way to change that.
+pub(super) fn fold_banner(glyph: &'static str, text: String, action: Option<AnyElement>, theme: &Theme) -> AnyElement {
+    div()
+        .flex_none()
+        .mt(px(8.))
+        .h(px(33.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(r(9.))
+        .bg(fade(theme.accent, 0.12))
+        .text_size(px(12.))
+        .child(icon(glyph, 15., theme.accent))
+        .child(div().flex_1().min_w_0().truncate().text_color(theme.ink_muted).child(text))
+        .children(action)
+        .into_any_element()
 }
 
 impl Library {
@@ -100,7 +170,9 @@ impl<H: WebHost> Browser<H> {
                 running.chain(self.saved_shown().into_iter().map(|d| Item::Saved(saved_key(&d.path)))).collect()
             }
             Some(Section::Archive) => self.archived_shown().into_iter().map(|t| Item::Archived(t.id)).collect(),
-            _ => Vec::new(),
+            Some(Section::Trails) => self.trail_items().into_iter().map(|(_, item)| item).collect(),
+            Some(Section::Shelf) => self.shelf_items(),
+            Some(Section::Chat) | None => Vec::new(),
         }
     }
 
@@ -139,25 +211,43 @@ impl<H: WebHost> Browser<H> {
             let searching = self.library.as_ref().is_some_and(|l| !l.search.text.trim().is_empty());
             searching.then(|| self.fold_items(cx).first().copied()).flatten()
         });
+        if let Some(item) = item {
+            self.open_item(item, background, window, cx);
+        }
+    }
+
+    pub(super) fn open_item(&mut self, item: Item, background: bool, window: &mut Window, cx: &mut Context<Self>) {
         match item {
-            Some(Item::Saved(key)) => {
+            Item::Saved(key) => {
                 if let Some(path) = self.saved_path(key) {
                     self.open_download(&path, cx);
                 }
             }
-            Some(Item::Archived(id)) => self.restore_archived_tab(id, background, window, cx),
-            Some(Item::Running(id)) => self.review_download(id, window, cx),
-            None => {}
+            Item::Archived(id) => self.restore_archived_tab(id, background, window, cx),
+            Item::Running(id) => self.review_download(id, window, cx),
+            Item::Trail(id) => self.open_map(id, None, window, cx),
+            Item::Visit(id) => self.open_visit(id, background, window, cx),
+            Item::Older(i) => {
+                if let Some(url) = self.trails.older.get(i).map(|h| h.url.clone()) {
+                    self.open_picked(&url, background, window, cx);
+                }
+            }
+            Item::Shelf(id) => self.open_shelf_item(id, background, window, cx),
         }
     }
 
-    /// ⌫ on a finished download takes it off the list. A running download is cancelled only by
-    /// its ×, never by a stray key.
+    /// ⌫ on a finished download or a thing on the Shelf takes it off the list, with an Undo. A
+    /// running download is cancelled only by its ×, and a page forgotten only by its menu,
+    /// never by a stray key.
     pub(super) fn remove_highlighted(&mut self, cx: &mut Context<Self>) {
-        if let Some(Item::Saved(key)) = self.highlighted(cx) {
-            if let Some(path) = self.saved_path(key) {
-                self.remove_downloads(&[path], cx);
+        match self.highlighted(cx) {
+            Some(Item::Saved(key)) => {
+                if let Some(path) = self.saved_path(key) {
+                    self.remove_downloads(&[path], cx);
+                }
             }
+            Some(Item::Shelf(id)) => self.take_off_shelf(id, cx),
+            _ => {}
         }
     }
 
@@ -166,13 +256,13 @@ impl<H: WebHost> Browser<H> {
         if self.active_dialog().is_some() || !self.agent.asks.is_empty() {
             return;
         }
-        if let Some(library) = self.library.as_ref().filter(|l| matches!(l.section, Section::Downloads | Section::Archive)) {
+        if let Some(library) = self.library.as_ref().filter(|l| l.section != Section::Chat) {
             window.focus(&library.list_focus, cx);
         }
     }
 
     pub(crate) fn focus_fold_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(library) = self.library.as_mut().filter(|l| matches!(l.section, Section::Downloads | Section::Archive)) else {
+        let Some(library) = self.library.as_mut().filter(|l| l.section != Section::Chat) else {
             return false;
         };
         library.search = TextField::selected(library.search.text.clone());
@@ -197,7 +287,10 @@ impl<H: WebHost> Browser<H> {
             Key::Submit => self.open_highlighted(ks.modifiers.secondary(), window, cx),
             // The input method's typing arrives here after the text has changed: the query
             // last seen tells a new query from a caret move.
-            Key::Edited if library.search.text != library.query => library.set_query(),
+            Key::Edited if library.search.text != library.query => {
+                library.set_query();
+                self.read_older();
+            }
             _ => {}
         }
         key.stop_unless_typed(cx);
@@ -212,12 +305,14 @@ impl<H: WebHost> Browser<H> {
             "enter" => self.open_highlighted(m.secondary(), window, cx),
             "backspace" | "delete" => self.remove_highlighted(cx),
             "escape" => self.close_library(window, cx),
+            "v" if m.secondary() && self.library.as_ref().is_some_and(|l| l.section == Section::Shelf) => self.paste_on_shelf(cx),
             _ => {
                 let typed = ks.key_char.as_deref().filter(|c| !m.platform && !m.control && !c.trim().is_empty());
                 let (Some(text), Some(library)) = (typed, self.library.as_mut()) else { return };
                 library.search.replace_text_in_range(None, text);
                 library.set_query();
                 window.focus(&self.library_focus, cx);
+                self.read_older();
             }
         }
         cx.stop_propagation();
@@ -226,20 +321,6 @@ impl<H: WebHost> Browser<H> {
 
     pub(super) fn render_fold_list(&self, library: &Library, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let downloads = library.section == Section::Downloads;
-        let search = fold_search(theme)
-            .id("library-search")
-            .debug_selector(|| "library-search".into())
-            .track_focus(&self.library_focus)
-            .on_key_down(cx.listener(Self::on_library_key))
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| window.focus(&this.library_focus, cx)))
-            .child(library.search.render(
-                self.library_focus.is_focused(window),
-                if downloads { "Search downloads" } else { "Search archived tabs" },
-                theme.ink,
-                ink_soft(theme),
-                Hsla { a: 0.3, ..theme.accent },
-            ))
-            .children(library.search.clear_button(ink_soft(theme)));
         let filter = downloads.then(|| {
             let key = ("library-filter", 0);
             let filtered = library.filter != Kind::All;
@@ -258,14 +339,8 @@ impl<H: WebHost> Browser<H> {
         } else {
             (self.archive_rows(library, &self.archived_shown(), focused, theme, cx), 0)
         };
-        let counted = rows.iter().filter(|r| r.counted).count();
+        let counted: usize = rows.iter().map(|r| r.counted).sum();
         let banner = (!downloads && self.settings.archive_after_hours > 0).then(|| self.archive_banner(theme, cx));
-        let (children, hl) = self.grouped(rows, downloads, theme, cx);
-        if library.reveal.take() {
-            if let Some(i) = hl {
-                library.scroll.scroll_to_item(i + banner.is_some() as usize);
-            }
-        }
         let searching = !library.search.text.trim().is_empty() || library.filter != Kind::All;
         let (summary, action) = if downloads {
             let n = self.saved_downloads.len();
@@ -284,33 +359,74 @@ impl<H: WebHost> Browser<H> {
             let clear = self
                 .pressable(("library-show-all", 0), Look::Text, true, theme, cx)
                 .child(if downloads && library.filter != Kind::All { "Show All Downloads" } else { "Clear Search" })
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(library) = &mut this.library {
-                        library.reset_search();
-                        library.filter = Kind::All;
-                    }
-                    window.focus(&this.library_focus, cx);
-                    cx.notify();
-                }))
+                .on_click(cx.listener(Self::clear_fold_search))
                 .into_any_element();
             let state = match (downloads, searching) {
                 (_, true) => view_state(State::Empty("search"), "Nothing matches", Some(clear), theme),
                 (true, false) => view_state(State::Empty("arrow-down-to-line"), "Files you download show up here", None, theme),
                 (false, false) => view_state(State::Empty("archive"), "Tabs you close, and Today tabs left idle, fold away here", None, theme),
             };
-            slide_in(state, "library-empty", 0.)
+            state.into_any_element()
         });
+        let placeholder = if downloads { "Search downloads" } else { "Search archived tabs" };
+        let beside = filter.map(IntoElement::into_any_element);
+        let before = banner.into_iter().collect();
+        self.fold_frame(library, Frame { placeholder, beside, tools: None, before, rows, after: None, empty, summary, action }, theme, window, cx)
+    }
+
+    fn clear_fold_search(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(library) = &mut self.library {
+            library.reset_search();
+            library.filter = Kind::All;
+        }
+        self.shelf.only = None;
+        self.read_older();
+        window.focus(&self.library_focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn clear_search_button(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        self.pressable(("library-clear-search", 0), Look::Text, true, theme, cx)
+            .child("Clear search")
+            .on_click(cx.listener(Self::clear_fold_search))
+            .into_any_element()
+    }
+
+    pub(super) fn fold_frame(&self, library: &Library, frame: Frame, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let search = fold_search(theme)
+            .id("library-search")
+            .debug_selector(|| "library-search".into())
+            .track_focus(&self.library_focus)
+            .on_key_down(cx.listener(Self::on_library_key))
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| window.focus(&this.library_focus, cx)))
+            .child(library.search.render(
+                self.library_focus.is_focused(window),
+                frame.placeholder,
+                theme.ink,
+                ink_soft(theme),
+                Hsla { a: 0.3, ..theme.accent },
+            ))
+            .children(library.search.clear_button(ink_soft(theme)));
+        let Frame { beside, tools, before, rows, after, empty, summary, action, .. } = frame;
+        let (children, hl) = self.grouped(rows, library.section, theme, cx);
+        if library.reveal.take() {
+            if let Some(i) = hl {
+                library.scroll.scroll_to_item(i + before.len());
+            }
+        }
+        let empty = empty.map(|el| slide_in(div().child(el), "library-empty", 0.));
+        let tools = tools.map(|t| div().flex_none().px(px(13.)).pb(px(10.)).child(t));
+        let list = div().id("library-list").debug_selector(|| "library-list".into());
+        let list = if library.section == Section::Shelf { self.shelf_target(list, theme, cx) } else { list };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(div().flex_none().px(px(13.)).py(px(10.)).flex().gap(px(8.)).child(search).children(filter))
+            .child(div().flex_none().px(px(13.)).py(px(10.)).flex().gap(px(8.)).child(search).children(beside))
+            .children(tools)
             .child(fold_rule(theme))
             .child(
-                div()
-                    .id("library-list")
-                    .debug_selector(|| "library-list".into())
-                    .track_focus(&library.list_focus)
+                list.track_focus(&library.list_focus)
                     .on_key_down(cx.listener(Self::on_fold_list_key))
                     .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.focus_fold_list(window, cx)))
                     .track_scroll(&library.scroll)
@@ -321,15 +437,16 @@ impl<H: WebHost> Browser<H> {
                     .pb(px(6.))
                     .flex()
                     .flex_col()
-                    .children(banner)
+                    .children(before)
                     .children(children)
+                    .children(after)
                     .children(empty),
             )
             .child(Self::fold_footer(summary, action, theme))
             .into_any_element()
     }
 
-    pub(super) fn grouped(&self, rows: Vec<Row>, downloads: bool, theme: &Theme, cx: &mut Context<Self>) -> (Vec<AnyElement>, Option<usize>) {
+    pub(super) fn grouped(&self, rows: Vec<Row>, section: Section, theme: &Theme, cx: &mut Context<Self>) -> (Vec<AnyElement>, Option<usize>) {
         let mut out = Vec::new();
         let mut hl = None;
         let mut rows = rows.into_iter().peekable();
@@ -337,30 +454,25 @@ impl<H: WebHost> Browser<H> {
         while let Some(first) = rows.next() {
             let group = first.group.clone();
             let mut members = vec![first];
-            while let Some(row) = rows.next_if(|r| r.group == group) {
+            while let Some(row) = rows.next_if(|r| r.group == group && r.trail == members[0].trail) {
                 members.push(row);
             }
-            let n = members.iter().filter(|r| r.counted).count();
+            let n: usize = members.iter().map(|r| r.counted).sum();
             let key = ("library-group", g);
             g += 1;
-            let header = div()
+            let header = group_header(&group, members[0].trail.map(|_| "route"), theme)
                 .id(key)
                 .debug_selector(move || format!("library-group-{}", key.1))
-                .flex_none()
-                .mt(px(8.))
-                .pt(px(5.))
-                .pb(px(5.))
-                .px(px(6.))
-                .flex()
-                .items_center()
-                .rounded(r(6.))
                 .bg(fade(theme.hover, self.lit(key)))
-                .text_size(px(10.5))
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(ink_soft(theme))
-                .child(div().flex_1().child(group.to_uppercase()))
                 .when(n > 0, |d| d.child(div().font_weight(gpui::FontWeight::NORMAL).child(n.to_string())));
-            let header = if downloads && group != DOWNLOADING { self.with_menu(header, key, MenuKind::DownloadGroup(group), cx) } else { header };
+            let header = match (section, members[0].trail) {
+                (Section::Downloads, _) if group != DOWNLOADING => self.with_menu(header, key, MenuKind::DownloadGroup(group), cx),
+                (_, Some(trail)) => self
+                    .with_menu(header, key, MenuKind::Trail(trail), cx)
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_map(trail, None, window, cx))),
+                _ => header,
+            };
             out.push(header.into_any_element());
             for row in members {
                 if row.hl {
@@ -405,7 +517,7 @@ impl<H: WebHost> Browser<H> {
                         l.detail.clone(),
                         theme,
                     );
-                    (l.at, Row { group: ago(now, l.at), el: el.into_any_element(), counted: false, hl: false })
+                    (l.at, Row { counted: 0, ..Row::new(ago(now, l.at), el.into_any_element(), false) })
                 })
             })
             .collect()

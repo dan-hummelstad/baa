@@ -334,6 +334,8 @@ pub struct Settings {
     pub dark: crate::DarkReader,
     /// No trail is recorded until this is off again.
     pub trails_paused: bool,
+    /// How long things stay on the Shelf; 0 is always.
+    pub shelf_days: u32,
 }
 
 /// Tab groups that make themselves (PLAN-dia.md §2.7, §5.3).
@@ -449,6 +451,7 @@ impl Default for Settings {
             revocation_updates: true,
             dark: crate::DarkReader::default(),
             trails_paused: false,
+            shelf_days: 7,
         }
     }
 }

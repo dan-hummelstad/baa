@@ -19,6 +19,21 @@ pub(crate) fn random(buf: &mut [u8]) -> std::io::Result<()> {
     unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().map_err(Into::into)
 }
 
+/// Unix seconds as the clock on the wall.
+pub(crate) fn local_time(at: i64) -> Option<libc::tm> {
+    let at = at as libc::time_t;
+    // SAFETY: `localtime_r` (on Windows `localtime_s`) only writes the `tm` it is given, which is
+    // zeroed and ours.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        #[cfg(unix)]
+        let ok = !libc::localtime_r(&at, &mut tm).is_null();
+        #[cfg(windows)]
+        let ok = libc::localtime_s(&mut tm, &at) == 0;
+        ok.then_some(tm)
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn random_bytes_differ() {

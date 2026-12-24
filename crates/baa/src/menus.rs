@@ -137,7 +137,8 @@ fn menus() -> Vec<Menu> {
         ]),
         Menu::new("The Fold").items([
             a("Show The Fold", ShowArchive),
-            a("History", ShowHistory),
+            a("Trails", ShowHistory),
+            a("Shelf", ShowShelf),
             a("Downloads", ShowDownloads),
             Sep,
             a("Reopen Closed Tab", ReopenClosedTab),

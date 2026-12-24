@@ -48,6 +48,7 @@ gpui::actions!(
         MuteTab,
         ShowDownloads,
         ShowHistory,
+        ShowShelf,
         OpenSettings,
         ClearToday,
         RoundUpTabs,

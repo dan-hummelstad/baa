@@ -1,0 +1,693 @@
+//! The Shelf in the Fold: what you put down while looking around, by the trail it came from.
+
+use super::trails::*;
+use super::*;
+use baa_model::{ShelfItem, Thing, Visit};
+use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat};
+use std::{collections::HashMap, sync::Arc};
+
+/// A larger picture is refused: the Shelf reads all of its pictures into memory.
+const PICTURE_MAX: usize = 20 << 20;
+const TILE_H: f32 = 136.;
+const NO_SHELF: &str = "Incognito windows have no Shelf";
+
+/// What the Fold and the map show of the Shelf; the store has the truth.
+#[derive(Default)]
+pub(crate) struct Shelf {
+    /// Newest first. A picture's bytes are in `pictures`.
+    pub(crate) items: Vec<ShelfItem>,
+    pictures: HashMap<i64, Arc<Image>>,
+    pub(super) only: Option<What>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum What {
+    Links,
+    Text,
+    Pictures,
+    Files,
+}
+
+/// The page something was taken from.
+#[derive(Clone, Default)]
+pub(crate) struct Source {
+    pub(crate) page: String,
+    pub(crate) title: String,
+    pub(crate) visit: Option<i64>,
+}
+
+impl From<&Visit> for Source {
+    fn from(v: &Visit) -> Self {
+        Self { page: v.url.clone(), title: v.title.clone(), visit: Some(v.id) }
+    }
+}
+
+fn what(item: &ShelfItem) -> What {
+    match item.thing {
+        Thing::Link(_) => What::Links,
+        Thing::Text(_) => What::Text,
+        Thing::Image(_) => What::Pictures,
+        Thing::File(_) => What::Files,
+    }
+}
+
+/// What the map calls it on the page it came from.
+pub(super) fn chip(item: &ShelfItem) -> String {
+    match &item.thing {
+        Thing::Link(_) => "Link".into(),
+        Thing::Text(_) => "Quote".into(),
+        Thing::Image(_) => "Picture".into(),
+        Thing::File(path) => file_name(path),
+    }
+}
+
+pub(super) fn matching(item: &ShelfItem, query: &str) -> bool {
+    let own = match &item.thing {
+        Thing::Link(s) | Thing::Text(s) | Thing::File(s) => s,
+        Thing::Image(_) => "picture",
+    };
+    matches(query, &[&item.title, &item.page_title, &item.page, own])
+}
+
+fn picture_format(bytes: &[u8]) -> Option<(ImageFormat, &'static str)> {
+    use image::ImageFormat as F;
+    Some(match image::guess_format(bytes).ok()? {
+        F::Png => (ImageFormat::Png, "png"),
+        F::Jpeg => (ImageFormat::Jpeg, "jpg"),
+        F::Gif => (ImageFormat::Gif, "gif"),
+        F::WebP => (ImageFormat::Webp, "webp"),
+        F::Bmp => (ImageFormat::Bmp, "bmp"),
+        F::Tiff => (ImageFormat::Tiff, "tiff"),
+        _ => return None,
+    })
+}
+
+/// Text that is one web address is a link.
+pub(crate) fn text_thing(text: &str) -> Option<Thing> {
+    match text.trim() {
+        "" => None,
+        t if baa_model::is_web(t) && !t.contains(char::is_whitespace) => Some(Thing::Link(t.into())),
+        _ => Some(Thing::Text(text.into())),
+    }
+}
+
+fn files(paths: &ExternalPaths) -> Vec<(Thing, String)> {
+    paths.paths().iter().map(|p| (Thing::File(p.to_string_lossy().into_owned()), String::new())).collect()
+}
+
+/// "6d": how long it still has.
+fn left(item: &ShelfItem, days: u32, now: i64) -> String {
+    match (item.kept, days) {
+        (true, _) => "Kept".into(),
+        (_, 0) => String::new(),
+        _ => format!("{}d", ((item.at + days as i64 * 86_400 - now).max(1) as u64).div_ceil(86_400)),
+    }
+}
+
+/// A thing on its way out of the Shelf. Files and pictures can leave the window.
+#[derive(Clone)]
+struct DraggedThing {
+    name: String,
+    glyph: &'static str,
+    file: Option<PathBuf>,
+    picture: Option<(i64, Arc<Image>)>,
+    theme: Theme,
+}
+
+impl gpui::Render for DraggedThing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        drag_label(self.glyph, self.name.clone(), &self.theme)
+    }
+}
+
+impl DraggedThing {
+    /// A picture is a file only once it leaves baa.
+    fn payload(&self) -> Option<ExternalDragPayload> {
+        let path = match (&self.file, &self.picture) {
+            (Some(file), _) => file.clone(),
+            (None, Some((id, picture))) => {
+                let (_, ext) = picture_format(&picture.bytes)?;
+                let dir = std::env::temp_dir().join("baa-shelf");
+                let path = dir.join(format!("picture-{id}.{ext}"));
+                if let Err(e) = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &picture.bytes)) {
+                    log::error!("writing a picture to drag: {e}");
+                    return None;
+                }
+                path
+            }
+            _ => return None,
+        };
+        Some(ExternalDragPayload::Files(FileDragPaths::new([(path, false)])))
+    }
+}
+
+type Group<'a> = (Option<i64>, String, Vec<&'a ShelfItem>);
+
+impl<H: WebHost> Browser<H> {
+    /// Where things go. None in an incognito window, which has no store, and in an incognito Space.
+    fn shelf_store(&self) -> Option<std::rc::Rc<baa_model::Store>> {
+        self.store.clone().filter(|_| !self.private && self.active_space().is_none_or(|s| !s.ephemeral))
+    }
+
+    pub(crate) fn shelf_changed(&mut self, cx: &mut Context<Self>) {
+        let days = self.settings.shelf_days;
+        let found = self.store().map_or(Ok(Vec::new()), |s| s.shelf(now() as i64, days));
+        let mut items = found.unwrap_or_else(|e| {
+            log::error!("reading the Shelf: {e}");
+            Vec::new()
+        });
+        self.shelf.pictures.clear();
+        for item in &mut items {
+            if let Thing::Image(bytes) = &mut item.thing {
+                if let Some((format, _)) = picture_format(bytes) {
+                    self.shelf.pictures.insert(item.id, Arc::new(Image::from_bytes(format, std::mem::take(bytes))));
+                }
+            }
+        }
+        self.shelf.items = items;
+        self.clamp_highlight(cx);
+        cx.notify();
+    }
+
+    /// Each thing with its title. The page they are from says nothing about them: a link is
+    /// http(s) or it is dropped, and a picture is one only if its bytes say so.
+    pub(crate) fn put_on_shelf(&mut self, things: Vec<(Thing, String)>, from: Source, cx: &mut Context<Self>) {
+        let Some(store) = self.shelf_store() else { return self.show_toast(NO_SHELF, cx) };
+        let mut put = 0;
+        for (thing, title) in things {
+            if matches!(&thing, Thing::Image(b) if b.len() > PICTURE_MAX || picture_format(b).is_none()) {
+                continue;
+            }
+            let (page, page_title) = (from.page.clone(), from.title.clone());
+            let item = ShelfItem { id: 0, thing, title, page, page_title, visit: from.visit, at: now() as i64, kept: false };
+            match store.shelve(&item) {
+                Ok(id) => put += id.is_some() as usize,
+                Err(e) => log::error!("putting on the Shelf: {e}"),
+            }
+        }
+        self.shelf_changed(cx);
+        if put == 0 {
+            return self.show_toast("That cannot go on the Shelf", cx);
+        }
+        if self.library.as_ref().is_some_and(|l| l.section == Section::Shelf) {
+            return;
+        }
+        let text = if put == 1 { "On the Shelf".to_string() } else { format!("{put} things on the Shelf") };
+        self.show_toast_action(text, "Show", |this, window, cx| this.open_library(Section::Shelf, window, cx), cx);
+    }
+
+    pub(crate) fn shelve_visits(&mut self, ids: &[i64], cx: &mut Context<Self>) {
+        let visits: Vec<Visit> = ids.iter().filter_map(|id| self.visit(*id).map(|(_, v)| v.clone())).collect();
+        let Some(store) = self.shelf_store() else { return self.show_toast(NO_SHELF, cx) };
+        drop(store);
+        for v in visits {
+            self.put_on_shelf(vec![(Thing::Link(v.url.clone()), v.title.clone())], (&v).into(), cx);
+        }
+    }
+
+    pub(super) fn paste_on_shelf(&mut self, cx: &mut Context<Self>) {
+        let entries = cx.read_from_clipboard().map_or(Vec::new(), |c| c.entries);
+        let (mut things, mut texts) = (Vec::new(), Vec::new());
+        for entry in entries {
+            match entry {
+                ClipboardEntry::Image(image) => things.push((Thing::Image(image.bytes), String::new())),
+                ClipboardEntry::ExternalPaths(paths) => things.extend(files(&paths)),
+                ClipboardEntry::String(s) => texts.extend(text_thing(s.text()).map(|t| (t, String::new()))),
+            }
+        }
+        // A copied picture or file also comes as its address or name.
+        if things.is_empty() {
+            things = texts;
+        }
+        if things.is_empty() {
+            return self.show_toast("Nothing to paste", cx);
+        }
+        self.put_on_shelf(things, Source::default(), cx);
+    }
+
+    /// `el` takes files, downloads and pages from the map.
+    pub(super) fn shelf_target<E: InteractiveElement>(&self, el: E, theme: &Theme, cx: &mut Context<Self>) -> E {
+        let lit = fade(theme.accent, 0.12);
+        el.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(lit))
+            .drag_over::<DraggedVisit>(move |s, _, _, _| s.bg(lit))
+            .drag_over::<DraggedFile>(move |s, _, _, _| s.bg(lit))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.put_on_shelf(files(paths), Source::default(), cx)))
+            .on_drop(cx.listener(|this, visit: &DraggedVisit, _, cx| this.shelve_visits(&[visit.id], cx)))
+            .on_drop(cx.listener(|this, file: &DraggedFile, _, cx| {
+                let path = file.path.to_string_lossy().into_owned();
+                this.put_on_shelf(vec![(Thing::File(path), String::new())], Source::default(), cx)
+            }))
+    }
+
+    /// By trail, the one something was put down from last first; tiles before rows.
+    fn shelf_groups(&self) -> Vec<Group<'_>> {
+        let query = self.library.as_ref().map_or("", |l| l.search.text.trim());
+        let mut groups: Vec<Group> = Vec::new();
+        for item in self.shelf.items.iter().filter(|i| matching(i, query) && self.shelf.only.is_none_or(|w| w == what(i))) {
+            let trail = item.visit.and_then(|v| self.visit(v)).map(|(w, _)| &w.trail);
+            let (id, name) = match trail {
+                Some(trail) => (Some(trail.id), trail_title(trail)),
+                None if item.page.is_empty() => (None, "From outside baa".into()),
+                None => (None, "From other pages".into()),
+            };
+            match groups.iter_mut().find(|g| (g.0, &g.1) == (id, &name)) {
+                Some(group) => group.2.push(item),
+                None => groups.push((id, name, vec![item])),
+            }
+        }
+        for (_, _, items) in &mut groups {
+            items.sort_by_key(|i| !is_tile(i));
+        }
+        groups
+    }
+
+    pub(super) fn shelf_items(&self) -> Vec<Item> {
+        self.shelf_groups().iter().flat_map(|(_, _, items)| items.iter().map(|i| Item::Shelf(i.id))).collect()
+    }
+
+    pub(super) fn render_shelf(&self, library: &Library, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (days, key) = (self.settings.shelf_days, ("shelf-filter", 0));
+        let only = self.shelf.only;
+        let label = WHATS.iter().find(|(w, _)| Some(*w) == only).map_or("Everything", |(_, l)| *l);
+        let filter = self
+            .pressable(key, Look::Picker("list-filter", only.is_some()), true, theme, cx)
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_menu_for(key, MenuKind::ShelfFilter, e.position(), window, cx)))
+            .child(label)
+            .child(icon("chevron-down", 12., ink_soft(theme)));
+        let paste = self
+            .pressable(("shelf-paste", 0), Look::Picker("clipboard", false), !self.private, theme, cx)
+            .child("Paste")
+            .on_click(cx.listener(|this, _, _, cx| this.paste_on_shelf(cx)));
+        let tools = div().flex().items_center().child(filter).child(div().flex_1()).child(paste).into_any_element();
+        let before = (days > 0 && !self.shelf.items.is_empty()).then(|| {
+            let change = self
+                .pressable(("shelf-days", 0), Look::Text, true, theme, cx)
+                .child("Change")
+                .on_click(cx.listener(|this, _, _, cx| this.open_settings_at(Some(crate::settings::Tab::General), Some("shelf"), cx)));
+            fold_banner("hourglass", format!("Things leave after {}", plural(days as usize, "day")), Some(change.into_any_element()), theme)
+        });
+
+        let focused = self.library_focus.is_focused(window) || library.list_focus.is_focused(window);
+        let mut rows = Vec::new();
+        let mut n = 0;
+        for (trail, name, items) in self.shelf_groups() {
+            let mut hl = || {
+                n += 1;
+                focused && library.highlight == Some(n - 1)
+            };
+            let (tiles, lines) = items.split_at(items.iter().filter(|i| is_tile(i)).count());
+            for pair in tiles.chunks(2) {
+                let tall = pair.iter().any(|i| what(i) == What::Pictures);
+                let lit: Vec<bool> = pair.iter().map(|_| hl()).collect();
+                let tiles: Vec<AnyElement> = pair.iter().zip(&lit).map(|(i, hl)| self.shelf_tile(i, tall, *hl, theme, cx)).collect();
+                let el = div().flex_none().mt(px(4.)).mb(px(4.)).flex().gap(px(8.)).children(tiles).into_any_element();
+                rows.push(Row { counted: pair.len(), trail, ..Row::new(name.clone(), el, lit.contains(&true)) });
+            }
+            for item in lines {
+                let hl = hl();
+                rows.push(Row { trail, ..Row::new(name.clone(), self.shelf_row(item, hl, theme, cx), hl) });
+            }
+        }
+        let searching = !library.search.text.trim().is_empty() || only.is_some();
+        let empty = rows.is_empty().then(|| if searching { view_state(State::Empty("search"), "Nothing matches", None, theme).into_any_element() } else { self.empty_shelf(theme, cx) });
+        let kept = self.shelf.items.iter().filter(|i| i.kept).count();
+        let summary = match (self.private, self.shelf.items.len()) {
+            (true, _) => NO_SHELF.into(),
+            (_, n) if searching => format!("{} of {}", rows.iter().map(|r| r.counted).sum::<usize>(), plural(n, "thing")),
+            (_, n) if kept > 0 => format!("{} · {kept} kept", plural(n, "thing")),
+            (_, n) => plural(n, "thing"),
+        };
+        let action = if searching {
+            Some(self.clear_search_button(theme, cx))
+        } else {
+            (!self.shelf.items.is_empty()).then(|| {
+                self.pressable(("shelf-copy", 0), Look::Text, true, theme, cx)
+                    .child("Copy all")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_shelf(cx)))
+                    .into_any_element()
+            })
+        };
+        let frame = Frame { placeholder: "Search the Shelf", beside: None, tools: Some(tools), before: before.into_iter().collect(), rows, after: None, empty, summary, action };
+        self.fold_frame(library, frame, theme, window, cx)
+    }
+
+    fn empty_shelf(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        if self.private {
+            return view_state(State::Empty("layers"), NO_SHELF, None, theme).into_any_element();
+        }
+        let way = |glyph: &'static str, text: &'static str| {
+            div().h(px(27.)).flex().items_center().gap(px(10.)).text_size(px(12.5)).text_color(theme.ink).child(icon(glyph, 15., theme.ink_muted)).child(text)
+        };
+        let leave = match self.settings.shelf_days {
+            0 => String::new(),
+            days => format!(", and leaves after {}", plural(days as usize, "day")),
+        };
+        div()
+            .debug_selector(|| "shelf-empty".into())
+            .flex_none()
+            .px(px(28.))
+            .pt(px(120.))
+            .flex()
+            .flex_col()
+            .child(icon("layers", 26., theme.accent))
+            .child(div().mt(px(8.)).text_size(px(15.)).font_weight(gpui::FontWeight::BOLD).text_color(theme.ink).child("Nothing on the Shelf"))
+            .child(
+                div()
+                    .mt(px(4.))
+                    .mb(px(12.))
+                    .text_size(px(12.5))
+                    .line_height(px(20.))
+                    .text_color(theme.ink_muted)
+                    .child(format!("Put down what you find while you look around. Each thing remembers the page it came from{leave}.")),
+            )
+            .child(way("mouse-pointer-2", "Drag a link, picture, text or file here"))
+            .child(way("square-mouse-pointer", "Right-click, Put on Shelf"))
+            .child(
+                way("clipboard", "Paste")
+                    .child(div().flex_1())
+                    .child(div().px(px(6.)).py(px(1.)).rounded(r(5.)).bg(theme.hover).text_size(px(11.)).text_color(ink_soft(theme)).child(per_os("⌘V", "Ctrl V")))
+                    .id("shelf-empty-paste")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.paste_on_shelf(cx))),
+            )
+            .into_any_element()
+    }
+
+    /// Keep, show on its trail, take off.
+    fn shelf_actions(&self, item: &ShelfItem, theme: &Theme, cx: &mut Context<Self>) -> [Option<AnyElement>; 3] {
+        let (id, kept) = (item.id, item.kept);
+        let trail = item.visit.and_then(|v| self.visit(v)).map(|(w, v)| (w.trail.id, v.id));
+        let act = |key: &'static str, glyph: &'static str, tip: &'static str, cx: &mut Context<Self>| {
+            self.tip(self.pressable((key, id as u64), Look::Icon(glyph), true, theme, cx).bg(theme.glass_strong), tip, None)
+        };
+        let keep = act("shelf-keep", if kept { "pin-off" } else { "pin" }, if kept { "Let Go" } else { "Keep" }, cx).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.keep_on_shelf(id, !kept, cx);
+        }));
+        let show = trail.map(|(trail, visit)| {
+            act("shelf-trail", "route", "Show on Trail", cx).on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.open_map(trail, Some(visit), window, cx);
+            }))
+        });
+        let off = act("shelf-off", "x", "Take Off", cx).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.take_off_shelf(id, cx);
+        }));
+        [Some(keep.into_any_element()), show.map(|e| e.into_any_element()), Some(off.into_any_element())]
+    }
+
+    fn dragged_thing(&self, item: &ShelfItem, theme: &Theme) -> DraggedThing {
+        let (glyph, file) = match &item.thing {
+            Thing::Link(_) => ("link", None),
+            Thing::Text(_) => ("type", None),
+            Thing::Image(_) => ("image", None),
+            Thing::File(path) => (file_kind(path).2, Some(PathBuf::from(path))),
+        };
+        let picture = self.shelf.pictures.get(&item.id).map(|p| (item.id, p.clone()));
+        DraggedThing { name: shelf_title(item), glyph, file, picture, theme: *theme }
+    }
+
+    fn shelf_tile(&self, item: &ShelfItem, tall: bool, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let id = item.id;
+        let key = ("shelf-tile", id as u64);
+        let sel = self.follow(("shelf-hl", id as u64), hl, cx);
+        let shown = self.lit(key).max(sel);
+        let el = div().id(key).debug_selector(move || format!("shelf-tile-{id}"));
+        let el = raised(self.wire(el, key, true, cx), theme)
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .rounded(r(10.))
+            .when(tall, |d| d.h(px(TILE_H)))
+            .when(sel > 0.5, |d| d.border_color(theme.accent));
+        let from = (!item.page_title.is_empty()).then(|| page_title(&item.page_title, &item.page));
+        let el = match &item.thing {
+            Thing::Text(text) => {
+                // Shaping stops where the tile does.
+                let text: String = crate::browser::plain_text(text.trim()).chars().take(400).collect();
+                // Padding on the tile itself would make it the wider one of a pair.
+                el.child(
+                    div()
+                    .p(px(11.))
+                    .when(tall, |d| d.h_full())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .text_size(px(12.5))
+                    .line_height(px(18.))
+                    .text_color(theme.ink)
+                    .child(div().when(tall, |d| d.flex_1()).min_h_0().overflow_hidden().line_clamp(if tall { 5 } else { 4 }).child(text))
+                    .children(from.map(|from| {
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(11.))
+                            .line_height(px(14.))
+                            .text_color(theme.ink_muted)
+                            .child(icon("corner-down-right", 11., ink_soft(theme)))
+                            .child(div().min_w_0().truncate().child(from))
+                    })),
+                )
+            }
+            _ => match self.shelf.pictures.get(&id) {
+                Some(picture) => el.child(img(picture.clone()).size_full().rounded(r(9.)).object_fit(gpui::ObjectFit::Cover)),
+                None => el.flex().items_center().justify_center().child(icon("image", 22., theme.ink_faint)),
+            },
+        };
+        let actions = self.shelf_actions(item, theme, cx);
+        let label = left(item, self.settings.shelf_days, now() as i64);
+        let el = el
+            .child(div().absolute().top(px(6.)).right(px(6.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten()))
+            .when(item.kept, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .right(px(7.))
+                        .bottom(px(7.))
+                        .px(px(6.))
+                        .rounded(r(6.))
+                        .bg(theme.glass_strong)
+                        .text_size(px(10.5))
+                        .text_color(theme.ink_muted)
+                        .child(label),
+                )
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                this.set_highlight(Item::Shelf(id), cx);
+                this.open_shelf_item(id, e.modifiers().secondary(), window, cx)
+            }))
+            .on_drag(self.dragged_thing(item, theme), |d, _, _, cx| cx.new(|_| d.clone()))
+            .external_drag_payload(|d: &DraggedThing, _, _| d.payload());
+        self.with_menu(el, key, MenuKind::ShelfItem(id), cx).into_any_element()
+    }
+
+    /// A link or a file; in a search's results, a text or a picture too.
+    pub(super) fn shelf_row(&self, item: &ShelfItem, hl: bool, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let id = item.id;
+        let key = ("shelf-row", id as u64);
+        let sel = self.follow(("shelf-hl", id as u64), hl, cx);
+        let shown = self.lit(key).max(sel);
+        let from = if item.page_title.is_empty() { None } else { Some(format!("from {}", page_title(&item.page_title, &item.page))) };
+        let (thumb, detail) = match &item.thing {
+            Thing::Link(url) => (self.favicon_thumb(self.visit_icon(item), "link", theme), host_of(url)),
+            Thing::File(path) => {
+                let size = std::fs::metadata(path).ok().map(|m| if m.is_dir() { "Folder".into() } else { crate::prompts::bytes(m.len() as i64) });
+                let detail = match (&size, from) {
+                    (None, _) => "Moved or deleted".into(),
+                    (Some(size), Some(from)) => format!("{from} · {size}"),
+                    (Some(size), None) => size.clone(),
+                };
+                (icon(file_kind(path).2, 19., theme.ink_muted).into_any_element(), detail)
+            }
+            Thing::Text(_) => (icon("type", 18., theme.ink_muted).into_any_element(), from.unwrap_or_default()),
+            Thing::Image(_) => {
+                let thumb = match self.shelf.pictures.get(&id) {
+                    Some(picture) => img(picture.clone()).size(px(30.)).rounded(r(6.)).object_fit(gpui::ObjectFit::Cover).into_any_element(),
+                    None => icon("image", 18., theme.ink_muted).into_any_element(),
+                };
+                (thumb, from.unwrap_or_default())
+            }
+        };
+        let title = match item.thing {
+            Thing::File(_) => cut_left(div()),
+            _ => div().truncate(),
+        };
+        let label = left(item, self.settings.shelf_days, now() as i64);
+        let actions = self.shelf_actions(item, theme, cx);
+        let row = self
+            .library_row(key, thumb, (title.child(shelf_title(item)), detail), sel, theme, cx)
+            .relative()
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                this.set_highlight(Item::Shelf(id), cx);
+                this.open_shelf_item(id, e.modifiers().secondary(), window, cx)
+            }))
+            .child(div().flex_none().text_size(px(11.5)).text_color(ink_soft(theme)).opacity(1. - shown).child(label))
+            .child(div().absolute().right(px(9.)).flex().gap(px(4.)).opacity(shown).children(actions.into_iter().flatten()))
+            .on_drag(self.dragged_thing(item, theme), |d, _, _, cx| cx.new(|_| d.clone()))
+            .external_drag_payload(|d: &DraggedThing, _, _| d.payload());
+        self.with_menu(row, key, MenuKind::ShelfItem(id), cx).into_any_element()
+    }
+
+    fn visit_icon(&self, item: &ShelfItem) -> Option<&str> {
+        let (_, v) = self.visit(item.visit?)?;
+        matches!(&item.thing, Thing::Link(url) if *url == v.url).then_some(v.icon.as_str())
+    }
+
+    pub(crate) fn open_shelf_item(&mut self, id: i64, background: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.shelf.items.iter().find(|i| i.id == id) else { return };
+        match item.thing.clone() {
+            // The user's own pick, off their own Shelf.
+            Thing::Link(url) => self.open_picked(&url, background, window, cx),
+            Thing::File(path) => self.open_download(&path, cx),
+            Thing::Text(_) | Thing::Image(_) => self.copy_shelf_item(id, cx),
+        }
+    }
+
+    fn copy_shelf_item(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(item) = self.shelf.items.iter().find(|i| i.id == id) else { return };
+        let clip = match (&item.thing, self.shelf.pictures.get(&id)) {
+            (Thing::Link(s) | Thing::Text(s) | Thing::File(s), _) => ClipboardItem::new_string(s.clone()),
+            (Thing::Image(_), Some(picture)) => ClipboardItem::new_image(picture),
+            (Thing::Image(_), None) => return,
+        };
+        cx.write_to_clipboard(clip);
+        self.show_toast("Copied", cx);
+    }
+
+    fn copy_shelf(&mut self, cx: &mut Context<Self>) {
+        let all: Vec<&str> = self
+            .shelf
+            .items
+            .iter()
+            .filter_map(|i| match &i.thing {
+                Thing::Link(s) | Thing::Text(s) | Thing::File(s) => Some(s.as_str()),
+                Thing::Image(_) => None,
+            })
+            .collect();
+        let n = all.len();
+        cx.write_to_clipboard(ClipboardItem::new_string(all.join("\n\n")));
+        self.show_toast(format!("Copied {}", plural(n, "thing")), cx);
+    }
+
+    fn keep_on_shelf(&mut self, id: i64, kept: bool, cx: &mut Context<Self>) {
+        if let Some(Err(e)) = self.store().map(|s| s.keep(id, kept, now() as i64)) {
+            log::error!("keeping on the Shelf: {e}");
+        }
+        self.shelf_changed(cx);
+    }
+
+    pub(super) fn take_off_shelf(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(mut was) = self.shelf.items.iter().find(|i| i.id == id).cloned() else { return };
+        if let (Thing::Image(bytes), Some(picture)) = (&mut was.thing, self.shelf.pictures.get(&id)) {
+            *bytes = picture.bytes.clone();
+        }
+        if let Some(Err(e)) = self.store().map(|s| s.unshelve(id)) {
+            log::error!("taking off the Shelf: {e}");
+        }
+        self.shelf_changed(cx);
+        self.show_toast_action(
+            "Taken off the Shelf",
+            "Undo",
+            move |this, _, cx| {
+                if let Some(Err(e)) = this.store().map(|s| s.shelve(&was)) {
+                    log::error!("putting on the Shelf: {e}");
+                }
+                this.shelf_changed(cx);
+            },
+            cx,
+        );
+    }
+
+    pub(crate) fn shelf_filter_menu(&self) -> Vec<MenuEntry<H>> {
+        let pick = |label: &str, only: Option<What>| {
+            MenuEntry::check(label, self.shelf.only == only, move |this, _, cx| {
+                this.shelf.only = only;
+                if let Some(library) = &mut this.library {
+                    library.highlight = None;
+                }
+                cx.notify();
+            })
+        };
+        std::iter::once(pick("Everything", None)).chain(WHATS.iter().map(|(what, label)| pick(label, Some(*what)))).collect()
+    }
+
+    pub(crate) fn shelf_item_menu(&self, id: i64) -> Vec<MenuEntry<H>> {
+        let Some(item) = self.shelf.items.iter().find(|i| i.id == id) else { return Vec::new() };
+        let kept = item.kept;
+        let mut items = Vec::new();
+        match &item.thing {
+            Thing::Link(_) => {
+                items.push(MenuEntry::item("Open", move |this, window, cx| this.open_shelf_item(id, false, window, cx)));
+                items.push(MenuEntry::item("Open in Background", move |this, window, cx| this.open_shelf_item(id, true, window, cx)));
+            }
+            Thing::File(path) => {
+                let (present, reveal) = (Path::new(path).exists(), path.clone());
+                items.push(MenuEntry::item("Open", move |this, window, cx| this.open_shelf_item(id, false, window, cx)).enabled(present));
+                items.push(
+                    MenuEntry::item(per_os("Show in Finder", "Show in Explorer"), move |_, _, cx| cx.reveal_path(Path::new(&reveal))).enabled(present),
+                );
+            }
+            Thing::Text(_) | Thing::Image(_) => {}
+        }
+        items.push(MenuEntry::item("Copy", move |this, _, cx| this.copy_shelf_item(id, cx)));
+        items.push(MenuEntry::Separator);
+        if baa_model::is_web(&item.page) {
+            let page = item.page.clone();
+            items.push(MenuEntry::item("Open the Page It Came From", move |this, window, cx| this.open_picked(&page, false, window, cx)));
+        }
+        if let Some((trail, visit)) = item.visit.and_then(|v| self.visit(v)).map(|(w, v)| (w.trail.id, v.id)) {
+            items.push(MenuEntry::item("Show on Trail", move |this, window, cx| this.open_map(trail, Some(visit), window, cx)));
+        }
+        items.push(MenuEntry::check("Keep", kept, move |this, _, cx| this.keep_on_shelf(id, !kept, cx)));
+        items.push(MenuEntry::Separator);
+        items.push(MenuEntry::item("Take Off the Shelf", move |this, _, cx| this.take_off_shelf(id, cx)));
+        items
+    }
+}
+
+const WHATS: [(What, &str); 4] = [(What::Links, "Links"), (What::Text, "Text"), (What::Pictures, "Pictures"), (What::Files, "Files")];
+
+fn is_tile(item: &ShelfItem) -> bool {
+    matches!(what(item), What::Text | What::Pictures)
+}
+
+fn shelf_title(item: &ShelfItem) -> String {
+    match &item.thing {
+        Thing::Link(url) => page_title(&item.title, url),
+        Thing::File(path) => file_name(path),
+        Thing::Text(text) => crate::browser::plain_text(text.trim().lines().next().unwrap_or_default()),
+        Thing::Image(_) => match item.title.is_empty() {
+            true => "Picture".into(),
+            false => crate::browser::plain_text(&item.title),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_pasted_is_told_apart() {
+        assert_eq!(text_thing(" https://a.example/x \n"), Some(Thing::Link("https://a.example/x".into())));
+        assert_eq!(text_thing("see https://a.example/x"), Some(Thing::Text("see https://a.example/x".into())));
+        assert_eq!(text_thing("javascript:alert(1)"), Some(Thing::Text("javascript:alert(1)".into())));
+        assert_eq!(text_thing(" \n"), None);
+        assert!(picture_format(b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_none(), "a picture is pixels");
+        assert_eq!(picture_format(b"\x89PNG\r\n\x1a\n").map(|f| f.1), Some("png"));
+    }
+
+    #[test]
+    fn the_days_left_count_down_to_one() {
+        let day = 86_400;
+        let mut item = ShelfItem { id: 1, thing: Thing::Text("x".into()), title: String::new(), page: String::new(), page_title: String::new(), visit: None, at: 0, kept: false };
+        assert_eq!([0, day, 7 * day - 1].map(|now| left(&item, 7, now)), ["7d", "6d", "1d"]);
+        assert_eq!(left(&item, 0, day), "", "they never leave");
+        item.kept = true;
+        assert_eq!(left(&item, 7, day), "Kept");
+    }
+}

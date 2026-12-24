@@ -1,6 +1,7 @@
 //! The Fold (was the Archive), in the sidebar: what lives outside any Space. Opened from the
 //! archive button, ⌘⇧A, a swipe up over the bottom bar or a ⌘-swipe, on the section it was last
 //! on. Every section has the same spine: identity, segments, toolbar, list, footer. Sections:
+//! Trails (the history, as the ways you went, ⌘Y), the Shelf (what you put down on the way),
 //! Downloads (kept across launches, grouped by age, searchable and filtered by kind),
 //! Archived Tabs, and Chat (the Claude panel, ⌘J).
 
@@ -29,8 +30,11 @@ use crate::{
 mod archived;
 mod downloads;
 mod list;
+pub(crate) mod map;
+pub(crate) mod shelf;
+pub(crate) mod trails;
 
-pub(crate) use downloads::{saved_key, Kind};
+pub(crate) use downloads::{file_name, saved_key, Kind};
 pub(crate) use list::{ago, plural};
 use downloads::*;
 use list::*;
@@ -78,6 +82,8 @@ pub(crate) const LIBRARY_WIDTH: f32 = 374.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Section {
+    Trails,
+    Shelf,
     Downloads,
     Archive,
     Chat,
@@ -114,10 +120,13 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
-    /// Downloads and Archived Tabs take the keyboard, so ↑/↓
-    /// and ↩ work at once.
+    /// Every list takes the keyboard, so ↑/↓ and ↩ work at once.
     pub(crate) fn open_library(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.set_library(section, cx);
+        if matches!(section, Section::Trails | Section::Shelf) {
+            self.shelf_changed(cx);
+            self.trails_changed(cx);
+        }
         self.focus_fold_list(window, cx);
     }
 
@@ -163,6 +172,14 @@ impl<H: WebHost> Browser<H> {
         }
     }
 
+    pub(crate) fn toggle_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        if self.library.as_ref().is_some_and(|l| l.section == section) {
+            self.close_library(window, cx);
+        } else {
+            self.open_library(section, window, cx);
+        }
+    }
+
     pub(crate) fn toggle_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.library.is_some() {
             self.close_library(window, cx);
@@ -181,6 +198,7 @@ impl<H: WebHost> Browser<H> {
         if self.library.take().is_none() {
             return;
         }
+        self.close_map(window, cx);
         self.sidebar_w.set_target(if self.sidebar_open { SIDEBAR_WIDTH } else { 0. });
         self.slide.snap(1.0);
         self.slide.set_target(0.0);
@@ -197,11 +215,13 @@ impl<H: WebHost> Browser<H> {
                 .flex()
                 .child(self.render_agent_panel(theme, window, cx).unwrap_or_else(|| div().into_any_element()))
                 .into_any_element(),
+            Section::Trails => self.render_trails(library, theme, window, cx),
+            Section::Shelf => self.render_shelf(library, theme, window, cx),
             Section::Downloads | Section::Archive => self.render_fold_list(library, theme, window, cx),
         };
         let (from, to) = (library.from as u64, library.section as u64);
         let dx = 18. * (to as f32 - from as f32).signum();
-        let body_el = slide_in(div().size_full().flex().flex_col().child(body), ("library-body", from * 4 + to), dx);
+        let body_el = slide_in(div().size_full().flex().flex_col().child(body), ("library-body", from * 8 + to), dx);
         let slide = self.slide.value();
         div()
             .w(px(LIBRARY_WIDTH))
@@ -285,11 +305,15 @@ impl<H: WebHost> Browser<H> {
     fn render_fold_segments(&self, library: &Library, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         // Only the open segment shows its count.
         let n = match library.section {
+            Section::Trails => 0,
+            Section::Shelf => self.shelf.items.len(),
             Section::Downloads => self.host.downloads().read(cx).items.iter().filter(|d| d.state == DownloadState::InProgress).count(),
             Section::Archive => self.session.archived().len(),
             Section::Chat => 0,
         };
-        let sections: [(Section, &str, &str, Box<dyn gpui::Action>); 3] = [
+        let sections: [(Section, &str, &str, Box<dyn gpui::Action>); 5] = [
+            (Section::Trails, "route", "Trails", Box::new(crate::actions::ShowHistory)),
+            (Section::Shelf, "layers", "Shelf", Box::new(crate::actions::ShowShelf)),
             (Section::Downloads, "arrow-down-to-line", "Downloads", Box::new(crate::actions::ShowDownloads)),
             (Section::Archive, "archive", "Tabs", Box::new(crate::actions::ShowArchive)),
             (Section::Chat, "sparkles", "Chat", Box::new(crate::actions::ToggleAgent)),
@@ -324,6 +348,7 @@ impl<H: WebHost> Browser<H> {
                         ))
                     })
                 });
+            let el = if section == Section::Shelf { self.shelf_target(el, theme, cx) } else { el };
             segs.push(if on { el } else { self.tip(el, label, Some(action)) }.into_any_element());
         }
         let section = library.section;
@@ -331,6 +356,8 @@ impl<H: WebHost> Browser<H> {
         let settings = self.tip(settings, "Settings", Some(Box::new(crate::actions::OpenSettings))).on_click(cx.listener(move |this, _, _, cx| {
             use crate::settings::Tab;
             let (tab, row) = match section {
+                Section::Trails => (Tab::Privacy, Some("clear_data")),
+                Section::Shelf => (Tab::General, Some("shelf")),
                 Section::Archive => (Tab::General, Some("archive")),
                 Section::Downloads => (Tab::General, None),
                 Section::Chat => (Tab::Claude, None),

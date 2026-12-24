@@ -77,6 +77,7 @@ pub struct MockPage {
     pub url: RefCell<String>,
     pub committed: RefCell<Option<Option<String>>>,
     pub loading: Cell<bool>,
+    pub forward: Cell<bool>,
     pub visible: Cell<bool>,
     /// When it was last shown, counting every page's `set_visible(true)`: Chromium's active tab is the last.
     pub shown_at: Cell<u64>,
@@ -140,7 +141,7 @@ impl PageHandle for MockPage {
         false
     }
     fn can_go_forward(&self) -> bool {
-        false
+        self.forward.get()
     }
     fn history(&self) -> (Vec<(String, String)>, usize) {
         (Vec::new(), 0)
@@ -245,6 +246,7 @@ impl MockHost {
             url: RefCell::new(url.into()),
             committed: RefCell::default(),
             loading: Cell::default(),
+            forward: Cell::default(),
             visible: Cell::new(true),
             shown_at: Cell::new(0),
             zoom: Cell::new(1.0),

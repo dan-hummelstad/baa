@@ -9,7 +9,7 @@ use crate::{
     pages::{self, Page},
     settings::Row as SettingRow,
 };
-use baa_model::{FolderId, HistoryItem, Session, Settings, SpaceId, TabId};
+use baa_model::{FolderId, Session, Settings, SpaceId, TabId};
 use baa_web::{Suggestion, WebHost};
 use gpui::{Context, Modifiers, SharedString, Window};
 
@@ -43,8 +43,6 @@ pub enum Mode {
     NewTab,
     /// ⌘L: prefilled with the current URL; Enter navigates the current tab.
     Address,
-    /// ⌘Y: searches pages visited before; Enter opens one in a new tab.
-    History,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +72,7 @@ pub enum Command {
     SiteSettings,
     Downloads,
     History,
+    Shelf,
     ClearHistory,
     Settings,
     Setup,
@@ -88,7 +87,7 @@ pub enum Command {
 }
 
 /// In the order an empty bar lists them.
-const COMMANDS: [(Command, &str); 36] = [
+const COMMANDS: [(Command, &str); 37] = [
     (Command::NewSpace, "New Space"),
     (Command::ToggleSidebar, "Toggle Sidebar"),
     (Command::CopyUrl, "Copy URL"),
@@ -113,7 +112,8 @@ const COMMANDS: [(Command, &str); 36] = [
     (Command::MuteTab, "Mute or Unmute Tab"),
     (Command::SiteSettings, "Site Settings"),
     (Command::Downloads, "Downloads"),
-    (Command::History, "History"),
+    (Command::History, "Trails (History)"),
+    (Command::Shelf, "Shelf"),
     (Command::ClearHistory, "Clear Browsing Data…"),
     (Command::Settings, "Settings"),
     (Command::Setup, "Set Up baa…"),
@@ -148,6 +148,7 @@ impl Command {
             Command::MuteTab => Box::new(actions::MuteTab),
             Command::Downloads => Box::new(actions::ShowDownloads),
             Command::History => Box::new(actions::ShowHistory),
+            Command::Shelf => Box::new(actions::ShowShelf),
             Command::Settings => Box::new(actions::OpenSettings),
             Command::ClearToday => Box::new(actions::ClearToday),
             Command::RoundUpTabs => Box::new(actions::RoundUpTabs),
@@ -177,7 +178,8 @@ impl Command {
             Command::MuteTab => "volume-2",
             Command::SiteSettings => "lock",
             Command::Downloads => "arrow-down-to-line",
-            Command::History => "history",
+            Command::History => "route",
+            Command::Shelf => "layers",
             Command::ClearHistory => "trash-2",
             Command::Settings => "settings",
             Command::Setup => "sparkles",
@@ -266,8 +268,6 @@ pub struct Bar {
     pub scale: Spring,
     /// Chrome's omnibox matches for what was typed, once they arrive (history, searches, calculator).
     pub matches: Vec<Suggestion>,
-    /// History mode: visited pages matching what was typed, from baa-model.
-    pub history: Vec<HistoryItem>,
     pub keyed: Vec<Keyed>,
     /// Bumped per edit, so a late answer for older text is dropped.
     seq: u64,
@@ -296,7 +296,6 @@ impl Bar {
             selected: 0,
             scale,
             matches: Vec::new(),
-            history: Vec::new(),
             keyed: Vec::new(),
             seq: 0,
             may_complete: false,
@@ -320,9 +319,6 @@ impl Bar {
     }
 
     pub(crate) fn rows(&self, session: &Session, settings: &Settings) -> Vec<Row> {
-        if self.mode == Mode::History {
-            return self.history.iter().take(MAX_ROWS).map(history_row).collect();
-        }
         let keyed: Vec<&str> = self.keyed.iter().map(|k| k.label.as_str()).collect();
         rows(&self.typed, session, settings, &self.matches, &keyed)
     }
@@ -331,9 +327,6 @@ impl Bar {
     /// says. Under the input method's composition the field stays as typed, and so the row is the first.
     fn select(&mut self, rows: &[Row], i: usize, session: &Session) {
         self.selected = i;
-        if self.mode == Mode::History {
-            return;
-        }
         let (text, from) = shown(&self.typed, rows.get(i).filter(|_| i > 0), session);
         if text != self.field.text && !self.field.show(text, from) {
             self.selected = 0;
@@ -466,14 +459,6 @@ fn verb(row: Option<&Row>, typed: &str, mods: Modifiers, engine: &str) -> Shared
 fn search_url(settings: &Settings, text: &str) -> String {
     let q: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
     settings.search_engine.url.replace("%s", &q)
-}
-
-fn history_row(item: &HistoryItem) -> Row {
-    let label = if item.title.is_empty() { &item.url } else { &item.title };
-    Row {
-        history: true,
-        ..row(Item::Open(item.url.clone()), label.clone(), host_of(&item.url))
-    }
 }
 
 fn row(item: Item, label: impl Into<String>, detail: impl Into<String>) -> Row {
@@ -688,13 +673,9 @@ pub(crate) fn on_key<H: WebHost>(
             bar.seen = bar.typed.clone();
             bar.may_complete = bar.field.last_typed();
             bar.selected = 0;
-            if bar.mode == Mode::History {
-                refresh_history(this);
-            } else {
-                let rows = bar.rows(session, settings);
-                bar.complete(&rows, session);
-                request_matches(this, cx);
-            }
+            let rows = bar.rows(session, settings);
+            bar.complete(&rows, session);
+            request_matches(this, cx);
         }
         Key::Complete if bar.field.text != bar.typed => {
             let end = bar.field.text.len();
@@ -724,23 +705,6 @@ pub(crate) fn on_key<H: WebHost>(
         Key::Cancel => this.close_overlays(window, cx),
         Key::Submit => submit(this, None, mods, window, cx),
         Key::Ignored | Key::Text => {}
-    }
-}
-
-/// History mode's list: what is typed, or the latest visits.
-pub(crate) fn refresh_history<H: WebHost>(this: &mut Browser<H>) {
-    let Some(bar) = &this.bar else { return };
-    let query = bar.typed.trim().to_string();
-    let found = match (this.store(), bar.mode) {
-        (Some(store), Mode::History) if query.is_empty() => store.recent_history(MAX_ROWS),
-        (Some(store), Mode::History) => store.search_history(&query, MAX_ROWS),
-        _ => Ok(Vec::new()),
-    };
-    if let Some(bar) = &mut this.bar {
-        bar.history = found.unwrap_or_else(|e| {
-            log::error!("reading history: {e}");
-            Vec::new()
-        });
     }
 }
 

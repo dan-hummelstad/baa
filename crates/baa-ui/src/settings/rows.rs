@@ -153,6 +153,7 @@ pub(crate) static ROWS: &[Row] = &[
     row(General, "group_emoji", "Give new groups an emoji", "tab group emoji icon"),
     row(General, "auto_pip", "Picture in Picture when switching away", "pip video float automatic"),
     row(General, "archive", "Archive Today tabs after", "auto archive hours"),
+    row(General, "shelf", "Take things off the Shelf after", "fold links pictures files days"),
     row(General, "download_dir", "Save downloads to", "downloads folder location"),
     row(General, "ask_save", "Ask where to save each file", "download prompt"),
     row(General, "languages", "Preferred languages", "language accept"),

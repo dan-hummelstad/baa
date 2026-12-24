@@ -876,7 +876,7 @@ fn permission_requests_wait_for_an_answer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn visits_are_remembered_and_searchable(cx: &mut TestAppContext) {
+fn visits_are_remembered(cx: &mut TestAppContext) {
     let (b, cx) = browser(cx);
     let page = open_page(&b, "a.example", cx);
     page.update(cx, |_, cx| {
@@ -884,15 +884,7 @@ fn visits_are_remembered_and_searchable(cx: &mut TestAppContext) {
         cx.emit(PageEvent::TitleChanged("Alpha".into()));
     });
     cx.run_until_parked();
-    cx.dispatch_action(ShowHistory);
-    cx.run_until_parked();
-    b.read_with(cx, |b, _| {
-        let bar = b.bar.as_ref().unwrap();
-        assert_eq!(bar.mode, crate::command_bar::Mode::History);
-        assert_eq!(bar.history[0].title, "Alpha");
-    });
-    cx.simulate_input("zzz");
-    b.read_with(cx, |b, _| assert!(b.bar.as_ref().unwrap().history.is_empty()));
+    b.read_with(cx, |b, _| assert_eq!(b.store().unwrap().recent_history(1).unwrap()[0].title, "Alpha"));
 }
 
 #[gpui::test]

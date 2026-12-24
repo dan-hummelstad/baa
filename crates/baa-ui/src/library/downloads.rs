@@ -39,12 +39,17 @@ impl gpui::Render for DraggedFile {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let name = file_name(&self.path.to_string_lossy());
         let (_, _, glyph) = file_kind(&name);
-        raised(div().h(px(30.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(r(8.)), &self.theme)
-            .text_size(px(12.))
-            .text_color(self.theme.ink)
-            .child(icon(glyph, 15., self.theme.ink_muted))
-            .child(name)
+        drag_label(glyph, name, &self.theme)
     }
+}
+
+/// What follows the pointer while something is dragged out of a list.
+pub(super) fn drag_label(glyph: &'static str, name: String, theme: &Theme) -> gpui::Div {
+    raised(div().h(px(30.)).max_w(px(240.)).px(px(10.)).flex().items_center().gap(px(7.)).rounded(r(8.)), theme)
+        .text_size(px(12.))
+        .text_color(theme.ink)
+        .child(icon(glyph, 15., theme.ink_muted))
+        .child(div().min_w_0().truncate().child(name))
 }
 
 /// What a file is, from its extension: (kind, "Zip Archive", icon).
@@ -78,7 +83,7 @@ pub(super) fn detail(path: &str, url: &str) -> String {
     }
 }
 
-pub(super) fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -93,12 +98,13 @@ pub(super) fn keeps(filter: Kind, query: &str, path: &str, url: &str) -> bool {
 
 impl<H: WebHost> Browser<H> {
     /// Finished downloads go into the store, so the Fold keeps them.
-    pub(crate) fn remember_downloads(&mut self, items: &[baa_web::Download]) {
+    pub(crate) fn remember_downloads(&mut self, items: &[baa_web::Download], cx: &mut Context<Self>) {
         // An incognito download is the user's file, but no record of it is kept.
         for d in items.iter().filter(|d| d.state == DownloadState::Complete && !d.ephemeral) {
             if !self.recorded_downloads.insert(d.id) {
                 continue;
             }
+            self.walk_downloaded(d, cx);
             let record = DownloadRecord {
                 path: d.path.clone(),
                 url: d.url.clone(),
@@ -203,14 +209,14 @@ impl<H: WebHost> Browser<H> {
         let hl = |n: usize| focused && library.highlight == Some(n);
         let mut rows = Vec::new();
         for (n, d) in running.iter().enumerate() {
-            rows.push(Row { group: DOWNLOADING.into(), el: self.running_row(d, hl(n), theme, cx), counted: true, hl: hl(n) });
+            rows.push(Row::new(DOWNLOADING.into(), self.running_row(d, hl(n), theme, cx), hl(n)));
         }
         let now = now() as i64;
         let mut done: Vec<(i64, Row)> = Vec::new();
         for (n, d) in saved.iter().enumerate() {
             let hl = hl(running.len() + n);
             let el = self.saved_row(d, library.opened, hl, theme, cx);
-            done.push((d.finished_at, Row { group: ago(now, d.finished_at), el, counted: true, hl }));
+            done.push((d.finished_at, Row::new(ago(now, d.finished_at), el, hl)));
         }
         done.extend(self.leaving_rows(library, now, theme));
         done.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

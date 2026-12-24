@@ -23,7 +23,7 @@ icons!(
     "skip-forward", "sliders-horizontal", "sparkles", "square", "star", "sun", "terminal", "trash-2", "triangle-alert", "user", "users", "volume-2", "volume-x", "x",
     "undo-2", "image",
     "type",
-    "cookie", "shield-check", "server", "power", "zoom-in", "sun-moon", "keyboard", "cpu", "layers",
+    "cookie", "shield-check", "server", "power", "zoom-in", "sun-moon", "keyboard", "cpu", "layers", "route", "pencil", "layout-grid", "corner-down-right", "mouse-pointer-2", "square-mouse-pointer",
     "bookmark", "forward",
 );
 

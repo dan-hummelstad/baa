@@ -1,5 +1,5 @@
 //! The Shelf: links, text, pictures and files put down while looking around. They leave after
-//! [`SHELF_DAYS`] unless kept.
+//! a week (a setting) unless kept.
 //!
 //! Private mode is the caller's: an incognito window has no store and no Shelf, and nothing from
 //! an incognito Space is passed here (tested in baa-ui).
@@ -7,8 +7,6 @@
 use rusqlite::{params, Result};
 
 use super::{is_web, Store};
-
-pub const SHELF_DAYS: i64 = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thing {
@@ -63,9 +61,11 @@ impl Store {
         Ok(Some(self.conn.last_insert_rowid()))
     }
 
-    /// Newest first. What has been here [`SHELF_DAYS`] goes first.
-    pub fn shelf(&self, now: i64) -> Result<Vec<ShelfItem>> {
-        self.conn.execute("DELETE FROM shelf WHERE NOT kept AND at < ?1", [now - SHELF_DAYS * 86_400])?;
+    /// Newest first. What has been here longer than `days` leaves; with 0 nothing does.
+    pub fn shelf(&self, now: i64, days: u32) -> Result<Vec<ShelfItem>> {
+        if days > 0 {
+            self.conn.execute("DELETE FROM shelf WHERE NOT kept AND at < ?1", [now - days as i64 * 86_400])?;
+        }
         let mut q = self.conn.prepare("SELECT id, kind, thing, title, page, page_title, visit, at, kept FROM shelf ORDER BY at DESC, id DESC")?;
         let rows = q.query_map([], |r| {
             let bytes: Vec<u8> = r.get(2)?;
@@ -115,29 +115,30 @@ mod tests {
         let day = 86_400;
         let things = [Thing::Link("https://a/".into()), Thing::Text("ø 2 450 kr".into()), Thing::Image(vec![0, 159, 255]), Thing::File("/tmp/a".into())];
         let ids: Vec<i64> = things.iter().map(|t| s.shelve(&item(t.clone(), day)).unwrap().unwrap()).collect();
-        let back = s.shelf(8 * day).unwrap();
+        let back = s.shelf(8 * day, 7).unwrap();
         assert_eq!(back.iter().rev().map(|i| &i.thing).collect::<Vec<_>>(), things.iter().collect::<Vec<_>>());
         assert_eq!(back[3], ShelfItem { id: ids[0], ..item(things[0].clone(), day) });
         s.keep(ids[1], true, 8 * day).unwrap();
-        let left = s.shelf(8 * day + 1).unwrap();
+        let left = s.shelf(8 * day + 1, 7).unwrap();
         assert_eq!(left.iter().map(|i| i.id).collect::<Vec<_>>(), [ids[1]]);
         s.keep(ids[1], false, 20 * day).unwrap();
-        assert_eq!(s.shelf(27 * day).unwrap().len(), 1, "let go: a week from then");
-        assert!(s.shelf(27 * day + 1).unwrap().is_empty());
+        assert_eq!(s.shelf(27 * day, 7).unwrap().len(), 1, "let go: a week from then");
+        assert_eq!(s.shelf(400 * day, 0).unwrap().len(), 1, "never");
+        assert!(s.shelf(27 * day + 1, 7).unwrap().is_empty());
     }
 
     #[test]
     fn a_thing_taken_off_comes_back_as_it_was_and_only_web_links_go_on() {
         let s = Store::open(":memory:").unwrap();
         s.shelve(&item(Thing::Text("x".into()), 5)).unwrap();
-        let was = s.shelf(5).unwrap().remove(0);
+        let was = s.shelf(5, 7).unwrap().remove(0);
         s.unshelve(was.id).unwrap();
-        assert!(s.shelf(5).unwrap().is_empty());
+        assert!(s.shelf(5, 7).unwrap().is_empty());
         s.shelve(&was).unwrap();
-        assert_eq!(s.shelf(5).unwrap(), [was]);
+        assert_eq!(s.shelf(5, 7).unwrap(), [was]);
         for bad in ["javascript:alert(1)", "file:///etc/passwd", "baa://settings", "data:text/html,x"] {
             assert_eq!(s.shelve(&item(Thing::Link(bad.into()), 5)).unwrap(), None, "{bad}");
         }
-        assert_eq!(s.shelf(5).unwrap().len(), 1);
+        assert_eq!(s.shelf(5, 7).unwrap().len(), 1);
     }
 }

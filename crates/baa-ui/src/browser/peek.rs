@@ -241,7 +241,9 @@ impl<H: WebHost> Browser<H> {
     /// Peek → a real tab, keeping the live page.
     pub(crate) fn expand_peek(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.peek.take() else { return };
+        let from = self.active_tab().and_then(|tab| self.walk_visit(tab));
         self.adopt_page(peek.page, peek.space, &peek.url, peek.asks, window, cx);
+        self.walk_opened(from, self.active_tab());
     }
 
     pub(crate) fn open_extension(

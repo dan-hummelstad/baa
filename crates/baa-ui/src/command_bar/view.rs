@@ -83,7 +83,6 @@ impl<H: WebHost> Browser<H> {
         let placeholder = match bar.mode {
             Mode::NewTab => "Search or enter address…",
             Mode::Address => "Enter address…",
-            Mode::History => "Search history…",
         };
         let accent = theme.accent;
         let ascii = crate::theme::ascii();

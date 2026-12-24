@@ -27,7 +27,7 @@ pub use settings::{
 };
 pub use live::{LiveItem, LiveSource};
 pub use settings::{Env, Project};
-pub use store::shelf::{ShelfItem, Thing, SHELF_DAYS};
+pub use store::shelf::{ShelfItem, Thing};
 pub use trail_map::{Lane, Map, Mark, Stop};
 pub use store::trails::{How, Step, Trail, Visit, TRAIL_DAYS};
 pub use store::{is_web, ChatRecord, DownloadRecord, HistoryItem, Store, WindowFrame};

@@ -49,21 +49,7 @@ impl<H: WebHost> Browser<H> {
 }
 
 fn local_minute() -> u32 {
-    // SAFETY: `time` takes a null pointer, and `localtime_r` (on Windows `localtime_s`) only
-    // writes the `tm` it is given, which is zeroed and ours.
-    let tm = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        #[cfg(unix)]
-        let ok = !libc::localtime_r(&now, &mut tm).is_null();
-        #[cfg(windows)]
-        let ok = libc::localtime_s(&mut tm, &now) == 0;
-        if !ok {
-            return 0;
-        }
-        tm
-    };
-    (tm.tm_hour * 60 + tm.tm_min) as u32
+    crate::os::local_time(baa_model::now() as i64).map_or(0, |tm| (tm.tm_hour * 60 + tm.tm_min) as u32)
 }
 
 fn clock(minute: u32) -> String {

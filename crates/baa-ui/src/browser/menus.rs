@@ -161,6 +161,13 @@ impl<H: WebHost> Browser<H> {
             MenuKind::DownloadGroup(ref group) => return self.download_group_menu(group),
             MenuKind::ArchivedTab(id) => return self.archived_tab_menu(id),
             MenuKind::LibraryFilter => return self.library_filter_menu(),
+            MenuKind::Trail(id) => return self.trail_menu(id),
+            MenuKind::Visit(id) => return self.visit_menu(id),
+            MenuKind::OlderPage(ref url) => return self.older_page_menu(url),
+            MenuKind::TrailSpaces => return self.trail_spaces_menu(),
+            MenuKind::TrailsForget => return self.trails_forget_menu(),
+            MenuKind::ShelfItem(id) => return self.shelf_item_menu(id),
+            MenuKind::ShelfFilter => return self.shelf_filter_menu(),
             MenuKind::Folder(id) => return self.folder_menu(id),
             MenuKind::Extension(ref id) => {
                 let Some(ext) = self.extensions.iter().find(|e| &e.id == id).cloned() else {
