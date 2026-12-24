@@ -8,6 +8,8 @@
 #   child window shows through gpui's topmost layer.
 # - Redrawing and validating a gpui window leaves its child windows' update regions alone.
 # - `activate` shows a window that was hidden.
+# - The jump list measures a description itself and no longer imports `u_strlen` from icuuc.dll,
+#   a name the engine's component build has a DLL of its own for.
 [package]
 name = "gpui_windows"
 version = "0.1.0"
