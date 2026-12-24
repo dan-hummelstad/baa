@@ -254,6 +254,7 @@ impl<H: WebHost> Browser<H> {
             .children(self.render_agent_strip(theme, cx))
             .children(self.render_data_notice(theme, cx))
             .children(self.render_update_card(theme, cx))
+            .children(self.render_shelf_well(theme))
             .child(self.render_bottom_bar(theme, cx))
             .into_any_element()
     }

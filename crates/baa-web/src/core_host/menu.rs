@@ -13,9 +13,10 @@ use super::{
     ffi, from_c,
     native,
     popup::{popup, popup_soon},
+    profiles::is_ephemeral,
     PageKind, Shared,
 };
-use crate::{MenuDone, MenuItem};
+use crate::{MenuDone, MenuItem, ProfileId};
 
 /// Opens `items` at `at` (window coordinates) on a later run loop turn;
 /// `done` gets the picked item's id.
@@ -95,27 +96,52 @@ pub(super) fn menu_tree(rows: &[Row]) -> Vec<MenuItem> {
     items
 }
 
-/// What to tell Chrome once the menu closed, and whether baa's own DevTools
-/// should open: Chrome's Inspect would open its window against our hidden one,
-/// so on a tab it is not run.
-pub(super) fn menu_answer(rows: &[Row], picked: Option<usize>, kind: PageKind) -> (c_int, bool) {
-    match picked.and_then(|index| rows.get(index)) {
-        Some(row) if row.kind == ffi::MENU_INSPECT && kind == PageKind::Tab => (-1, true),
-        Some(row) => (row.command, false),
-        None => (-1, false),
+/// A pick in Chrome's menu that baa runs itself.
+#[derive(Debug, PartialEq)]
+pub(super) enum Own {
+    /// Chrome's Inspect would open its window against our hidden one, so on a tab it is not run.
+    Inspect,
+    Shelf,
+}
+
+/// An incognito page gets nothing that would put it in baa.db; a popup and DevTools are no pages.
+pub(super) fn offers_shelf(kind: PageKind, profile: ProfileId) -> bool {
+    kind == PageKind::Tab && !is_ephemeral(profile)
+}
+
+/// `items` (from [`menu_tree`]) with Put on Shelf in it, above the last group: Inspect's. Its id
+/// is one past `rows`.
+pub(super) fn with_shelf(mut items: Vec<MenuItem>, rows: &[Row]) -> Vec<MenuItem> {
+    let at = items.iter().rposition(|i| *i == MenuItem::Separator).unwrap_or(items.len());
+    let shelf = MenuItem::Action { label: "Put on Shelf".into(), enabled: true, checked: false, id: rows.len() };
+    items.splice(at..at, [MenuItem::Separator, shelf]);
+    items
+}
+
+/// What to tell Chrome once the menu closed, and what baa does instead.
+pub(super) fn menu_answer(rows: &[Row], picked: Option<usize>, kind: PageKind) -> (c_int, Option<Own>) {
+    match picked.map(|index| (index, rows.get(index))) {
+        Some((_, Some(row))) if row.kind == ffi::MENU_INSPECT && kind == PageKind::Tab => (-1, Some(Own::Inspect)),
+        Some((_, Some(row))) => (row.command, None),
+        Some((index, None)) if index == rows.len() => (-1, Some(Own::Shelf)),
+        _ => (-1, None),
     }
 }
 
 /// Opens Chrome's menu over `shared`'s view and tells Chrome the outcome once;
-/// `on_inspect` runs when baa's own DevTools were asked for.
-pub(super) fn present_menu(shared: Rc<Shared>, id: u64, x: f32, y: f32, rows: Vec<Row>, kind: PageKind, on_inspect: impl FnOnce() + 'static) {
+/// `on_own` runs what baa does itself. `shelf`: the menu has Put on Shelf.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn present_menu(shared: Rc<Shared>, id: u64, x: f32, y: f32, rows: Vec<Row>, kind: PageKind, shelf: bool, on_own: impl FnOnce(Own) + 'static) {
     let core = shared.core;
-    let items = menu_tree(&rows);
+    let mut items = menu_tree(&rows);
+    if shelf {
+        items = with_shelf(items, &rows);
+    }
     show_at(move || shared.container.page(), x, y, items, move |picked| {
-        let (command, inspect) = menu_answer(&rows, picked, kind);
+        let (command, own) = menu_answer(&rows, picked, kind);
         (core.context_menu_done)(id, command);
-        if inspect {
-            on_inspect();
+        if let Some(own) = own {
+            on_own(own);
         }
     });
 }

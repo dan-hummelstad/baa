@@ -175,9 +175,6 @@ impl<H: WebHost> Browser<H> {
             Err(e) => log::error!("reading trails: {e}"),
         }
         self.read_older();
-        if self.open_trail().is_none() {
-            self.trails.map = None;
-        }
         cx.notify();
     }
 

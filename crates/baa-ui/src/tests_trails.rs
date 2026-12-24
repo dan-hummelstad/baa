@@ -7,7 +7,10 @@ use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, TestAppContext, Visual
 use crate::{
     actions::*,
     browser::MenuKind,
-    library::{shelf::Source, Section},
+    library::{
+        shelf::{Dragged, Source},
+        Section,
+    },
     mock::{MockHost, MockPage},
     Browser,
 };
@@ -351,6 +354,17 @@ fn a_trail_is_renamed_on_its_map_and_a_page_forgotten_there_is_gone(cx: &mut Tes
         let left = b.store().unwrap().search_history("ferries", 9).unwrap();
         assert!(left.is_empty(), "nor does the command bar's history have it: {left:?}");
     });
+
+    // With its trail gone the map gives the page back.
+    let tab = b.read_with(cx, |b, _| b.active_tab().unwrap());
+    let shows = |cx: &mut VisualTestContext| page(&b, tab, cx).read_with(cx, |p, _| p.visible.get());
+    assert!(!shows(cx));
+    b.update(cx, |b, cx| {
+        b.store().unwrap().clear_history().unwrap();
+        b.trails_changed(cx);
+    });
+    cx.run_until_parked();
+    assert!(b.read_with(cx, |b, _| b.trails.map.is_none()) && shows(cx));
 }
 
 fn shelf(b: &B, cx: &mut VisualTestContext) -> Vec<ShelfItem> {
@@ -416,4 +430,106 @@ fn a_thing_from_a_page_knows_its_trail_and_comes_back_after_undo(cx: &mut TestAp
     assert!(shelf(&b, cx).is_empty());
     b.update_in(cx, |b, window, cx| b.run_toast_action(window, cx));
     assert_eq!(shelf(&b, cx), was);
+}
+
+/// Answers the page's oldest unanswered script.
+fn page_says(page: &Entity<MockPage>, found: serde_json::Value, cx: &mut VisualTestContext) {
+    let (_, done) = page.read_with(cx, |p, _| p.evals.borrow_mut().remove(0));
+    cx.update(|_, cx| done(Ok(found), cx));
+    cx.run_until_parked();
+}
+
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(w, h).write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[gpui::test]
+fn put_on_shelf_takes_what_was_under_the_pointer(cx: &mut TestAppContext) {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use serde_json::json;
+    let (b, cx) = browser(cx);
+    let (_, tab) = walked(&b, cx);
+    let page = page(&b, tab, cx);
+    let ask = |found: serde_json::Value, cx: &mut VisualTestContext| {
+        page.update(cx, |_, cx| cx.emit(PageEvent::ShelfRequested { x: 12., y: 34. }));
+        cx.run_until_parked();
+        page.read_with(cx, |p, _| assert!(p.evals.borrow()[0].0.contains(")(12, 34, ")));
+        page_says(&page, found, cx);
+    };
+
+    ask(json!({ "text": "Two nights minimum" }), cx);
+    ask(json!({ "link": "https://c.example/room", "title": "The room" }), cx);
+    ask(json!({ "image": "https://b.example/a.png", "title": "A cabin", "data": STANDARD.encode(png(3, 2)) }), cx);
+    ask(json!(null), cx);
+    let on = shelf(&b, cx);
+    let things: Vec<_> = on.iter().rev().map(|i| (i.thing.clone(), i.title.as_str())).collect();
+    assert_eq!(
+        things,
+        [
+            (Thing::Text("Two nights minimum".into()), ""),
+            (Thing::Link("https://c.example/room".into()), "The room"),
+            (Thing::Image(png(3, 2)), "A cabin"),
+            (Thing::Link("https://b.example/times".into()), "times"),
+        ]
+    );
+    let visit = b.update(cx, |b, _| b.walk_visit(tab).unwrap().id);
+    assert!(on.iter().all(|i| i.visit == Some(visit) && i.page == "https://b.example/times"));
+
+    // The page's word is not enough for a link, nor for a picture.
+    ask(json!({ "link": "javascript:alert(1)", "title": "x" }), cx);
+    ask(json!({ "link": "file:///etc/passwd", "title": "x" }), cx);
+    assert_eq!(shelf(&b, cx).len(), 4);
+
+    // Another site's picture: the part of the window that shows it.
+    ask(json!({ "image": "https://cdn.example/a.jpg", "title": "Harbour", "data": "bm8=", "box": [0.5, -1, 1, 0.5] }), cx);
+    let shot = page.read_with(cx, |p, _| p.screenshots.borrow_mut().remove(0));
+    cx.update(|_, cx| shot(Ok(STANDARD.encode(png(20, 10))), cx));
+    cx.run_until_parked();
+    let Thing::Image(bytes) = &shelf(&b, cx)[0].thing else { panic!("a picture") };
+    let cut = image::load_from_memory(bytes).unwrap();
+    assert_eq!((cut.width(), cut.height()), (10, 5));
+}
+
+#[gpui::test]
+fn an_incognito_page_puts_nothing_on_the_shelf(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    let tab = b.update_in(cx, |b, window, cx| {
+        let id = b.session.add_ephemeral_space("Incognito", baa_web::WebHost::ephemeral_profile(&*b.host));
+        b.activate_space(id, window, cx);
+        b.open_url("https://secret.example/", window, cx);
+        b.active_tab().unwrap()
+    });
+    let page = page(&b, tab, cx);
+    page.update(cx, |_, cx| cx.emit(PageEvent::ShelfRequested { x: 1., y: 1. }));
+    cx.run_until_parked();
+    page.read_with(cx, |p, _| assert!(p.evals.borrow().is_empty(), "the page is not even asked"));
+    b.update_in(cx, |b, _, cx| {
+        let thing = Thing::Link("https://secret.example/x".into());
+        b.on_dragged(Dragged::Put { thing, title: String::new(), own: true }, cx);
+    });
+    assert_eq!(shelf(&b, cx), []);
+}
+
+#[gpui::test]
+fn a_drag_over_the_sidebar_brings_the_shelf_up(cx: &mut TestAppContext) {
+    let (b, cx) = browser(cx);
+    walked(&b, cx);
+    let drag = |dragged: Dragged, cx: &mut VisualTestContext| {
+        b.update_in(cx, |b, _, cx| b.on_dragged(dragged, cx));
+        cx.run_until_parked();
+    };
+    let link = |own| Dragged::Put { thing: Thing::Link("https://c.example/room".into()), title: "The room".into(), own };
+
+    assert!(cx.debug_bounds("shelf-well").is_none());
+    drag(Dragged::Over(true), cx);
+    assert!(cx.debug_bounds("shelf-well").is_some());
+    drag(Dragged::Over(false), cx);
+    assert!(cx.debug_bounds("shelf-well").is_none());
+
+    drag(link(false), cx);
+    assert_eq!(shelf(&b, cx)[0].page, "", "from another app");
+    drag(link(true), cx);
+    assert_eq!(shelf(&b, cx)[0].page, "https://b.example/times");
 }

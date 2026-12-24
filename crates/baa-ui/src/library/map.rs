@@ -286,7 +286,7 @@ impl<H: WebHost> Browser<H> {
         let places: Vec<(usize, Place)> = plot.places.iter().copied().enumerate().filter(|(_, p)| shown(p)).collect();
 
         let stops: Vec<AnyElement> = places.iter().map(|(i, p)| self.render_stop(w, *i, *p, &plot, lit(*i), theme, cx)).collect();
-        let ink = Hsla::from(surface_muted());
+        let ink = surface_muted();
         let mut notes: Vec<AnyElement> = Vec::new();
         let note = |x: f32, y: f32, text: String, bold: bool| {
             div()
@@ -826,7 +826,7 @@ fn lines(map: &baa_model::Map, plot: &Plot, open: &[bool], way: Option<Vec<usize
         lanes.push((plot.lane0 + plot.pitch * i as f32, plot.places[lane.first].y, to, tick));
     }
     // (from, to, where it crosses over, colour)
-    let mut steps: Vec<((f32, f32), (f32, f32), f32, Hsla)> = Vec::new();
+    let mut steps = Vec::new();
     let cross = |to: usize| plot.places[to].y - plot.gap / 2.;
     for i in 1..map.stops.len() {
         let (a, b) = (plot.places[i - 1], plot.places[i]);

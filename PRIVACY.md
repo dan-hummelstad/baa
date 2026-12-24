@@ -66,6 +66,15 @@ Extensions you install can contact any site they have permission for. That is up
   phishing or malware sites. Downloads are judged by file type only.
 - No sync. Your history, tabs and settings stay on your Mac.
 
+## What baa keeps on your Mac
+
+**Trails and the Shelf.** Trails keep each page you go to in the window in front of you: its title, address, icon and time,
+how long you stayed, the tab and Space, the page you came from, and the names of files you downloaded there. They hold no
+page text and no pictures of pages. A trail goes after 90 days. "Pause trails" in the Fold (⌘Y) stops them until you turn them on
+again. What you put on the Shelf goes after 7 days unless you keep it (Settings › General). Incognito
+windows and incognito Spaces have neither. Settings › Privacy › Clear browsing data › Browsing history clears
+trails too.
+
 ## Checked by CI
 
 Before each release is published, CI starts the signed app behind a proxy and fails the release if

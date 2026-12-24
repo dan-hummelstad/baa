@@ -1,6 +1,7 @@
 //! Root window view. Owns the `Session` (baa-model is the source of truth for
 //! spaces/tabs), the live pages, and every §8 action handler.
 
+use crate::library::shelf::Source;
 use crate::theme::r;
 use std::{
     collections::{HashMap, HashSet},
@@ -955,6 +956,7 @@ impl<H: WebHost> Browser<H> {
                 self.devtools.remove(&id);
                 return self.toggle_devtools(Some((*x, *y)), window, cx);
             }
+            PageEvent::ShelfRequested { x, y } => return self.shelve_from_tab(id, (*x, *y), window.scale_factor(), cx),
             PageEvent::PermissionRequested { .. }
             | PageEvent::AskClosed(_)
             | PageEvent::Dialog(_)
@@ -1519,6 +1521,7 @@ impl<H: WebHost> Render for Browser<H> {
         crate::theme::set_ascii(self.settings.chrome == baa_model::ChromeStyle::Ascii);
         self.push_webui_skin();
         if let Some(view) = self.fullscreen_view(window, cx) {
+            self.track_shelf_drags(false, window, cx);
             return self.register_actions(view, cx);
         }
         let left = self.side() == SidebarSide::Left;
@@ -1533,6 +1536,7 @@ impl<H: WebHost> Render for Browser<H> {
             return div().size_full().relative().child(onboarding.clone()).children(strip);
         }
         let card = !self.docked() && (self.reveal.value() > 0.001 || self.reveal_hovered());
+        self.track_shelf_drags(true, window, cx);
         let sidebar = self.render_sidebar(&theme, window, cx);
         // The sidebar runs the window's full height: on the left it starts with the traffic
         // lights' row, on the right with the header's height left empty.
@@ -1546,10 +1550,11 @@ impl<H: WebHost> Render for Browser<H> {
             .flex()
             .flex_col()
             .child(top)
-            .child(div().flex_1().min_h_0().child(sidebar))
-            .into_any_element();
-        // A prompt is about the page, so it never shows over a map, nor under one.
-        if self.trails.map.is_some() && self.prompt_shown() {
+            .child(div().flex_1().min_h_0().child(sidebar));
+        let sidebar = self.shelf_drop_area(sidebar.relative(), cx).into_any_element();
+        // A prompt is about the page, so it never shows over a map, nor under one. A trail that is
+        // gone (forgotten, cleared) has none.
+        if self.trails.map.is_some() && (self.prompt_shown() || self.open_trail().is_none()) {
             cx.defer_in(window, |this, window, cx| this.close_map(window, cx));
         }
         let map = if self.prompt_shown() { None } else { self.render_trail_map(&theme, window, cx) };

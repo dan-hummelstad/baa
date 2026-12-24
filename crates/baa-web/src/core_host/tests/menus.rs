@@ -43,13 +43,38 @@ fn menu_rows_become_a_tree_with_the_row_index_as_id() {
 #[test]
 fn a_picked_row_runs_unless_it_is_inspect_on_a_tab() {
     let rows = sample_rows();
-    assert_eq!(menu_answer(&rows, Some(6), PageKind::Tab), (101, false));
-    assert_eq!(menu_answer(&rows, Some(5), PageKind::Popup), (201, false));
-    assert_eq!(menu_answer(&rows, Some(7), PageKind::Tab), (-1, true), "baa's DevTools, not Chrome's");
-    assert_eq!(menu_answer(&rows, Some(7), PageKind::Popup), (300, false), "Chrome's window");
-    assert_eq!(menu_answer(&rows, Some(7), PageKind::DevTools), (300, false));
-    assert_eq!(menu_answer(&rows, None, PageKind::Tab), (-1, false));
-    assert_eq!(menu_answer(&rows, Some(99), PageKind::Tab), (-1, false));
+    assert_eq!(menu_answer(&rows, Some(6), PageKind::Tab), (101, None));
+    assert_eq!(menu_answer(&rows, Some(5), PageKind::Popup), (201, None));
+    assert_eq!(menu_answer(&rows, Some(7), PageKind::Tab), (-1, Some(Own::Inspect)), "baa's DevTools, not Chrome's");
+    assert_eq!(menu_answer(&rows, Some(7), PageKind::Popup), (300, None), "Chrome's window");
+    assert_eq!(menu_answer(&rows, Some(7), PageKind::DevTools), (300, None));
+    assert_eq!(menu_answer(&rows, None, PageKind::Tab), (-1, None));
+    assert_eq!(menu_answer(&rows, Some(99), PageKind::Tab), (-1, None));
+    assert_eq!(menu_answer(&rows, Some(8), PageKind::Tab), (-1, Some(Own::Shelf)), "Chrome is told nothing was picked");
+}
+
+#[test]
+fn put_on_shelf_stands_above_inspect_and_below_the_page_s_own_rows() {
+    let mut rows = sample_rows();
+    rows.insert(7, row("", -1, 0, ffi::MENU_SEPARATOR));
+    let items = with_shelf(menu_tree(&rows), &rows);
+    let labels: Vec<&str> = items
+        .iter()
+        .map(|i| match i {
+            MenuItem::Separator => "-",
+            MenuItem::Submenu { label, .. } | MenuItem::Action { label, .. } => label,
+        })
+        .collect();
+    assert_eq!(labels, ["Open link", "-", "Share", "Copy", "-", "Put on Shelf", "-", "Inspect"]);
+    assert_eq!(with_shelf(menu_tree(&[]), &[]).len(), 2);
+}
+
+#[test]
+fn an_incognito_page_s_menu_has_no_shelf() {
+    assert!(offers_shelf(PageKind::Tab, ProfileId(1)));
+    assert!(!offers_shelf(PageKind::Tab, ProfileId(u64::MAX)));
+    assert!(!offers_shelf(PageKind::Popup, ProfileId(1)));
+    assert!(!offers_shelf(PageKind::DevTools, ProfileId(1)));
 }
 
 #[gpui::test]

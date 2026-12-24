@@ -390,7 +390,7 @@ impl Dispatch {
             }
             // The sheet has no entity: its menu opens over its view, and Inspect
             // goes to Chrome's own window like a popup's.
-            Some((shared, None)) => present_menu(shared, id, x, y, rows, PageKind::Popup, || {}),
+            Some((shared, None)) => present_menu(shared, id, x, y, rows, PageKind::Popup, false, |_| {}),
             None => (self.core.context_menu_done)(id, -1),
         });
     }

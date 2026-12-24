@@ -3,12 +3,16 @@
 use super::trails::*;
 use super::*;
 use baa_model::{ShelfItem, Thing, Visit};
-use gpui::{ClipboardEntry, ClipboardItem, ExternalPaths, Image, ImageFormat};
+use baa_web::PageHandle;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use gpui::{ClipboardEntry, ClipboardItem, DragMoveEvent, Entity, ExternalPaths, Image, ImageFormat, WeakEntity};
+use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
 
 /// A larger picture is refused: the Shelf reads all of its pictures into memory.
 const PICTURE_MAX: usize = 20 << 20;
 const TILE_H: f32 = 136.;
+const SCRIPT: &str = include_str!("shelf.js");
 const NO_SHELF: &str = "Incognito windows have no Shelf";
 
 /// What the Fold and the map show of the Shelf; the store has the truth.
@@ -18,6 +22,27 @@ pub(crate) struct Shelf {
     pub(crate) items: Vec<ShelfItem>,
     pictures: HashMap<i64, Arc<Image>>,
     pub(super) only: Option<What>,
+    /// A drag that could go on the Shelf is over the sidebar: files (gpui's drags), or anything
+    /// else (`drop_target.rs`).
+    files_over: bool,
+    over: bool,
+    #[cfg(target_os = "macos")]
+    drop_target: Option<std::rc::Rc<super::drop_target::DropTarget>>,
+}
+
+impl Shelf {
+    pub(super) fn wanted(&self) -> bool {
+        self.files_over || self.over
+    }
+}
+
+/// A drag over the sidebar that is no file. Only macOS tells of those.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, PartialEq)]
+pub(crate) enum Dragged {
+    Over(bool),
+    /// `own`: out of the page in this window.
+    Put { thing: Thing, title: String, own: bool },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -89,6 +114,34 @@ pub(crate) fn text_thing(text: &str) -> Option<Thing> {
         t if baa_model::is_web(t) && !t.contains(char::is_whitespace) => Some(Thing::Link(t.into())),
         _ => Some(Thing::Text(text.into())),
     }
+}
+
+/// What `shelf.js` found, by the page's word: `put_on_shelf` checks it.
+fn found_thing(found: &Value) -> Option<(Thing, String)> {
+    let title = found["title"].as_str().unwrap_or_default().to_string();
+    if let Some(text) = found["text"].as_str() {
+        return Some((text_thing(text)?, title));
+    }
+    if let Some(link) = found["link"].as_str() {
+        return Some((Thing::Link(link.into()), title));
+    }
+    let bytes = BASE64.decode(found["data"].as_str()?).ok()?;
+    picture_format(&bytes)?;
+    Some((Thing::Image(bytes), title))
+}
+
+/// `area` of a base64 PNG, its edges as shares of the whole.
+fn cut_out(png: &str, area: &Value) -> Option<Vec<u8>> {
+    let whole = image::load_from_memory_with_format(&BASE64.decode(png).ok()?, image::ImageFormat::Png).ok()?;
+    let edge = |i: usize, size: u32| Some((area[i].as_f64()?.clamp(0., 1.) * size as f64).round() as u32);
+    let (x, y) = (edge(0, whole.width())?, edge(1, whole.height())?);
+    let (w, h) = (edge(2, whole.width())?.checked_sub(x)?, edge(3, whole.height())?.checked_sub(y)?);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    whole.crop_imm(x, y, w, h).write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
 }
 
 fn files(paths: &ExternalPaths) -> Vec<(Thing, String)> {
@@ -225,13 +278,142 @@ impl<H: WebHost> Browser<H> {
         self.put_on_shelf(things, Source::default(), cx);
     }
 
-    /// `el` takes files, downloads and pages from the map.
+    /// Puts what is at (`x`, `y`) of `page`'s view on the Shelf, or else the page itself.
+    pub(crate) fn shelve_from_page(&mut self, page: &Entity<H::Page>, (x, y): (f32, f32), from: Source, scale: f32, cx: &mut Context<Self>) {
+        let script = format!("({SCRIPT})({x}, {y}, {scale}, {PICTURE_MAX})");
+        let itself = (Thing::Link(from.page.clone()), from.title.clone());
+        let (this, shown) = (cx.weak_entity(), page.downgrade());
+        page.read(cx).eval_value(&script, Box::new(move |found, cx| {
+            let found = found.unwrap_or_else(|e| {
+                log::warn!("asking a page what to shelve: {e}");
+                Value::Null
+            });
+            let put = move |this: &WeakEntity<Self>, thing: (Thing, String), cx: &mut App| {
+                this.update(cx, |this, cx| this.put_on_shelf(vec![thing], from, cx)).ok();
+            };
+            if let Some(thing) = found_thing(&found) {
+                return put(&this, thing, cx);
+            }
+            let (Some(address), Some(page)) = (found["image"].as_str().map(String::from), shown.upgrade()) else {
+                return put(&this, itself, cx);
+            };
+            // ponytail: what the window shows of it, at that size. The picture itself needs a CDP
+            // method that reads any resource of the page (Page.getResourceContent).
+            page.read(cx).screenshot(Box::new(move |shot, cx| {
+                let thing = match shot.ok().and_then(|png: String| cut_out(png.as_str(), &found["box"])) {
+                    Some(bytes) => Thing::Image(bytes),
+                    None => Thing::Link(address),
+                };
+                put(&this, (thing, found["title"].as_str().unwrap_or_default().into()), cx);
+            }));
+        }));
+    }
+
+    /// The same for a tab, unless it is incognito.
+    pub(crate) fn shelve_from_tab(&mut self, tab: TabId, at: (f32, f32), scale: f32, cx: &mut Context<Self>) {
+        let Some(from) = self.tab_source(tab) else { return self.show_toast(NO_SHELF, cx) };
+        let Some((page, _)) = self.pages.get(&tab) else { return };
+        self.shelve_from_page(&page.clone(), at, from, scale, cx);
+    }
+
+    /// None for an incognito tab.
+    fn tab_source(&mut self, tab: TabId) -> Option<Source> {
+        let (space, page, title) = self.session.tab(tab).map(|t| (t.space, t.url.clone(), t.title.clone()))?;
+        if self.private || self.session.space(space).is_none_or(|s| s.ephemeral) {
+            return None;
+        }
+        Some(Source { page, title, visit: self.walk_visit(tab).map(|v| v.id) })
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn on_dragged(&mut self, dragged: Dragged, cx: &mut Context<Self>) {
+        self.shelf.over = matches!(dragged, Dragged::Over(true));
+        cx.notify();
+        let Dragged::Put { thing, title, own } = dragged else { return };
+        let from = self.active_tab().filter(|_| own).and_then(|t| self.tab_source(t)).unwrap_or_default();
+        self.put_on_shelf(vec![(thing, title)], from, cx);
+    }
+
+    /// Each frame. `shown`: there is a sidebar to drop on.
+    pub(crate) fn track_shelf_drags(&mut self, shown: bool, window: &Window, cx: &mut Context<Self>) {
+        if !cx.has_active_drag() {
+            self.shelf.files_over = false;
+        }
+        #[cfg(target_os = "macos")]
+        if !shown || self.shelf_store().is_none() {
+            self.shelf.drop_target = None;
+            self.shelf.over = false;
+        } else if self.shelf.drop_target.is_none() {
+            // Through a channel: AppKit asks in the middle of a drag, when gpui may be busy.
+            let (tell, mut told) = futures::channel::mpsc::unbounded();
+            let Some(target) = super::drop_target::DropTarget::new(window, tell) else { return };
+            self.shelf.drop_target = Some(std::rc::Rc::new(target));
+            cx.spawn(async move |this, cx| {
+                while let Some(dragged) = futures::StreamExt::next(&mut told).await {
+                    if this.update(cx, |this, cx| this.on_dragged(dragged, cx)).is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (shown, window);
+    }
+
+    /// The whole sidebar takes what is dragged onto it.
+    pub(crate) fn shelf_drop_area(&self, sidebar: gpui::Div, cx: &mut Context<Self>) -> gpui::Div {
+        #[cfg(target_os = "macos")]
+        let sidebar = sidebar.children(self.shelf.drop_target.clone().map(|target| {
+            gpui::canvas(move |bounds, window, _| target.place(bounds.intersect(&window.content_mask().bounds)), |_, _, _, _| {})
+                .absolute()
+                .inset_0()
+        }));
+        sidebar
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
+                let over = e.bounds.contains(&e.event.position) && this.shelf_store().is_some();
+                if std::mem::replace(&mut this.shelf.files_over, over) != over {
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.put_on_shelf(files(paths), Source::default(), cx)))
+    }
+
+    /// Up at the sidebar's bottom for as long as the drag is over it.
+    pub(crate) fn render_shelf_well(&self, theme: &Theme) -> Option<AnyElement> {
+        self.shelf.wanted().then(|| {
+            div()
+                .debug_selector(|| "shelf-well".into())
+                .flex_none()
+                .mt(px(8.))
+                .h(px(124.))
+                .p(px(14.))
+                .rounded(r(12.))
+                .border_2()
+                .border_color(theme.accent)
+                .bg(fade(theme.accent, 0.14))
+                .flex()
+                .flex_col()
+                .justify_end()
+                .gap(px(4.))
+                .child(icon("layers", 20., theme.accent))
+                .child(div().mt(px(4.)).text_size(px(13.)).font_weight(gpui::FontWeight::BOLD).text_color(theme.ink).child("Put on the Shelf"))
+                .child(div().text_size(px(11.5)).text_color(ink_soft(theme)).child("Keeps it, and where it came from"))
+                .with_animation(
+                    "shelf-well-in",
+                    gpui::Animation::new(std::time::Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
+                    |d, t| d.opacity(t).h(px(124. * (0.6 + 0.4 * t))),
+                )
+                .into_any_element()
+        })
+    }
+
+    /// `el` takes downloads and pages from the map; files go anywhere on the sidebar.
     pub(super) fn shelf_target<E: InteractiveElement>(&self, el: E, theme: &Theme, cx: &mut Context<Self>) -> E {
         let lit = fade(theme.accent, 0.12);
         el.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(lit))
             .drag_over::<DraggedVisit>(move |s, _, _, _| s.bg(lit))
             .drag_over::<DraggedFile>(move |s, _, _, _| s.bg(lit))
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.put_on_shelf(files(paths), Source::default(), cx)))
             .on_drop(cx.listener(|this, visit: &DraggedVisit, _, cx| this.shelve_visits(&[visit.id], cx)))
             .on_drop(cx.listener(|this, file: &DraggedFile, _, cx| {
                 let path = file.path.to_string_lossy().into_owned();

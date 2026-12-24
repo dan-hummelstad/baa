@@ -161,7 +161,7 @@ impl Store {
             }
             if s.back && !s.typed {
                 let earlier = self.one_visit(
-                    &format!("trail = ?1 AND tab = ?2 AND how <= 1 AND substr(url, 1, instr(url || '#', '#') - 1) = ?3 ORDER BY id DESC LIMIT 1"),
+                    "trail = ?1 AND tab = ?2 AND how <= 1 AND substr(url, 1, instr(url || '#', '#') - 1) = ?3 ORDER BY id DESC LIMIT 1",
                     params![from.trail, s.tab.0 as i64, page_of(s.url)],
                 )?;
                 if let Some(earlier) = earlier {

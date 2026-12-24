@@ -192,6 +192,11 @@ impl<H: WebHost> Browser<H> {
                 let changed = peek.asks.on_event(event, cx.background_executor().now());
                 return self.asks_changed(event, changed, window, cx);
             }
+            PageEvent::ShelfRequested { x, y } if !self.session.space(peek.space).is_none_or(|s| s.ephemeral) => {
+                let page = peek.page.clone();
+                let from = Source { page: peek.url.clone(), title: page.read(cx).title(), visit: None };
+                return self.shelve_from_page(&page, (*x, *y), from, window.scale_factor(), cx);
+            }
             PageEvent::Focused if peek.asks.dialog.is_some() => return self.focus_page(window, cx),
             _ => {}
         }

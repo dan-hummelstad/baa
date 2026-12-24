@@ -37,9 +37,11 @@ working in this repo.
 Early. Milestones 0–3 of `PLAN.md` are implemented: tabs, Spaces, per-Space storage, keymap,
 command bar, de-Googling, plus Peek (links that open a tab, or shift-click, preview in a card) and
 lil-baa (links from other apps open in a small window you can move into the browser), favourites
-(shared by every Space) and folders. Browser basics: a Library (the archive button, or swipe right past the first Space) with
-downloads kept across launches and archived tabs, a header downloads button, history
-(in ⌘T, and ⌘Y), permission prompts and per-site settings, page dialogs drawn over the page,
+(shared by every Space) and folders. The Fold (the archive button, or swipe right past the first Space) holds
+what is behind you: Trails (⌘Y), your history as the way you went, with a map of each trail (a lane for each
+tab, a line through the pages) to open, name, split, copy or forget; the Shelf, where links, pictures, text and files
+you drag to the sidebar, paste, or right-click on a page wait for a week by the trail they came from; downloads kept across
+launches; and archived tabs. Browser basics: a header downloads button, permission prompts and per-site settings, page dialogs drawn over the page,
 print, view source, reader mode, Picture in Picture, translate, tab mute, and Settings (⌘,). The first
 launch walks through setting up (⌘T, "Set Up baa…" for it again): import of bookmarks, history and
 signed-in accounts (cookies) from Chrome, Arc, Dia, Edge, Brave, Vivaldi, Helium, Firefox and Zen,
@@ -492,7 +494,7 @@ typed `PageHandle` calls, never raw DevTools protocol.
 
 ⌘T command bar / new tab · ⌘L address · ⌘S sidebar · ⌘W close · ⌘⇧T reopen · ⌃⇥ next tab ·
 ⌘1–8 tab n · ⌘9 last · ⌃⌥→/← next/prev Space · ⌘D pin · ⌘F find · ⌘⇧N incognito Space ·
-⌘Y history · ⌘⇧J Library downloads · ⌘P print · ⌥⌘U view source · ⌘⇧R reload without cache · ⌥⌘R reader mode · ⌘, settings.
+⌘Y Trails (history) · ⌘⇧J downloads in the Fold · ⌘P print · ⌥⌘U view source · ⌘⇧R reload without cache · ⌥⌘R reader mode · ⌘, settings.
 Everything is remappable in `keymap.json` (GPUI's keymap format). Two-finger swipe across the
 sidebar or address bar switches Spaces; hold (or right-click) Back/Forward for history; double-click
 the top bar to zoom the window; double-click a Space's name to rename it. Right-click the sidebar for

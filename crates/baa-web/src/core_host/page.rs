@@ -19,7 +19,7 @@ use super::{
     cdp::{self, Incoming},
     dispatch::{Dispatch, Live, MEDIA_ACTIONS},
     from_c,
-    menu::{present_menu, Row},
+    menu::{offers_shelf, present_menu, Own, Row},
     native, settings,
     skin,
     slot::PageSlot,
@@ -253,9 +253,14 @@ impl CorePage {
     pub(super) fn show_context_menu(&mut self, id: u64, x: f32, y: f32, rows: Vec<Row>, cx: &mut Context<Self>) {
         let (app, this) = (cx.to_async(), cx.weak_entity());
         let kind = self.shared.kind;
-        present_menu(self.shared.clone(), id, x, y, rows, kind, move || {
+        let shelf = offers_shelf(kind, self.profile);
+        present_menu(self.shared.clone(), id, x, y, rows, kind, shelf, move |own| {
+            let event = match own {
+                Own::Inspect => PageEvent::DevToolsRequested { x: x as i32, y: y as i32 },
+                Own::Shelf => PageEvent::ShelfRequested { x, y },
+            };
             app.update(|cx| {
-                this.update(cx, |_, cx| cx.emit(PageEvent::DevToolsRequested { x: x as i32, y: y as i32 })).ok();
+                this.update(cx, |_, cx| cx.emit(event)).ok();
             });
         });
     }

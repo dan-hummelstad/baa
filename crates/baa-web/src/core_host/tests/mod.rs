@@ -21,7 +21,7 @@ use super::{
     ffi::{Callbacks, Core, Profile, TabId},
     from_c,
     host::CoreWebHost,
-    menu::{menu_answer, menu_tree, Row},
+    menu::{menu_answer, menu_tree, offers_shelf, with_shelf, Own, Row},
     page::CorePage,
     *,
 };

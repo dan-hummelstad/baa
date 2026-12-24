@@ -28,6 +28,8 @@ use crate::{
 };
 
 mod archived;
+#[cfg(target_os = "macos")]
+mod drop_target;
 mod downloads;
 mod list;
 pub(crate) mod map;
@@ -348,7 +350,11 @@ impl<H: WebHost> Browser<H> {
                         ))
                     })
                 });
-            let el = if section == Section::Shelf { self.shelf_target(el, theme, cx) } else { el };
+            let el = if section == Section::Shelf {
+                self.shelf_target(el, theme, cx).when(self.shelf.wanted(), |d| d.bg(fade(theme.accent, 0.2)))
+            } else {
+                el
+            };
             segs.push(if on { el } else { self.tip(el, label, Some(action)) }.into_any_element());
         }
         let section = library.section;

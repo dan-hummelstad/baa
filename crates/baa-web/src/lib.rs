@@ -155,6 +155,9 @@ pub enum PageEvent {
     PreferredSize(gpui::Size<gpui::Pixels>),
     /// The page's menu asked to inspect the element at (x, y), page coordinates.
     DevToolsRequested { x: i32, y: i32 },
+    /// Put on Shelf in the page's menu, which was opened at (x, y) in the page's view. An
+    /// incognito page's menu does not have it.
+    ShelfRequested { x: f32, y: f32 },
     /// Docked DevTools' own dock-side picker chose this ("right", "bottom",
     /// "left", or "undocked").
     DevToolsDock(String),
